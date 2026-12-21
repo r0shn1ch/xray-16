@@ -17,8 +17,8 @@ class MaterialDescriptorPools
         uint32_t descriptors{}, capacity{}, used{};
     };
 
-    xr_vector<Page> pages_;
-    xr_unordered_map<VkDescriptorSet, size_t> owners_;
+    xr_vector<Page> m_pages;
+    xr_unordered_map<VkDescriptorSet, size_t> m_owners;
 
 public:
     VkResult allocate(VkDevice device, const ScenePassDispatch& vk, VkDescriptorSetLayout layout, uint32_t descriptors, VkDescriptorSet& result)
@@ -27,15 +27,15 @@ public:
         if (!descriptors || descriptors > UINT32_MAX / 256u)
             return VK_ERROR_INITIALIZATION_FAILED;
         size_t index = 0;
-        while (index < pages_.size() && (pages_[index].descriptors != descriptors || pages_[index].used == pages_[index].capacity))
+        while (index < m_pages.size() && (m_pages[index].descriptors != descriptors || m_pages[index].used == m_pages[index].capacity))
             ++index;
-        const bool new_page = index == pages_.size();
+        const bool new_page = index == m_pages.size();
         if (new_page)
         {
             // Small shader-specific groups start small. Further pages grow
             // independently, without a cap on the number of loaded materials.
             uint32_t capacity = 64;
-            for (const auto& page : pages_)
+            for (const auto& page : m_pages)
                 if (page.descriptors == descriptors)
                     capacity = 256;
             VkDescriptorPoolSize size{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, capacity * descriptors };
@@ -48,9 +48,9 @@ public:
             const auto created = vk.create_descriptor_pool(device, &pool, nullptr, &handle);
             if (created != VK_SUCCESS)
                 return created;
-            pages_.push_back({ handle, descriptors, capacity, 0 });
+            m_pages.push_back({ handle, descriptors, capacity, 0 });
         }
-        auto& page = pages_[index];
+        auto& page = m_pages[index];
         VkDescriptorSetAllocateInfo info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
         info.descriptorPool = page.pool;
         info.descriptorSetCount = 1;
@@ -61,36 +61,36 @@ public:
             if (new_page)
             {
                 vk.destroy_descriptor_pool(device, page.pool, nullptr);
-                pages_.pop_back();
+                m_pages.pop_back();
             }
             result = VK_NULL_HANDLE;
             return allocated;
         }
         ++page.used;
-        owners_.emplace(result, index);
+        m_owners.emplace(result, index);
         return VK_SUCCESS;
     }
 
     bool release(VkDevice device, const ScenePassDispatch& vk, VkDescriptorSet set)
     {
-        const auto owner = owners_.find(set);
-        if (owner == owners_.end())
+        const auto owner = m_owners.find(set);
+        if (owner == m_owners.end())
             return false;
-        auto& page = pages_[owner->second];
+        auto& page = m_pages[owner->second];
         if (vk.free_descriptor_sets(device, page.pool, 1, &set) == VK_SUCCESS)
         {
             --page.used;
-            owners_.erase(owner);
+            m_owners.erase(owner);
         }
         return true;
     }
 
     void destroy(VkDevice device, const ScenePassDispatch& vk)
     {
-        for (const auto& page : pages_)
+        for (const auto& page : m_pages)
             vk.destroy_descriptor_pool(device, page.pool, nullptr);
-        owners_.clear();
-        pages_.clear();
+        m_owners.clear();
+        m_pages.clear();
     }
 };
 } // namespace xray::render::vulkan

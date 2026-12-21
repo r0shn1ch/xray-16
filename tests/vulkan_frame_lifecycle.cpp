@@ -47,8 +47,8 @@ xr_vector<VkImageMemoryBarrier> image_barriers;
 xr_vector<VkExtent2D> framebuffer_extents;
 unsigned idle_calls{}, swapchain_creates{}, swapchain_destroys{}, submissions{}, presents{}, fences_created{}, fences_destroyed{}, semaphores_created{},
     semaphores_destroyed{}, query_creates{}, query_destroys{}, timestamp_writes{}, fence_waits{};
-constexpr uint32_t frame_query_stride = 6 + 2 * FrameRecordingContext::SampledPassCount;
-std::array<bool, frame_query_stride * FrameContext::FramesInFlight> query_available{};
+constexpr uint32_t frame_query_stride = 6 + 2 * FrameRecordingContext::SAMPLED_PASS_COUNT;
+std::array<bool, frame_query_stride * FrameContext::FRAMES_IN_FLIGHT> query_available{};
 VkResult next_acquire = VK_SUCCESS, next_present = VK_SUCCESS;
 uint32_t acquired_image{};
 VkResult next_idle = VK_SUCCESS, next_submit = VK_SUCCESS;
@@ -1754,7 +1754,7 @@ int main()
     const auto prior_waits = fence_waits;
     const auto prior_idle = idle_calls;
     assert(frame.wait_for_submitted_frames(error));
-    assert(fence_waits == prior_waits + FrameContext::FramesInFlight && idle_calls == prior_idle);
+    assert(fence_waits == prior_waits + FrameContext::FRAMES_IN_FLIGHT && idle_calls == prior_idle);
     frame.destroy();
 
     auto jobs = dispatch();

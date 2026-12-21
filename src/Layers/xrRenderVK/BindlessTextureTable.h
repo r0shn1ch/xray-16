@@ -43,61 +43,61 @@ public:
 
     VkDescriptorSetLayout layout() const
     {
-        return layout_;
+        return m_layout;
     }
 
     TableBinding binding() const
     {
-        return { set_, table_.Get() };
+        return { m_set, m_table.Get() };
     }
 
     nvrhi::IDescriptorTable* table() const
     {
-        return table_.Get();
+        return m_table.Get();
     }
 
     VkDescriptorSet set() const
     {
-        return set_;
+        return m_set;
     }
 
     uint32_t capacity() const
     {
-        return capacity_;
+        return m_capacity;
     }
 
     uint32_t cube_capacity() const
     {
-        return separate_ ? 0 : secondary_capacity_;
+        return m_separate ? 0 : m_secondary_capacity;
     }
 
     uint32_t sampler_capacity() const
     {
-        return separate_ ? secondary_capacity_ : 0;
+        return m_separate ? m_secondary_capacity : 0;
     }
 
     uint32_t interned_images() const
     {
-        return static_cast<uint32_t>(images_[0].size() + images_[1].size());
+        return static_cast<uint32_t>(m_images[0].size() + m_images[1].size());
     }
 
 private:
-    nvrhi::DescriptorTableHandle table_;
-    VkDevice device_ = VK_NULL_HANDLE;
-    VkDescriptorSetLayout layout_ = VK_NULL_HANDLE;
-    VkDescriptorPool pool_ = VK_NULL_HANDLE;
-    VkDescriptorSet set_ = VK_NULL_HANDLE;
-    uint32_t capacity_{};
-    uint32_t secondary_capacity_{};
-    bool separate_{};
-    std::array<xr_unordered_map<VkImageView, uint32_t>, 2> images_;
-    xr_unordered_map<VkSampler, uint32_t> samplers_;
+    nvrhi::DescriptorTableHandle m_table;
+    VkDevice m_device = VK_NULL_HANDLE;
+    VkDescriptorSetLayout m_layout = VK_NULL_HANDLE;
+    VkDescriptorPool m_pool = VK_NULL_HANDLE;
+    VkDescriptorSet m_set = VK_NULL_HANDLE;
+    uint32_t m_capacity{};
+    uint32_t m_secondary_capacity{};
+    bool m_separate{};
+    std::array<xr_unordered_map<VkImageView, uint32_t>, 2> m_images;
+    xr_unordered_map<VkSampler, uint32_t> m_samplers;
     bool initialize_layout(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t capacity, uint32_t secondary_capacity, bool separate, xr_string& error,
         nvrhi::IDevice* rhi);
     void update(const VkWriteDescriptorSet* writes, uint32_t count);
     bool write_binding(uint32_t binding, uint32_t index, VkDescriptorType type, const VkDescriptorImageInfo& image, xr_string& error);
-    PFN_vkDestroyDescriptorSetLayout destroy_layout_{};
-    PFN_vkDestroyDescriptorPool destroy_pool_{};
-    PFN_vkUpdateDescriptorSets update_sets_{};
+    PFN_vkDestroyDescriptorSetLayout m_destroy_layout{};
+    PFN_vkDestroyDescriptorPool m_destroy_pool{};
+    PFN_vkUpdateDescriptorSets m_update_sets{};
 };
 } // namespace xray::render::vulkan

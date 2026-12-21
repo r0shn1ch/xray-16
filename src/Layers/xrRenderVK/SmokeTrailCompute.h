@@ -46,7 +46,7 @@ static_assert(sizeof(SmokeTrailEmitParams) == 64 && sizeof(SmokeTrailSimParams) 
 class SmokeTrailCompute
 {
 public:
-    static constexpr uint32_t MaxPoints = 256;
+    static constexpr uint32_t MAX_POINTS = 256;
     using RequestSubmissionCommandBuffer = std::function<bool(FrameSubmissionGraph::Pass, FrameSubmissionGraph::Queue, VkCommandBuffer&, xr_string&)>;
 
     enum Resource
@@ -64,26 +64,26 @@ public:
     bool record(VkCommandBuffer command, uint32_t slot, const SmokeTrailEmitParams& emit, const SmokeTrailSimParams& simulation,
         const SmokeTrailCompactParams& compact, bool clear_buffers, xr_string& error, VkQueueFlags queue_flags = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT,
         bool semaphore_handoff = false, FrameSubmissionGraph* submission_graph = nullptr,
-        FrameSubmissionGraph::Pass compute_submission_pass = FrameSubmissionGraph::InvalidPass,
-        FrameSubmissionGraph::Pass graphics_continuation_pass = FrameSubmissionGraph::InvalidPass, uint64_t previous_graphics_submission = 0,
+        FrameSubmissionGraph::Pass compute_submission_pass = FrameSubmissionGraph::INVALID_PASS,
+        FrameSubmissionGraph::Pass graphics_continuation_pass = FrameSubmissionGraph::INVALID_PASS, uint64_t previous_graphics_submission = 0,
         uint32_t graphics_queue_family = VK_QUEUE_FAMILY_IGNORED, uint32_t compute_queue_family = VK_QUEUE_FAMILY_IGNORED,
         uint32_t copy_queue_family = VK_QUEUE_FAMILY_IGNORED, FrameSubmissionGraph::Queue recording_queue = FrameSubmissionGraph::Queue::Compute,
         VkQueueFlags graphics_queue_flags = VK_QUEUE_GRAPHICS_BIT, RequestSubmissionCommandBuffer request_submission_command_buffer = {});
 
     const BufferResource& get(Resource resource) const
     {
-        return buffers_[resource] ? *buffers_[resource] : empty_buffers_[resource];
+        return m_buffers[resource] ? *m_buffers[resource] : m_empty_buffers[resource];
     }
 
     void destroy(); // Requires GPU idle.
 private:
-    FrameBufferPool* buffer_pool_{};
-    std::array<BufferResource*, ResourceCount> buffers_{};
-    std::array<xr_unique_ptr<BufferResource>, ResourceCount> owned_buffers_{};
-    std::array<BufferResource, ResourceCount> empty_buffers_{};
-    std::array<StorageComputePass, 3> passes_;
-    xr_vector<xr_unique_ptr<GpuParticleUniforms>> uniforms_;
-    PFN_vkCmdFillBuffer fill_{};
-    PFN_vkCmdPipelineBarrier barrier_{};
+    FrameBufferPool* m_buffer_pool{};
+    std::array<BufferResource*, ResourceCount> m_buffers{};
+    std::array<xr_unique_ptr<BufferResource>, ResourceCount> m_owned_buffers{};
+    std::array<BufferResource, ResourceCount> m_empty_buffers{};
+    std::array<StorageComputePass, 3> m_passes;
+    xr_vector<xr_unique_ptr<GpuParticleUniforms>> m_uniforms;
+    PFN_vkCmdFillBuffer m_fill{};
+    PFN_vkCmdPipelineBarrier m_barrier{};
 };
 } // namespace xray::render::vulkan

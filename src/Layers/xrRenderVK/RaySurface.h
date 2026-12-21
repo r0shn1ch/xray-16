@@ -47,11 +47,11 @@ public:
     void destroy();
 
 private:
-    VkDeviceSize max_storage_range_{};
-    TableBinding texture_set_{};
-    uint32_t texture_capacity_{};
-    FrameKernel kernel_;
-    StreamingBindings sets_;
-    PFN_vkCmdPipelineBarrier barrier_{};
+    VkDeviceSize m_max_storage_range{};
+    TableBinding m_texture_set{};
+    uint32_t m_texture_capacity{};
+    FrameKernel m_kernel;
+    StreamingBindings m_sets;
+    PFN_vkCmdPipelineBarrier m_barrier{};
 };
 } // namespace xray::render::vulkan

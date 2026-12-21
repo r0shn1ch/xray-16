@@ -108,7 +108,7 @@ public:
 
     bool ray_geometry_enabled() const
     {
-        return ray_address_ != nullptr;
+        return m_ray_address != nullptr;
     }
 
     bool prepare_static_ray_blas(const AccelerationStructureDispatch& dispatch, const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties,
@@ -121,21 +121,21 @@ public:
     xr_shared_ptr<void> ray_owner(const IKinematics* skeleton, uint32_t slot) const
     {
         if (!skeleton)
-            return ray_blas_;
-        const auto found = ray_skin_.find(skeleton);
-        if (found == ray_skin_.end() || slot >= found->second.size())
+            return m_ray_blas;
+        const auto found = m_ray_skin.find(skeleton);
+        if (found == m_ray_skin.end() || slot >= found->second.size())
             return {};
         return found->second[slot];
     }
 
     VkDeviceAddress static_ray_blas_address() const
     {
-        return ray_blas_ ? ray_blas_->address() : 0;
+        return m_ray_blas ? m_ray_blas->address() : 0;
     }
 
     const xr_vector<RayModelGeometry>& static_ray_geometry() const
     {
-        return ray_geometry_;
+        return m_ray_geometry;
     }
 
     bool has_transparent_priority(uint8_t priority) const;
@@ -145,7 +145,7 @@ public:
     uint64_t geometry_bytes() const
     {
         uint64_t bytes = 0;
-        for (const auto& mesh : meshes_)
+        for (const auto& mesh : m_meshes)
         {
             bytes += mesh.skinned_vertices.size() + mesh.indices.size();
             for (const auto& buffer : mesh.vertices)
@@ -157,7 +157,7 @@ public:
                 for (const auto& buffer : pose.buffers)
                     bytes += buffer.size();
         }
-        for (const auto& [instance, frames] : ray_skin_)
+        for (const auto& [instance, frames] : m_ray_skin)
             for (const auto& frame : frames)
                 if (frame)
                     for (const auto& buffer : frame->vertices)
@@ -175,16 +175,16 @@ private:
     {
         struct PoseInstance
         {
-            std::array<BufferResource, FrameContext::FramesInFlight> buffers;
-            std::array<VkDescriptorSet, FrameContext::FramesInFlight> descriptors{};
-            std::array<uint32_t, FrameContext::FramesInFlight> shadow_frames{ UINT32_MAX, UINT32_MAX };
+            std::array<BufferResource, FrameContext::FRAMES_IN_FLIGHT> buffers;
+            std::array<VkDescriptorSet, FrameContext::FRAMES_IN_FLIGHT> descriptors{};
+            std::array<uint32_t, FrameContext::FRAMES_IN_FLIGHT> shadow_frames{ UINT32_MAX, UINT32_MAX };
         };
 
         ModelGeometry geometry;
         std::array<float, 4> mip_bounds{};
         BufferResource skinned_vertices;
-        std::array<BufferResource, FrameContext::FramesInFlight> vertices;
-        xr_unordered_map<const IKinematics*, std::array<BufferResource, FrameContext::FramesInFlight>> instance_vertices;
+        std::array<BufferResource, FrameContext::FRAMES_IN_FLIGHT> vertices;
+        xr_unordered_map<const IKinematics*, std::array<BufferResource, FrameContext::FRAMES_IN_FLIGHT>> instance_vertices;
         xr_unordered_map<const IKinematics*, PoseInstance> poses;
         BufferResource indices;
         uint32_t full_index_count{};
@@ -233,19 +233,19 @@ private:
     bool add_meshes(ModelGeometry&& geometry, const xr_string& inherited_texture, VkDevice device, VkQueue queue, VkCommandPool pool,
         const VkPhysicalDeviceMemoryProperties& memory, const BufferUploadDispatch& upload, GameTextureFactory& textures, DeferredPass& pass, xr_string& error);
 
-    VkDevice device_{};
-    VkQueue queue_{};
-    VkCommandPool pool_{};
-    VkPhysicalDeviceMemoryProperties memory_{};
-    BufferUploadDispatch upload_{};
-    GameTextureFactory* textures_{};
-    DeferredPass* pass_{};
-    xr_vector<PendingBufferUpload> pending_;
-    xr_vector<Mesh> meshes_;
-    uint8_t transparentPriorities_{};
-    PFN_vkGetBufferDeviceAddress ray_address_{};
-    xr_shared_ptr<AccelerationStructure> ray_blas_;
-    xr_vector<RayModelGeometry> ray_geometry_;
+    VkDevice m_device{};
+    VkQueue m_queue{};
+    VkCommandPool m_pool{};
+    VkPhysicalDeviceMemoryProperties m_memory{};
+    BufferUploadDispatch m_upload{};
+    GameTextureFactory* m_textures{};
+    DeferredPass* m_pass{};
+    xr_vector<PendingBufferUpload> m_pending;
+    xr_vector<Mesh> m_meshes;
+    uint8_t m_transparent_priorities{};
+    PFN_vkGetBufferDeviceAddress m_ray_address{};
+    xr_shared_ptr<AccelerationStructure> m_ray_blas;
+    xr_vector<RayModelGeometry> m_ray_geometry;
 
     struct RaySkinSlot
     {
@@ -254,6 +254,6 @@ private:
         xr_unique_ptr<AccelerationStructure> blas;
     };
 
-    xr_unordered_map<const IKinematics*, std::array<xr_shared_ptr<RaySkinSlot>, FrameContext::FramesInFlight>> ray_skin_;
+    xr_unordered_map<const IKinematics*, std::array<xr_shared_ptr<RaySkinSlot>, FrameContext::FRAMES_IN_FLIGHT>> m_ray_skin;
 };
 } // namespace xray::render::vulkan

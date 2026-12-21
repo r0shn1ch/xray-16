@@ -22,22 +22,22 @@ public:
 
     void set_active(bool active) override
     {
-        state_.active = active;
+        m_state.active = active;
     }
 
     bool get_active() override
     {
-        return state_.active;
+        return m_state.active;
     }
 
     void set_shadow(bool value) override
     {
-        state_.shadow = value;
+        m_state.shadow = value;
     }
 
     void set_volumetric(bool value) override
     {
-        state_.volumetric = value;
+        m_state.volumetric = value;
     }
 
     void set_volumetric_quality(float value) override;
@@ -46,7 +46,7 @@ public:
 
     void set_indirect(bool value) override
     {
-        state_.indirect = value;
+        m_state.indirect = value;
     }
 
     void set_position(const Fvector& value) override;
@@ -56,12 +56,12 @@ public:
 
     void set_virtual_size(float size) override
     {
-        virtual_size_ = size;
+        m_virtual_size = size;
     }
 
     void set_texture(pcstr name) override
     {
-        state_.texture = name ? name : "";
+        m_state.texture = name ? name : "";
     }
 
     void set_color(const Fcolor& color) override;
@@ -69,24 +69,24 @@ public:
 
     void set_hud_mode(bool value) override
     {
-        hud_mode_ = value;
+        m_hud_mode = value;
     }
 
     bool get_hud_mode() override
     {
-        return hud_mode_;
+        return m_hud_mode;
     }
 
     const VulkanLightSnapshot& snapshot() const
     {
-        return state_;
+        return m_state;
     }
 
 private:
-    VulkanLightSnapshot state_;
-    std::array<float, 3> right_{ 1.f, 0.f, 0.f };
-    float virtual_size_{ 0.05f };
-    bool hud_mode_{};
+    VulkanLightSnapshot m_state;
+    std::array<float, 3> m_right{ 1.f, 0.f, 0.f };
+    float m_virtual_size{ 0.05f };
+    bool m_hud_mode{};
 };
 
 class VulkanGlow final : public IRender_Glow
@@ -94,12 +94,12 @@ class VulkanGlow final : public IRender_Glow
 public:
     void set_active(bool active) override
     {
-        active_ = active;
+        m_active = active;
     }
 
     bool get_active() override
     {
-        return active_;
+        return m_active;
     }
 
     void set_position(const Fvector& value) override;
@@ -107,12 +107,12 @@ public:
 
     void set_radius(float radius) override
     {
-        radius_ = radius;
+        m_radius = radius;
     }
 
     void set_texture(pcstr name) override
     {
-        texture_ = name ? name : "";
+        m_texture = name ? name : "";
     }
 
     void set_color(const Fcolor& color) override;
@@ -120,83 +120,83 @@ public:
 
     bool active() const
     {
-        return active_;
+        return m_active;
     }
 
     const std::array<float, 3>& direction() const
     {
-        return direction_;
+        return m_direction;
     }
 
     const std::array<float, 3>& position() const
     {
-        return position_;
+        return m_position;
     }
 
     const std::array<float, 4>& color() const
     {
-        return color_;
+        return m_color;
     }
 
     const xr_string& texture() const
     {
-        return texture_;
+        return m_texture;
     }
 
     float radius() const
     {
-        return radius_;
+        return m_radius;
     }
 
 private:
-    std::array<float, 3> position_{};
-    std::array<float, 3> direction_{ 0.f, -1.f, 0.f };
-    std::array<float, 4> color_{ 1.f, 1.f, 1.f, 1.f };
-    xr_string texture_;
-    float radius_{ 1.f };
-    bool active_{};
+    std::array<float, 3> m_position{};
+    std::array<float, 3> m_direction{ 0.f, -1.f, 0.f };
+    std::array<float, 4> m_color{ 1.f, 1.f, 1.f, 1.f };
+    xr_string m_texture;
+    float m_radius{ 1.f };
+    bool m_active{};
 };
 
 class VulkanObjectSpecific final : public IRender_ObjectSpecific
 {
 public:
-    explicit VulkanObjectSpecific(IRenderable* parent) : parent_(parent) {}
+    explicit VulkanObjectSpecific(IRenderable* parent) : m_parent(parent) {}
 
     void force_mode(u32 mode) override
     {
-        if (mode_ != (mode & TRACE_ALL))
-            next_update_ = 0;
-        mode_ = mode & TRACE_ALL;
+        if (m_mode != (mode & TRACE_ALL))
+            m_next_update = 0;
+        m_mode = mode & TRACE_ALL;
     }
 
     float get_luminocity() override
     {
-        return luminocity_;
+        return m_luminocity;
     }
 
     float get_luminocity_hemi() override
     {
-        return hemi_luminocity_;
+        return m_hemi_luminocity;
     }
 
     float* get_luminocity_hemi_cube() override
     {
-        return hemi_cube_.data();
+        return m_hemi_cube.data();
     }
 
     void update(const float* ambient, const float* hemi, const float* sun, const VulkanHemiLightGrid& lights, const VulkanHemiLightGrid* baked = nullptr,
         unsigned* ray_budget = nullptr, const VulkanGameDevice* game_device = nullptr, uint64_t static_revision = 0, unsigned* reused_rays = nullptr);
 
 private:
-    ObjectVisibility visibility_;
-    bool lighting_initialized_{};
-    uint32_t next_update_{}, last_update_{};
-    std::array<float, 3> last_position_{};
-    IRenderable* parent_{};
-    u32 mode_{ TRACE_ALL };
-    float luminocity_{};
-    float hemi_luminocity_{};
-    std::array<float, 6> hemi_cube_{};
-    xr_vector<VulkanLightSnapshot> lighting_sources_;
+    ObjectVisibility m_visibility;
+    bool m_lighting_initialized{};
+    uint32_t m_next_update{}, m_last_update{};
+    std::array<float, 3> m_last_position{};
+    IRenderable* m_parent{};
+    u32 m_mode{ TRACE_ALL };
+    float m_luminocity{};
+    float m_hemi_luminocity{};
+    std::array<float, 6> m_hemi_cube{};
+    xr_vector<VulkanLightSnapshot> m_lighting_sources;
 };
 } // namespace xray::render::vulkan

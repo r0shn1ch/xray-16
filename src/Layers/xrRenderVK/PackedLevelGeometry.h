@@ -16,7 +16,7 @@ namespace xray::render::vulkan
 // Keeping index values local preserves OGF sliding-window offsets and bounds.
 struct PackedLevelGeometry
 {
-    static constexpr size_t TargetBytes = (sizeof(void*) == 4 ? 2u : 16u) * 1024u * 1024u;
+    static constexpr size_t TARGET_BYTES = (sizeof(void*) == 4 ? 2u : 16u) * 1024u * 1024u;
     xr_vector<LevelVertex> vertices;
     xr_vector<uint32_t> indices;
     xr_vector<uint16_t> compact_indices;
@@ -38,7 +38,7 @@ struct PackedLevelGeometry
                     compact_indices.size() * sizeof(uint16_t) +
                     model.vertices.size() * sizeof(LevelVertex) +
                     model.indices.size() * (compact ? sizeof(uint16_t) : sizeof(uint32_t)) >
-                TargetBytes);
+                TARGET_BYTES);
     }
 
     bool append(const LevelModel& model, uint32_t& first_vertex, uint32_t& first_index, xr_string& error, bool compact = false)

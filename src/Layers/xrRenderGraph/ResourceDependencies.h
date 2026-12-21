@@ -20,79 +20,79 @@ struct ResourceVersion
 class ResourceVersionSequence
 {
 public:
-    explicit ResourceVersionSequence(bool imported = true) : imported_(imported) {}
+    explicit ResourceVersionSequence(bool imported = true) : m_imported(imported) {}
 
     bool read(uint32_t version, uint32_t pass)
     {
         if (!readable(version, pass))
             return false;
-        versions_[version].readers.push_back(pass);
+        m_versions[version].readers.push_back(pass);
         return true;
     }
 
     bool write(uint32_t version, uint32_t pass, bool preserve, uint32_t& output)
     {
         if (pass == INVALID_INDEX ||
-            version >= versions_.size() ||
-            version + 1 != versions_.size() ||
-            versions_.size() >= INVALID_INDEX ||
+            version >= m_versions.size() ||
+            version + 1 != m_versions.size() ||
+            m_versions.size() >= INVALID_INDEX ||
             (preserve && !readable(version, pass)))
             return false;
         if (preserve)
-            versions_[version].readers.push_back(pass);
-        output = static_cast<uint32_t>(versions_.size());
-        versions_.push_back({ pass, {} });
+            m_versions[version].readers.push_back(pass);
+        output = static_cast<uint32_t>(m_versions.size());
+        m_versions.push_back({ pass, {} });
         return true;
     }
 
     const xr_vector<ResourceVersion>& versions() const
     {
-        return versions_;
+        return m_versions;
     }
 
     operator const xr_vector<ResourceVersion>&() const
     {
-        return versions_;
+        return m_versions;
     }
 
     size_t size() const
     {
-        return versions_.size();
+        return m_versions.size();
     }
 
     const ResourceVersion& operator[](size_t index) const
     {
-        return versions_[index];
+        return m_versions[index];
     }
 
     const ResourceVersion& front() const
     {
-        return versions_.front();
+        return m_versions.front();
     }
 
     auto begin() const
     {
-        return versions_.begin();
+        return m_versions.begin();
     }
 
     auto end() const
     {
-        return versions_.end();
+        return m_versions.end();
     }
 
     bool imported() const
     {
-        return imported_;
+        return m_imported;
     }
 
 private:
     bool readable(uint32_t version, uint32_t pass) const
     {
-        return pass != INVALID_INDEX && version < versions_.size() && (imported_ || version != 0) && versions_[version].producer != pass;
+        return pass != INVALID_INDEX && version < m_versions.size() && (m_imported || version != 0) && m_versions[version].producer != pass;
     }
 
-    xr_vector<ResourceVersion> versions_{ {} };
-    bool imported_;
+    xr_vector<ResourceVersion> m_versions{ {} };
+    bool m_imported;
 };
 
 struct ResourceLifetime
@@ -188,16 +188,16 @@ inline bool sort_passes(const xr_vector<xr_set<uint32_t>>& edges, xr_vector<uint
 class ResourceDependencyGraph
 {
 public:
-    explicit ResourceDependencyGraph(size_t passes) : edges_(passes), indegree_(passes) {}
+    explicit ResourceDependencyGraph(size_t passes) : m_edges(passes), m_indegree(passes) {}
 
     bool add_edge(uint32_t producer, uint32_t consumer)
     {
         if (producer == INVALID_INDEX)
-            return consumer < edges_.size();
-        if (producer >= edges_.size() || consumer >= edges_.size())
+            return consumer < m_edges.size();
+        if (producer >= m_edges.size() || consumer >= m_edges.size())
             return false;
-        if (producer != consumer && edges_[producer].insert(consumer).second)
-            ++indegree_[consumer];
+        if (producer != consumer && m_edges[producer].insert(consumer).second)
+            ++m_indegree[consumer];
         return true;
     }
 
@@ -207,10 +207,10 @@ public:
         // mutate the dependency graph.
         for (const auto& version : versions)
         {
-            if (version.producer != INVALID_INDEX && version.producer >= edges_.size())
+            if (version.producer != INVALID_INDEX && version.producer >= m_edges.size())
                 return false;
             for (uint32_t reader : version.readers)
-                if (reader >= edges_.size())
+                if (reader >= m_edges.size())
                     return false;
         }
         for (size_t i = 1; i < versions.size(); ++i)
@@ -226,21 +226,21 @@ public:
 
     xr_vector<xr_set<uint32_t>>& edges()
     {
-        return edges_;
+        return m_edges;
     }
 
     xr_vector<uint32_t>& indegree()
     {
-        return indegree_;
+        return m_indegree;
     }
 
     bool compile(xr_vector<uint32_t>& order) const
     {
-        return sort_passes(edges_, indegree_, order);
+        return sort_passes(m_edges, m_indegree, order);
     }
 
 private:
-    xr_vector<xr_set<uint32_t>> edges_;
-    xr_vector<uint32_t> indegree_;
+    xr_vector<xr_set<uint32_t>> m_edges;
+    xr_vector<uint32_t> m_indegree;
 };
 } // namespace xray::render::framegraph

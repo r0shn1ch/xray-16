@@ -25,7 +25,7 @@ public:
 
     void mark_initialized()
     {
-        initialized_ = true;
+        m_initialized = true;
     }
 
     void sync_compute_reads(VkCommandBuffer command, bool before_pages) const;
@@ -35,63 +35,63 @@ public:
 
     VkImage image() const
     {
-        return image_;
+        return m_image;
     }
 
     VkImageView view() const
     {
-        return view_;
+        return m_view;
     }
 
     VkSampler sampler() const
     {
-        return sampler_;
+        return m_sampler;
     }
 
     VkRenderPass render_pass() const
     {
-        return pass_;
+        return m_pass;
     }
 
     VkExtent2D extent() const
     {
-        return extent_;
+        return m_extent;
     }
 
     uint32_t page_size() const
     {
-        return page_size_;
+        return m_page_size;
     }
 
     uint32_t columns() const
     {
-        return columns_;
+        return m_columns;
     }
 
     uint32_t rows() const
     {
-        return rows_;
+        return m_rows;
     }
 
     uint64_t page_count() const
     {
-        return uint64_t(columns_) * rows_;
+        return uint64_t(m_columns) * m_rows;
     }
 
 private:
-    VkDevice device_{};
-    FrameDispatch vk_{};
-    VkImage image_{};
-    VkDeviceMemory memory_{};
-    FrameImagePool* image_pool_{};
-    VkImageView view_{};
-    VkFramebuffer framebuffer_{};
-    VkRenderPass pass_{};
-    VkSampler sampler_{};
-    VkExtent2D extent_{};
-    uint32_t page_size_{}, columns_{}, rows_{};
-    bool initialized_{};
-    PFN_vkDestroySampler destroy_sampler_{};
-    PFN_vkCmdClearDepthStencilImage clear_depth_{};
+    VkDevice m_device{};
+    FrameDispatch m_vk{};
+    VkImage m_image{};
+    VkDeviceMemory m_memory{};
+    FrameImagePool* m_image_pool{};
+    VkImageView m_view{};
+    VkFramebuffer m_framebuffer{};
+    VkRenderPass m_pass{};
+    VkSampler m_sampler{};
+    VkExtent2D m_extent{};
+    uint32_t m_page_size{}, m_columns{}, m_rows{};
+    bool m_initialized{};
+    PFN_vkDestroySampler m_destroy_sampler{};
+    PFN_vkCmdClearDepthStencilImage m_clear_depth{};
 };
 } // namespace xray::render::vulkan

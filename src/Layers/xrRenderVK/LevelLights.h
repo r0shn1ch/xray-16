@@ -98,14 +98,14 @@ inline void collect_scene_lights(xr_vector<VulkanLightSnapshot>& scene, const xr
 // then its exact sphere, instead of scanning all sources for every ROS.
 class VulkanHemiLightGrid
 {
-    static constexpr float cell_size = 32.f;
-    xr_vector<VulkanLightSnapshot> sources_;
-    xr_unordered_map<uint64_t, xr_vector<size_t>> cells_;
-    xr_vector<size_t> broad_;
+    static constexpr float CELL_SIZE = 32.f;
+    xr_vector<VulkanLightSnapshot> m_sources;
+    xr_unordered_map<uint64_t, xr_vector<size_t>> m_cells;
+    xr_vector<size_t> m_broad;
 
     static int cell(float value)
     {
-        return int(std::floor(value / cell_size));
+        return int(std::floor(value / CELL_SIZE));
     }
 
     static uint64_t key(int x, int z)
@@ -127,32 +127,32 @@ class VulkanHemiLightGrid
 
     void rebuild_cells()
     {
-        cells_.clear();
-        broad_.clear();
-        for (size_t i = 0; i < sources_.size(); ++i)
+        m_cells.clear();
+        m_broad.clear();
+        for (size_t i = 0; i < m_sources.size(); ++i)
         {
-            const auto [x0, x1, z0, z1] = cell_bounds(sources_[i]);
+            const auto [x0, x1, z0, z1] = cell_bounds(m_sources[i]);
             if (int64_t(x1 - x0 + 1) * (z1 - z0 + 1) > 1024)
             {
-                broad_.push_back(i);
+                m_broad.push_back(i);
                 continue;
             }
             for (int x = x0; x <= x1; ++x)
                 for (int z = z0; z <= z1; ++z)
-                    cells_[key(x, z)].push_back(i);
+                    m_cells[key(x, z)].push_back(i);
         }
     }
 
 public:
     void reset(xr_vector<VulkanLightSnapshot> sources = {})
     {
-        sources_ = std::move(sources);
+        m_sources = std::move(sources);
         rebuild_cells();
     }
 
     bool refresh(const xr_vector<VulkanLightSnapshot>& sources, std::optional<uint64_t> excluded = {})
     {
-        const size_t old_size = sources_.size();
+        const size_t old_size = m_sources.size();
         size_t index = 0;
         bool rebuild = false;
         for (const auto& source : sources)
@@ -161,7 +161,7 @@ public:
                 continue;
             if (index < old_size)
             {
-                auto& previous = sources_[index];
+                auto& previous = m_sources[index];
                 // Cells hold indices, so all other attributes can change in
                 // place while keeping the same bounds and candidate order.
                 if (!rebuild && (previous.position != source.position || previous.range != source.range))
@@ -169,10 +169,10 @@ public:
                 previous = source;
             }
             else
-                sources_.push_back(source);
+                m_sources.push_back(source);
             ++index;
         }
-        sources_.resize(index);
+        m_sources.resize(index);
         rebuild |= index != old_size;
         if (rebuild)
             rebuild_cells();
@@ -181,7 +181,7 @@ public:
 
     size_t size() const
     {
-        return sources_.size();
+        return m_sources.size();
     }
 
     void append(const std::array<float, 3>& position, xr_vector<VulkanLightSnapshot>& out) const
@@ -191,7 +191,7 @@ public:
                 return;
         const auto add = [&](size_t index)
         {
-            const auto& s = sources_[index];
+            const auto& s = m_sources[index];
             double d = 0;
             for (unsigned axis = 0; axis < 3; ++axis)
             {
@@ -201,11 +201,11 @@ public:
             if (d < double(s.range) * s.range)
                 out.push_back(s);
         };
-        const auto it = cells_.find(key(cell(position[0]), cell(position[2])));
-        if (it != cells_.end())
+        const auto it = m_cells.find(key(cell(position[0]), cell(position[2])));
+        if (it != m_cells.end())
             for (size_t i : it->second)
                 add(i);
-        for (size_t i : broad_)
+        for (size_t i : m_broad)
             add(i);
     }
 };

@@ -430,7 +430,7 @@ bool FrameContext::initialize(VkPhysicalDevice physical_device, VkDevice device,
     {
         VkQueryPoolCreateInfo query_info{ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
         query_info.queryType = VK_QUERY_TYPE_TIMESTAMP;
-        query_info.queryCount = TimestampStride * FramesInFlight;
+        query_info.queryCount = TIMESTAMP_STRIDE * FRAMES_IN_FLIGHT;
         if (m_vk.create_query_pool(m_device, &query_info, nullptr, &m_timestamp_pool) == VK_SUCCESS)
         {
             m_timestamp_period_ns = timestamp_period_ns;
@@ -2168,7 +2168,7 @@ bool FrameContext::create_sync(xr_string& error)
     VkFenceCreateInfo fence_info{};
     fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
     fence_info.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-    for (uint32_t frame = 0; frame < FramesInFlight; ++frame)
+    for (uint32_t frame = 0; frame < FRAMES_IN_FLIGHT; ++frame)
     {
         if (m_vk.create_semaphore(m_device, &semaphore_info, nullptr, &m_image_available[frame]) != VK_SUCCESS ||
             (!uses_completion_timeline() && m_vk.create_fence(m_device, &fence_info, nullptr, &m_frame_fences[frame]) != VK_SUCCESS))
@@ -2185,7 +2185,7 @@ bool FrameContext::create_sync(xr_string& error)
             error = "could not create Vulkan presentation semaphores";
             return false;
         }
-    m_image_completion_slots.assign(m_images.size(), FramesInFlight);
+    m_image_completion_slots.assign(m_images.size(), FRAMES_IN_FLIGHT);
     return true;
 }
 
@@ -2193,7 +2193,7 @@ bool FrameContext::wait_for_submitted_frames(xr_string& error)
 {
     // Called between frames, before acquiring the next image. Presentation and
     // unrelated upload work do not use the frame's scene descriptors.
-    for (uint32_t slot = 0; slot < FramesInFlight; ++slot)
+    for (uint32_t slot = 0; slot < FRAMES_IN_FLIGHT; ++slot)
     {
         const VkResult result = wait_for_frame_slot(slot);
         if (result != VK_SUCCESS)
@@ -2254,8 +2254,8 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     const auto gpu_pass_sample = m_sample_gpu_passes_frame;
     m_sample_gpu_passes_frame.reset();
     const auto pass_begin_probe = std::exchange(m_sample_pass_begin_probe, PassBeginProbeMode::Off);
-    std::array<bool, FrameRecordingContext::SampledPassCount> compute_pass_samples{};
-    const uint32_t first_query = TimestampStride * m_current_frame;
+    std::array<bool, FrameRecordingContext::SAMPLED_PASS_COUNT> compute_pass_samples{};
+    const uint32_t first_query = TIMESTAMP_STRIDE * m_current_frame;
     status = FrameStatus::Presented;
     if (!m_device || !m_swapchain)
     {
@@ -2331,7 +2331,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     // image before that image can accidentally wait for a different frame.
     // Another slot may already own the image, so clear only our association.
     if (completed_image < m_image_completion_slots.size() && m_image_completion_slots[completed_image] == m_current_frame)
-        m_image_completion_slots[completed_image] = FramesInFlight;
+        m_image_completion_slots[completed_image] = FRAMES_IN_FLIGHT;
     if (m_nvrhi_device)
     {
         try
@@ -2362,7 +2362,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     }
     if (m_timestamp_pool && m_timestamp_submitted[m_current_frame])
     {
-        uint64_t ticks[TimestampCount]{};
+        uint64_t ticks[TIMESTAMP_COUNT]{};
         const auto sampled_frame = m_gpu_pass_sample_submitted[m_current_frame];
 
         struct TimestampResult
@@ -2371,20 +2371,20 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             uint64_t available;
         };
 
-        std::array<TimestampResult, TimestampStride> sampled_ticks;
+        std::array<TimestampResult, TIMESTAMP_STRIDE> sampled_ticks;
         const bool timestamps_ready = [&]
         {
             if (!sampled_frame)
-                return m_vk.get_query_pool_results(m_device, m_timestamp_pool, first_query, TimestampCount, sizeof(ticks), ticks, sizeof(uint64_t),
+                return m_vk.get_query_pool_results(m_device, m_timestamp_pool, first_query, TIMESTAMP_COUNT, sizeof(ticks), ticks, sizeof(uint64_t),
                            VK_QUERY_RESULT_64_BIT) == VK_SUCCESS;
 
             // Some passes are skipped. Read all results at once and check each
             // availability word without waiting for a query that was not written.
-            const VkResult result = m_vk.get_query_pool_results(m_device, m_timestamp_pool, first_query, TimestampStride, sizeof(sampled_ticks),
+            const VkResult result = m_vk.get_query_pool_results(m_device, m_timestamp_pool, first_query, TIMESTAMP_STRIDE, sizeof(sampled_ticks),
                 sampled_ticks.data(), sizeof(TimestampResult), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
             if (result != VK_SUCCESS && result != VK_NOT_READY)
                 return false;
-            for (uint32_t i = 0; i < TimestampCount; ++i)
+            for (uint32_t i = 0; i < TIMESTAMP_COUNT; ++i)
             {
                 if (!sampled_ticks[i].available)
                     return false;
@@ -2395,7 +2395,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         if (timestamps_ready)
         {
             const uint64_t mask = m_timestamp_valid_bits == 64 ? UINT64_MAX : ((uint64_t{ 1 } << m_timestamp_valid_bits) - 1);
-            const uint64_t elapsed = (ticks[TimestampCount - 1] - ticks[0]) & mask;
+            const uint64_t elapsed = (ticks[TIMESTAMP_COUNT - 1] - ticks[0]) & mask;
             m_last_gpu_ms = static_cast<double>(elapsed) * m_timestamp_period_ns / 1000000.0;
             const auto interval = [&](uint32_t i)
             {
@@ -2406,7 +2406,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             // does not put these boundary markers on one monotonic timeline.
             uint64_t measured = 0;
             bool ordered = true;
-            for (uint32_t i = 0; i + 1 < TimestampCount; ++i)
+            for (uint32_t i = 0; i + 1 < TIMESTAMP_COUNT; ++i)
             {
                 const uint64_t part = (ticks[i + 1] - ticks[i]) & mask;
                 if (part > elapsed || measured > elapsed - part)
@@ -2426,8 +2426,8 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                     m_sampled_gpu_timing_frame = sampled_frame;
                 for (uint32_t pass = 0; pass < m_last_gpu_pass_timings.size(); ++pass)
                 {
-                    const auto& start = sampled_ticks[TimestampCount + 2 * pass];
-                    const auto& end = sampled_ticks[TimestampCount + 2 * pass + 1];
+                    const auto& start = sampled_ticks[TIMESTAMP_COUNT + 2 * pass];
+                    const auto& end = sampled_ticks[TIMESTAMP_COUNT + 2 * pass + 1];
                     if (!start.available || !end.available)
                         continue;
                     const uint64_t begin = (start.ticks - ticks[0]) & mask;
@@ -2498,7 +2498,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
 
     const auto image_fence_begin = Clock::now();
     const uint32_t image_slot = m_image_completion_slots[image_index];
-    const bool wait_for_image = image_slot != FramesInFlight && image_slot != m_current_frame;
+    const bool wait_for_image = image_slot != FRAMES_IN_FLIGHT && image_slot != m_current_frame;
     if (wait_for_image)
     {
         const VkResult image_wait = wait_for_frame_slot(image_slot);
@@ -2534,10 +2534,10 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     const bool record_async_copy = prepass && m_async_copy_enabled && !inline_profile;
     bool split_async_frame = record_async_compute;
     FrameSubmissionGraph async_submissions;
-    FrameSubmissionGraph::Pass compute_submission_pass = FrameSubmissionGraph::InvalidPass;
-    FrameSubmissionGraph::Pass graphics_prepass_pass = FrameSubmissionGraph::InvalidPass;
-    FrameSubmissionGraph::Pass graphics_continuation_pass = FrameSubmissionGraph::InvalidPass;
-    FrameSubmissionGraph::Pass final_graphics_pass = FrameSubmissionGraph::InvalidPass;
+    FrameSubmissionGraph::Pass compute_submission_pass = FrameSubmissionGraph::INVALID_PASS;
+    FrameSubmissionGraph::Pass graphics_prepass_pass = FrameSubmissionGraph::INVALID_PASS;
+    FrameSubmissionGraph::Pass graphics_continuation_pass = FrameSubmissionGraph::INVALID_PASS;
+    FrameSubmissionGraph::Pass final_graphics_pass = FrameSubmissionGraph::INVALID_PASS;
     xr_vector<FrameSubmissionGraph::Pass> submission_order;
     xr_vector<std::pair<FrameSubmissionGraph::Pass, FrameSubmissionGraph::Execute>> group_executors;
     xr_vector<FrameSubmissionGraph::Pass> generated_group_passes;
@@ -2595,9 +2595,9 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                                                        FrameSubmissionGraph::Queue queue, VkCommandBuffer& command_buffer, xr_string& request_error)
     {
         if (!m_nvrhi_device ||
-            pass == FrameSubmissionGraph::InvalidPass ||
+            pass == FrameSubmissionGraph::INVALID_PASS ||
             async_submissions.queue(pass) != queue ||
-            async_submissions.queue_family(pass) == FrameSubmissionGraph::InvalidQueueFamily)
+            async_submissions.queue_family(pass) == FrameSubmissionGraph::INVALID_QUEUE_FAMILY)
         {
             request_error = "Vulkan frame graph: generated submission group is invalid";
             return false;
@@ -2771,7 +2771,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     }
     if (m_timestamp_pool)
     {
-        m_vk.cmd_reset_query_pool(command, m_timestamp_pool, first_query, gpu_pass_sample ? TimestampStride : TimestampCount);
+        m_vk.cmd_reset_query_pool(command, m_timestamp_pool, first_query, gpu_pass_sample ? TIMESTAMP_STRIDE : TIMESTAMP_COUNT);
         m_vk.cmd_write_timestamp(command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, m_timestamp_pool, first_query);
     }
     FrameRecordingContext callback_context{};
@@ -2802,7 +2802,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     }
     if (m_timestamp_pool && gpu_pass_sample)
         for (uint32_t pass = 0; pass < callback_context.pass_timestamps.size(); ++pass)
-            callback_context.pass_timestamps[pass] = { m_timestamp_pool, m_vk.cmd_write_timestamp, first_query + TimestampCount + 2 * pass };
+            callback_context.pass_timestamps[pass] = { m_timestamp_pool, m_vk.cmd_write_timestamp, first_query + TIMESTAMP_COUNT + 2 * pass };
     finish_record_phase(m_cpu_timing.recording.setup_ms);
     if (prepass)
     {
@@ -2829,18 +2829,18 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     opaque_pools.seal();
     if (generated_frame_graph_groups)
     {
-        if (graphics_continuation_pass == FrameSubmissionGraph::InvalidPass)
+        if (graphics_continuation_pass == FrameSubmissionGraph::INVALID_PASS)
         {
             graphics_continuation_pass = async_submissions.add_pass("graphics frame continuation", FrameSubmissionGraph::Queue::Graphics, m_queue_family);
             final_graphics_pass = graphics_continuation_pass;
-            if (graphics_prepass_pass != FrameSubmissionGraph::InvalidPass &&
+            if (graphics_prepass_pass != FrameSubmissionGraph::INVALID_PASS &&
                 !async_submissions.depends_on(graphics_continuation_pass, graphics_prepass_pass, error))
                 return false;
         }
         for (FrameSubmissionGraph::Pass pass : generated_group_passes)
         {
             if (async_submissions.queue(pass) == FrameSubmissionGraph::Queue::Graphics &&
-                graphics_prepass_pass != FrameSubmissionGraph::InvalidPass &&
+                graphics_prepass_pass != FrameSubmissionGraph::INVALID_PASS &&
                 !async_submissions.depends_on(pass, graphics_prepass_pass, error))
                 return false;
             if (!async_submissions.depends_on(graphics_continuation_pass, pass, error))
@@ -2852,7 +2852,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     if (split_async_frame)
     {
         xr_vector<FrameSubmissionGraph::Pass> deferred_groups{ graphics_continuation_pass };
-        if (compute_submission_pass != FrameSubmissionGraph::InvalidPass)
+        if (compute_submission_pass != FrameSubmissionGraph::INVALID_PASS)
             group_executors.emplace_back(compute_submission_pass,
                 [this, &submission_guard](FrameSubmissionGraph::Queue queue)
                 {
@@ -2860,7 +2860,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                     submission_guard.compute_command_list_open = false;
                     return submit_nvrhi_command_list(*m_nvrhi_device.Get(), submission_guard.compute_command_list, queue);
                 });
-        if (graphics_prepass_pass != FrameSubmissionGraph::InvalidPass)
+        if (graphics_prepass_pass != FrameSubmissionGraph::INVALID_PASS)
             group_executors.emplace_back(graphics_prepass_pass,
                 [this, &submission_guard](FrameSubmissionGraph::Queue queue)
                 {
@@ -3091,11 +3091,11 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 rendered_scene, scene_graph_error, load_prepass_color ? ImageUse::ColorAttachment : ImageUse::Undefined);
     const FrameSampledImageSink import_scene_input = [&](const FrameSampledImage& input, xr_string& input_error)
     {
-        const bool has_producer = input.producer_pass != FrameSubmissionGraph::InvalidPass;
+        const bool has_producer = input.producer_pass != FrameSubmissionGraph::INVALID_PASS;
         // The copy queue may be available without recording a copy group.
         // In that case the graphics producer and consumer share this command
         // buffer. Keep the producer's image use for the inline barrier.
-        const auto producer_submission = split_async_frame ? input.producer_pass : FrameSubmissionGraph::InvalidPass;
+        const auto producer_submission = split_async_frame ? input.producer_pass : FrameSubmissionGraph::INVALID_PASS;
         FrameSubmissionGraph::Queue producer_queue = FrameSubmissionGraph::Queue::Graphics;
         const ImageUse producer_use = has_producer ? input.producer_use : input.use;
         if (has_producer)
@@ -3107,11 +3107,11 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             }
             scene_states.forget_image(input.image);
         }
-        if (producer_submission != FrameSubmissionGraph::InvalidPass)
+        if (producer_submission != FrameSubmissionGraph::INVALID_PASS)
         {
             producer_queue = async_submissions.queue(producer_submission);
             const uint32_t producer_family = async_submissions.queue_family(producer_submission);
-            if (producer_family == FrameSubmissionGraph::InvalidQueueFamily || graphics_continuation_pass == FrameSubmissionGraph::InvalidPass)
+            if (producer_family == FrameSubmissionGraph::INVALID_QUEUE_FAMILY || graphics_continuation_pass == FrameSubmissionGraph::INVALID_PASS)
             {
                 input_error = "Vulkan scene graph: sampled input has incomplete submission metadata";
                 return false;
@@ -3139,7 +3139,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             case FrameSubmissionGraph::Queue::Compute:  return m_compute_queue_family;
             case FrameSubmissionGraph::Queue::Copy:     return m_copy_queue_family;
             }
-            return FrameSubmissionGraph::InvalidQueueFamily;
+            return FrameSubmissionGraph::INVALID_QUEUE_FAMILY;
         };
         if (scene_requires_generated_ownership_transfer)
         {
@@ -3186,7 +3186,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             }
             if (scene_pass_recorded &&
                 (scene_pass >= submission_for_pass.size() ||
-                    submission_for_pass[scene_pass] == FrameSubmissionGraph::InvalidPass ||
+                    submission_for_pass[scene_pass] == FrameSubmissionGraph::INVALID_PASS ||
                     !async_submissions.depends_on(graphics_continuation_pass, submission_for_pass[scene_pass], scene_graph_error) ||
                     !async_submissions.prepare(graphics_continuation_pass, queue_wait, scene_graph_error)))
                 scene_pass_recorded = false;
@@ -3195,7 +3195,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         {
             const auto submission_for_pass = [&](FrameImageGraph::Pass pass)
             {
-                return pass == scene_pass ? graphics_continuation_pass : FrameSubmissionGraph::InvalidPass;
+                return pass == scene_pass ? graphics_continuation_pass : FrameSubmissionGraph::INVALID_PASS;
             };
             scene_pass_recorded = scene_graph.connect_submission_dependencies(async_submissions, submission_for_pass, queue_family_for_queue, scene_graph_error);
             if (scene_pass_recorded)
@@ -3777,7 +3777,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             if (!record_async_compute ||
                 !split_async_frame ||
                 !m_nvrhi_device ||
-                graphics_continuation_pass == FrameSubmissionGraph::InvalidPass ||
+                graphics_continuation_pass == FrameSubmissionGraph::INVALID_PASS ||
                 m_nvrhi_graphics_list_index != 1)
             {
                 error = "Vulkan postprocess compute groups require an asynchronous frame continuation";
@@ -3792,12 +3792,12 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 case FrameSubmissionGraph::Queue::Compute:  return m_compute_queue_family;
                 case FrameSubmissionGraph::Queue::Copy:     return m_copy_queue_family;
                 }
-                return FrameSubmissionGraph::InvalidQueueFamily;
+                return FrameSubmissionGraph::INVALID_QUEUE_FAMILY;
             };
             xr_vector<FrameSubmissionGraph::Pass> postprocess_passes;
             if (!graph.generate_submission_groups(async_submissions, queue_family_for_queue, postprocess_groups, postprocess_passes, error))
                 return false;
-            if (std::find(postprocess_passes.begin(), postprocess_passes.end(), FrameSubmissionGraph::InvalidPass) != postprocess_passes.end())
+            if (std::find(postprocess_passes.begin(), postprocess_passes.end(), FrameSubmissionGraph::INVALID_PASS) != postprocess_passes.end())
             {
                 error = "Vulkan postprocess graph left a pass without a submission group";
                 return false;
@@ -4207,7 +4207,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         return false;
     }
     if (m_timestamp_pool)
-        m_vk.cmd_write_timestamp(command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m_timestamp_pool, first_query + TimestampCount - 1);
+        m_vk.cmd_write_timestamp(command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m_timestamp_pool, first_query + TIMESTAMP_COUNT - 1);
     crash_stage("vulkan frame: end command buffer");
     finish_record_phase(m_cpu_timing.recording.display_ms);
     if (m_nvrhi_device)
@@ -4265,7 +4265,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             uint64_t graphics_submission = 0;
             if (split_async_frame)
             {
-                if (final_graphics_pass == FrameSubmissionGraph::InvalidPass)
+                if (final_graphics_pass == FrameSubmissionGraph::INVALID_PASS)
                 {
                     error = "Vulkan frame submission graph has no final graphics pass";
                     return false;
@@ -4363,7 +4363,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
     const VkResult result = m_vk.queue_present(m_queue, &present);
     m_cpu_timing.present_ms = milliseconds(present_begin);
     crash_stage("vulkan frame: presented");
-    m_current_frame = (m_current_frame + 1) % FramesInFlight;
+    m_current_frame = (m_current_frame + 1) % FRAMES_IN_FLIGHT;
     if (mark_surface_lost(result, m_surface_lost, status))
     {
         error.clear();

@@ -16,8 +16,8 @@ namespace xray::render::vulkan
 class LightGrid
 {
 public:
-    static constexpr uint32_t TileSize = XRAY_VK_LIGHT_TILE_SIZE;
-    static_assert(LocalLightCapacity <= 64);
+    static constexpr uint32_t TILE_SIZE = XRAY_VK_LIGHT_TILE_SIZE;
+    static_assert(LOCAL_LIGHT_CAPACITY <= 64);
 
     ~LightGrid()
     {
@@ -42,10 +42,10 @@ public:
 
     void discard_frame(uint32_t image)
     {
-        if (image < images_.size())
+        if (image < m_images.size())
         {
-            images_[image].count = 0;
-            images_[image].mask = 0;
+            m_images[image].count = 0;
+            m_images[image].mask = 0;
         }
     }
 
@@ -62,16 +62,16 @@ private:
         bool tiles_ready{}, counters_bound{};
     };
 
-    VkDevice device_{};
-    FrameBindings sets_;
-    VkPipelineLayout layout_{};
-    VkPipeline profile_{}, color_profile_{};
-    VkPipeline shade_{}, color_shade_{};
-    FrameKernel cull_;
-    PFN_vkCmdPipelineBarrier barrier_{};
-    ScenePassDispatch vk_{};
-    VkPhysicalDeviceMemoryProperties memory_{};
-    BufferResourceDispatch buffers_{};
-    std::array<Image, 16> images_{};
+    VkDevice m_device{};
+    FrameBindings m_sets;
+    VkPipelineLayout m_layout{};
+    VkPipeline m_profile{}, m_color_profile{};
+    VkPipeline m_shade{}, m_color_shade{};
+    FrameKernel m_cull;
+    PFN_vkCmdPipelineBarrier m_barrier{};
+    ScenePassDispatch m_vk{};
+    VkPhysicalDeviceMemoryProperties m_memory{};
+    BufferResourceDispatch m_buffers{};
+    std::array<Image, 16> m_images{};
 };
 } // namespace xray::render::vulkan

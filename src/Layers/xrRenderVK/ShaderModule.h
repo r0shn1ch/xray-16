@@ -66,12 +66,12 @@ public:
 
     void clear()
     {
-        modules_.clear();
+        m_modules.clear();
     }
 
     size_t size() const
     {
-        return modules_.size();
+        return m_modules.size();
     }
 
 private:
@@ -82,7 +82,7 @@ private:
         VkDevice device{};
     };
 
-    xr_unordered_map<xr_string, Entry> modules_;
+    xr_unordered_map<xr_string, Entry> m_modules;
 };
 
 uint64_t shader_bytes_fingerprint(const void* bytes, size_t size);

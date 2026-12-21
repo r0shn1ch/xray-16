@@ -515,7 +515,7 @@ int main()
         assert(!trial.select(2, view) && !trial.second);
         GBufferPassMeasurement measured{};
         assert(!trial.summarize(measured));
-        for (unsigned i = 0; i < GBufferTrial::Pairs; ++i)
+        for (unsigned i = 0; i < GBufferTrial::PAIRS; ++i)
         {
             for (unsigned half = 0; half < 2; ++half)
             {
@@ -526,7 +526,7 @@ int main()
         }
         assert(trial.done() && trial.summarize(measured) && measured.workload == 2);
         assert(measured.combined.gpu_ticks == 7 && measured.sampled.external_bytes == 64);
-        for (unsigned i = 0; i < GBufferTrial::Pairs / 2; ++i)
+        for (unsigned i = 0; i < GBufferTrial::PAIRS / 2; ++i)
             trial.combined[i].external_bytes = 64;
         assert(!trial.summarize(measured));
     }

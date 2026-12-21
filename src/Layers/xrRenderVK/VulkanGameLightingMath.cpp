@@ -47,24 +47,24 @@ std::array<float, 3> spot_shadow_up(const std::array<float, 3>& direction, const
 
 LightScreenProjection::LightScreenProjection(const float (&matrix)[16])
 {
-    for (size_t row = 0; row < rows_.size(); ++row)
-        for (size_t col = 0; col < rows_[row].size(); ++col)
+    for (size_t row = 0; row < m_rows.size(); ++row)
+        for (size_t col = 0; col < m_rows[row].size(); ++col)
         {
-            rows_[row][col] = matrix[col * 4 + row];
-            valid_ &= std::isfinite(rows_[row][col]);
+            m_rows[row][col] = matrix[col * 4 + row];
+            m_valid &= std::isfinite(m_rows[row][col]);
         }
 
     const auto normal_length = [&](size_t base, size_t axis, double sign)
     {
         std::array<double, 4> normal{};
         for (size_t j = 0; j < 3; ++j)
-            normal[j] = rows_[base][j] + sign * rows_[axis][j];
+            normal[j] = m_rows[base][j] + sign * m_rows[axis][j];
         return std::sqrt(dot3(normal, normal));
     };
-    clip_normal_lengths_ = { normal_length(3, 0, 1), normal_length(3, 0, -1), normal_length(3, 1, 1), normal_length(3, 1, -1),
-        std::sqrt(dot3(rows_[2], rows_[2])), normal_length(3, 2, -1) };
-    axis_length_squared_ = { dot3(rows_[0], rows_[0]), dot3(rows_[1], rows_[1]), dot3(rows_[3], rows_[3]) };
-    axis_dot_w_ = { dot3(rows_[0], rows_[3]), dot3(rows_[1], rows_[3]) };
+    m_clip_normal_lengths = { normal_length(3, 0, 1), normal_length(3, 0, -1), normal_length(3, 1, 1), normal_length(3, 1, -1),
+        std::sqrt(dot3(m_rows[2], m_rows[2])), normal_length(3, 2, -1) };
+    m_axis_length_squared = { dot3(m_rows[0], m_rows[0]), dot3(m_rows[1], m_rows[1]), dot3(m_rows[3], m_rows[3]) };
+    m_axis_dot_w = { dot3(m_rows[0], m_rows[3]), dot3(m_rows[1], m_rows[3]) };
 }
 
 LightScreenBounds LightScreenProjection::bounds(const std::array<float, 3>& center, float radius, uint32_t width, uint32_t height) const
@@ -72,7 +72,7 @@ LightScreenBounds LightScreenProjection::bounds(const std::array<float, 3>& cent
     const LightScreenBounds full{ 0, 0, width, height };
     if (!width || !height)
         return {};
-    if (!valid_ || !finite3(center) || !std::isfinite(radius) || radius < 0.f)
+    if (!m_valid || !finite3(center) || !std::isfinite(radius) || radius < 0.f)
         return full;
 
     // Pad the sphere for the fragment shader's single-precision world position.
@@ -81,24 +81,24 @@ LightScreenBounds LightScreenProjection::bounds(const std::array<float, 3>& cent
     const std::array<double, 4> world{ center[0], center[1], center[2], 1.0 };
     std::array<double, 4> clip{};
     for (size_t i = 0; i < clip.size(); ++i)
-        clip[i] = dot3(rows_[i], world) + rows_[i][3];
+        clip[i] = dot3(m_rows[i], world) + m_rows[i][3];
 
     const double w = clip[3];
     const std::array<double, 6> distances{ w + clip[0], w - clip[0], w + clip[1], w - clip[1], clip[2], w - clip[2] };
     for (size_t i = 0; i < distances.size(); ++i)
-        if (distances[i] < -r * clip_normal_lengths_[i])
+        if (distances[i] < -r * m_clip_normal_lengths[i])
             return {};
 
     const double r2 = r * r;
-    if (w <= r * std::sqrt(axis_length_squared_[2]))
+    if (w <= r * std::sqrt(m_axis_length_squared[2]))
         return full;
 
     // At an extremum p of clip[axis] / w, the plane clip[axis] - p*w touches the sphere.
-    const double denom = w * w - r2 * axis_length_squared_[2];
+    const double denom = w * w - r2 * m_axis_length_squared[2];
     const auto projected_range = [&](size_t axis)
     {
-        const double half_b = clip[axis] * w - r2 * axis_dot_w_[axis];
-        const double c = clip[axis] * clip[axis] - r2 * axis_length_squared_[axis];
+        const double half_b = clip[axis] * w - r2 * m_axis_dot_w[axis];
+        const double c = clip[axis] * clip[axis] - r2 * m_axis_length_squared[axis];
         const double root = std::sqrt(std::max(0.0, half_b * half_b - denom * c));
         return std::array<double, 2>{ (half_b - root) / denom, (half_b + root) / denom };
     };

@@ -21,9 +21,9 @@ public:
         VkPipelineCache cache, const GpuParticleCompute::Source& source, xr_string& error, FrameBufferPool* buffer_pool = nullptr);
     bool record(uint32_t slot, VkCommandBuffer command, const xr_vector<uint32_t>& visible_roots, const GpuParticleCollisionInput* collision,
         const float* planes, xr_string& error, VkQueueFlags queue_flags = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, bool semaphore_handoff = false,
-        FrameSubmissionGraph* submission_graph = nullptr, FrameSubmissionGraph::Pass compute_submission_pass = FrameSubmissionGraph::InvalidPass,
-        FrameSubmissionGraph::Pass graphics_prepass_pass = FrameSubmissionGraph::InvalidPass,
-        FrameSubmissionGraph::Pass graphics_continuation_pass = FrameSubmissionGraph::InvalidPass, uint64_t previous_graphics_submission = 0,
+        FrameSubmissionGraph* submission_graph = nullptr, FrameSubmissionGraph::Pass compute_submission_pass = FrameSubmissionGraph::INVALID_PASS,
+        FrameSubmissionGraph::Pass graphics_prepass_pass = FrameSubmissionGraph::INVALID_PASS,
+        FrameSubmissionGraph::Pass graphics_continuation_pass = FrameSubmissionGraph::INVALID_PASS, uint64_t previous_graphics_submission = 0,
         bool copy_queue_available = false, uint32_t graphics_queue_family = VK_QUEUE_FAMILY_IGNORED, uint32_t compute_queue_family = VK_QUEUE_FAMILY_IGNORED,
         uint32_t copy_queue_family = VK_QUEUE_FAMILY_IGNORED, FrameSubmissionGraph::Queue recording_queue = FrameSubmissionGraph::Queue::Graphics,
         VkQueueFlags graphics_queue_flags = VK_QUEUE_GRAPHICS_BIT, GpuParticleFrame::RequestSubmissionCommandBuffer request_submission_command_buffer = {},
@@ -46,17 +46,17 @@ public:
 
     GpuParticlePrograms& programs()
     {
-        return programs_;
+        return m_programs;
     }
 
     GpuParticleCommands& commands()
     {
-        return *commands_;
+        return *m_commands;
     }
 
     const GpuParticleBuffers& buffers() const
     {
-        return buffers_;
+        return m_buffers;
     }
 
 private:
@@ -71,13 +71,13 @@ private:
         xr_vector<uint32_t> visible_roots;
     };
 
-    GpuParticleCompute compute_;
-    GpuParticleBuffers buffers_;
-    GpuParticleFrame frame_;
-    GpuParticlePrograms programs_;
-    xr_unique_ptr<GpuParticleCommands> commands_;
-    xr_vector<xr_unique_ptr<Slot>> slots_;
-    GpuParticleBuffers::Capacity capacity_{};
-    bool initialized_{}, initial_recorded_{};
+    GpuParticleCompute m_compute;
+    GpuParticleBuffers m_buffers;
+    GpuParticleFrame m_frame;
+    GpuParticlePrograms m_programs;
+    xr_unique_ptr<GpuParticleCommands> m_commands;
+    xr_vector<xr_unique_ptr<Slot>> m_slots;
+    GpuParticleBuffers::Capacity m_capacity{};
+    bool m_initialized{}, m_initial_recorded{};
 };
 } // namespace xray::render::vulkan

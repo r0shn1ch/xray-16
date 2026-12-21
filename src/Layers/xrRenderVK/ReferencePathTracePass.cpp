@@ -20,7 +20,7 @@ bool ReferencePathTracePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr
     if (!device ||
         !get ||
         !frame_slots ||
-        frame_slots > LevelRayScene::FrameSlots ||
+        frame_slots > LevelRayScene::FRAME_SLOTS ||
         !max_storage_range ||
         !textures.layout() ||
         !textures.set() ||
@@ -29,27 +29,27 @@ bool ReferencePathTracePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr
         error = "invalid reference path trace configuration";
         return false;
     }
-    device_ = device;
-    max_storage_range_ = max_storage_range;
-    texture_set_ = textures.binding();
-    texture_capacity_ = textures.capacity();
+    m_device = device;
+    m_max_storage_range = max_storage_range;
+    m_texture_set = textures.binding();
+    m_texture_capacity = textures.capacity();
     if (!projection_layout)
     {
-        if (!projection_fallback_.initialize(device, get, 1, error, 0, rhi))
+        if (!m_projection_fallback.initialize(device, get, 1, error, 0, rhi))
         {
             destroy();
             return false;
         }
-        projection_layout = projection_fallback_.layout();
+        projection_layout = m_projection_fallback.layout();
     }
-    update_sets_ = procedure<PFN_vkUpdateDescriptorSets>(device, get, "vkUpdateDescriptorSets");
+    m_update_sets = procedure<PFN_vkUpdateDescriptorSets>(device, get, "vkUpdateDescriptorSets");
     const auto fail = [&](const char* message)
     {
         error = message;
         destroy();
         return false;
     };
-    if (!update_sets_)
+    if (!m_update_sets)
         return fail("reference path trace Vulkan procedures unavailable");
 
     VkDescriptorSetLayoutBinding bindings[11]{};
@@ -65,10 +65,10 @@ bool ReferencePathTracePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr
     VkDescriptorSetLayoutCreateInfo set_info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
     set_info.bindingCount = 11;
     set_info.pBindings = bindings;
-    if (!sets_.initialize(rhi, device, get, set_info, frame_slots, sizeof(ReferencePathTraceParameters)))
+    if (!m_sets.initialize(rhi, device, get, set_info, frame_slots, sizeof(ReferencePathTraceParameters)))
         return fail("reference path trace descriptor allocation failed");
 
-    if (!kernel_.initialize(rhi, device, get, cache, sets_, sizeof(ReferencePathTraceParameters), reference_path_trace_shaders::Trace,
+    if (!m_kernel.initialize(rhi, device, get, cache, m_sets, sizeof(ReferencePathTraceParameters), reference_path_trace_shaders::Trace,
             sizeof(reference_path_trace_shaders::Trace), error, {}, textures.layout(), projection_layout))
     {
         destroy();
@@ -84,13 +84,13 @@ bool ReferencePathTracePass::record(VkCommandBuffer command, uint32_t frame_slot
     const ReferencePathTraceParameters& parameters, xr_string& error) const
 {
     const uint32_t count = parameters.dimensions[0];
-    if (!kernel_ ||
+    if (!m_kernel ||
         !command ||
-        frame_slot >= sets_.size() ||
-        frame_slot >= LevelRayScene::FrameSlots ||
+        frame_slot >= m_sets.size() ||
+        frame_slot >= LevelRayScene::FRAME_SLOTS ||
         !scene.handle() ||
-        !texture_set_ ||
-        !texture_capacity_ ||
+        !m_texture_set ||
+        !m_texture_capacity ||
         !primary_rays.handle() ||
         !primary_surfaces.handle() ||
         !radiance.handle() ||
@@ -102,7 +102,7 @@ bool ReferencePathTracePass::record(VkCommandBuffer command, uint32_t frame_slot
         !local_lights.handle() ||
         !motion_view ||
         !motion_sampler ||
-        parameters.dimensions[2] != texture_capacity_ ||
+        parameters.dimensions[2] != m_texture_capacity ||
         parameters.dimensions[1] == 0 ||
         VkDeviceSize(count) * sizeof(RayQueryInput) > primary_rays.size() ||
         VkDeviceSize(count) * sizeof(RaySurface) > primary_surfaces.size() ||
@@ -133,13 +133,13 @@ bool ReferencePathTracePass::record(VkCommandBuffer command, uint32_t frame_slot
     };
     VkDescriptorImageInfo motion_info{ motion_sampler, motion_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     for (const auto& buffer : infos)
-        if (!buffer.buffer || !buffer.range || buffer.range > max_storage_range_)
+        if (!buffer.buffer || !buffer.range || buffer.range > m_max_storage_range)
         {
             error = "reference path trace descriptor exceeds storage buffer limits";
             return false;
         }
     using Value = rhi_commands::DeferredValue;
-    sets_.write(update_sets_, frame_slot,
+    m_sets.write(m_update_sets, frame_slot,
         {
             {  0, scene.handle() },
             Value::storage(1, infos[0]), Value::storage(2, infos[1]), Value::storage(3, infos[2]), Value::storage(4, infos[3]),
@@ -149,22 +149,22 @@ bool ReferencePathTracePass::record(VkCommandBuffer command, uint32_t frame_slot
     const uint32_t groups_x = parameters.dimensions[1];
     const uint64_t groups = (uint64_t(count) + 63u) / 64u;
     const uint32_t groups_y = static_cast<uint32_t>((groups + groups_x - 1u) / groups_x);
-    kernel_.record(command, sets_.binding(frame_slot), &parameters, groups_x, groups_y, true, texture_set_,
-        projection_set ? projection_set : projection_fallback_.binding());
+    m_kernel.record(command, m_sets.binding(frame_slot), &parameters, groups_x, groups_y, true, m_texture_set,
+        projection_set ? projection_set : m_projection_fallback.binding());
     error.clear();
     return true;
 }
 
 void ReferencePathTracePass::destroy()
 {
-    kernel_.destroy();
+    m_kernel.destroy();
 
-    sets_.clear();
-    device_ = VK_NULL_HANDLE;
-    max_storage_range_ = 0;
-    texture_set_ = VK_NULL_HANDLE;
-    texture_capacity_ = 0;
-    projection_fallback_.destroy();
-    update_sets_ = nullptr;
+    m_sets.clear();
+    m_device = VK_NULL_HANDLE;
+    m_max_storage_range = 0;
+    m_texture_set = VK_NULL_HANDLE;
+    m_texture_capacity = 0;
+    m_projection_fallback.destroy();
+    m_update_sets = nullptr;
 }
 } // namespace xray::render::vulkan

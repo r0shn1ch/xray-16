@@ -48,12 +48,12 @@ using namespace xray::render::vulkan;
 static VkResult VKAPI_CALL create_test_atlas_pass(VkDevice device, const VkRenderPassCreateInfo* info, const VkAllocationCallbacks* allocator,
     VkRenderPass* output)
 {
-    if (info->dependencyCount != ShadowSubpassDependencies.size())
+    if (info->dependencyCount != SHADOW_SUBPASS_DEPENDENCIES.size())
         return VK_ERROR_VALIDATION_FAILED_EXT;
     for (uint32_t i = 0; i < info->dependencyCount; ++i)
     {
         const auto& a = info->pDependencies[i];
-        const auto& b = ShadowSubpassDependencies[i];
+        const auto& b = SHADOW_SUBPASS_DEPENDENCIES[i];
         if (a.srcSubpass != b.srcSubpass ||
             a.dstSubpass != b.dstSubpass ||
             a.srcStageMask != b.srcStageMask ||
@@ -2369,7 +2369,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device, VkQ
         }
         // One ray beyond the row width requires a second dispatch row. Fill
         // inactive rays on the GPU and inspect both sides of the row boundary.
-        constexpr uint32_t boundary = RayQueryBatch::MaxGroupsX * 64u;
+        constexpr uint32_t boundary = RayQueryBatch::MAX_GROUPS_X * 64u;
         constexpr uint32_t large_count = boundary + 1;
         const VkDeviceSize large_bytes = VkDeviceSize(large_count) * sizeof(RayQueryInput);
         if (properties.properties.limits.maxStorageBufferRange >= large_bytes)

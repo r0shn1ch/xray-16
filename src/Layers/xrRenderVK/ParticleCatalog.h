@@ -59,7 +59,7 @@ struct ParticleSpriteMaterial
 bool edit_particle_effect_limit(xr_vector<uint8_t>& library, const xr_string& name, uint32_t max_particles, xr_string& error,
     std::optional<float> time_limit = {}, const ParticleSpriteMaterial* material = nullptr);
 using ParticleGroupChildEdits = std::array<std::optional<xr_string>, 3>; // Attached, birth, death
-inline constexpr std::array<uint32_t, 3> particle_group_child_flags{ 1u << 1, 1u << 5, 1u << 6 };
+inline constexpr std::array<uint32_t, 3> PARTICLE_GROUP_CHILD_FLAGS{ 1u << 1, 1u << 5, 1u << 6 };
 bool edit_particle_group_item(xr_vector<uint8_t>& library, const xr_string& name, size_t item_index, float begin, float end, xr_string& error,
     const xr_string* replacement = nullptr, const ParticleGroupChildEdits& children = {});
 enum class ParticleGroupItemOperation

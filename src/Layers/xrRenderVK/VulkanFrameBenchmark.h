@@ -14,7 +14,7 @@ namespace xray::render::vulkan
 class VulkanFrameBenchmark
 {
 public:
-    static constexpr uint32_t MaximumFrames = 36000;
+    static constexpr uint32_t MAXIMUM_FRAMES = 36000;
 
     struct ScenePreparation
     {
@@ -38,7 +38,7 @@ public:
             if (digit < '0' || digit > '9')
                 return false;
             value = value * 10 + static_cast<uint32_t>(digit - '0');
-            if (value > MaximumFrames)
+            if (value > MAXIMUM_FRAMES)
                 return false;
         }
         if (!value)
@@ -49,42 +49,42 @@ public:
 
     bool arm(uint32_t frames, uint32_t gpu_latency_frames, bool capture_cpu_frames = false)
     {
-        if (active() || !frames || frames > MaximumFrames)
+        if (active() || !frames || frames > MAXIMUM_FRAMES)
             return false;
-        metrics_ = {};
-        cpu_frames_.clear();
+        m_metrics = {};
+        m_cpu_frames.clear();
         if (capture_cpu_frames)
-            cpu_frames_.reserve(frames);
-        requested_ = frames;
-        gpu_latency_ = gpu_latency_frames;
-        state_ = State::Armed;
-        reason_.clear();
+            m_cpu_frames.reserve(frames);
+        m_requested = frames;
+        m_gpu_latency = gpu_latency_frames;
+        m_state = State::Armed;
+        m_reason.clear();
         return true;
     }
 
     bool active() const
     {
-        return state_ == State::Armed || state_ == State::Recording;
+        return m_state == State::Armed || m_state == State::Recording;
     }
 
     bool recording() const
     {
-        return state_ == State::Recording;
+        return m_state == State::Recording;
     }
 
     bool complete() const
     {
-        return state_ == State::Complete;
+        return m_state == State::Complete;
     }
 
     uint32_t requested_frames() const
     {
-        return requested_;
+        return m_requested;
     }
 
     const VulkanFrameMetrics& metrics() const
     {
-        return metrics_;
+        return m_metrics;
     }
 
     // now_ms must be a monotonic wall clock, independent of game time_factor.
@@ -97,24 +97,24 @@ public:
             return false;
         if (!eligible || !presented)
             return recording() ? interrupt(!eligible ? "gameplay interrupted" : "frame not presented") : false;
-        if (state_ == State::Armed)
+        if (m_state == State::Armed)
         {
-            previous_ms_ = now_ms;
-            state_ = State::Recording;
+            m_previous_ms = now_ms;
+            m_state = State::Recording;
             return false; // Prime the interval at a completed game frame.
         }
-        sample.frame_ms = now_ms - previous_ms_;
-        previous_ms_ = now_ms;
+        sample.frame_ms = now_ms - m_previous_ms;
+        m_previous_ms = now_ms;
         if (!std::isfinite(sample.frame_ms) || sample.frame_ms <= 0. || !std::isfinite(sample.cpu_ms) || sample.cpu_ms < 0.)
             return interrupt("invalid frame timing");
-        if (metrics_.frame_count() < gpu_latency_)
+        if (m_metrics.frame_count() < m_gpu_latency)
             sample.gpu_ms.reset();
-        metrics_.record(sample);
+        m_metrics.record(sample);
         if (cpu_frame)
-            cpu_frames_.push_back(*cpu_frame);
-        if (metrics_.frame_count() == requested_)
+            m_cpu_frames.push_back(*cpu_frame);
+        if (m_metrics.frame_count() == m_requested)
         {
-            state_ = State::Complete;
+            m_state = State::Complete;
             return true;
         }
         return false;
@@ -124,22 +124,22 @@ public:
     {
         if (!active())
             return false;
-        state_ = State::Interrupted;
-        reason_ = reason;
+        m_state = State::Interrupted;
+        m_reason = reason;
         return true;
     }
 
     bool write_json(std::ostream& out) const
     {
-        out << "{\n  \"schema_version\": 1,\n  \"complete\": " << (complete() ? "true" : "false") << ",\n  \"requested_frames\": " << requested_
-            << ",\n  \"gpu_latency_frames\": " << gpu_latency_ << ",\n  \"interruption\": " << std::quoted(reason_) << ",\n  \"metrics\": ";
-        if (!metrics_.write_json(out))
+        out << "{\n  \"schema_version\": 1,\n  \"complete\": " << (complete() ? "true" : "false") << ",\n  \"requested_frames\": " << m_requested
+            << ",\n  \"gpu_latency_frames\": " << m_gpu_latency << ",\n  \"interruption\": " << std::quoted(m_reason) << ",\n  \"metrics\": ";
+        if (!m_metrics.write_json(out))
             return false;
-        if (!cpu_frames_.empty())
+        if (!m_cpu_frames.empty())
         {
             out << ",\n  \"cpu_frames\": [";
             bool first = true;
-            for (const auto& frame : cpu_frames_)
+            for (const auto& frame : m_cpu_frames)
             {
                 if (!first)
                     out << ',';
@@ -169,11 +169,11 @@ private:
         Complete,
         Interrupted
     };
-    State state_{ State::Idle };
-    uint32_t requested_{}, gpu_latency_{};
-    double previous_ms_{};
-    xr_string reason_;
-    VulkanFrameMetrics metrics_;
-    xr_vector<CpuFrame> cpu_frames_;
+    State m_state{ State::Idle };
+    uint32_t m_requested{}, m_gpu_latency{};
+    double m_previous_ms{};
+    xr_string m_reason;
+    VulkanFrameMetrics m_metrics;
+    xr_vector<CpuFrame> m_cpu_frames;
 };
 } // namespace xray::render::vulkan

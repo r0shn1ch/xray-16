@@ -9,7 +9,7 @@ namespace xray::render::vulkan
 bool VsmInvalidation::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t frame_slots, VkDeviceSize max_storage_range, VkPipelineCache cache,
     xr_string& error, nvrhi::IDevice* rhi)
 {
-    return pass_.initialize(device, get, frame_slots, 3, 16, max_storage_range, cache, vsm_invalidate_shaders::Invalidate,
+    return m_pass.initialize(device, get, frame_slots, 3, 16, max_storage_range, cache, vsm_invalidate_shaders::Invalidate,
         sizeof(vsm_invalidate_shaders::Invalidate), error, rhi);
 }
 
@@ -59,6 +59,6 @@ bool VsmInvalidation::record(VkCommandBuffer command, uint32_t frame_slot, uint3
         { params_buffer.handle(), 0, sizeof(params) },
         {         slots.handle(), 0,   slots.size() }
     };
-    return pass_.record(command, frame_slot, buffers, limits, static_cast<uint32_t>((count + 63) / 64), change_count, error);
+    return m_pass.record(command, frame_slot, buffers, limits, static_cast<uint32_t>((count + 63) / 64), change_count, error);
 }
 } // namespace xray::render::vulkan

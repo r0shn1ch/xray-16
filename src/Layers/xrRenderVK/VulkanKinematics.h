@@ -59,7 +59,7 @@ public:
 
     u16 LL_GetBoneRoot() override
     {
-        return root_;
+        return m_root;
     }
 
     void LL_SetBoneRoot(u16 id) override;
@@ -68,7 +68,7 @@ public:
 
     u64 LL_GetBonesVisible() override
     {
-        return visible_;
+        return m_visible;
     }
 
     u64 LL_GetBonesVisibleSignature() override;
@@ -79,34 +79,34 @@ public:
 
     void CalculateBones_Invalidate() override
     {
-        dirty_ = true;
+        m_dirty = true;
     }
 
     void Callback(UpdateCallback callback, void* param) override;
 
     void SetUpdateCallback(UpdateCallback callback) override
     {
-        update_ = callback;
+        m_update = callback;
     }
 
     void SetUpdateCallbackParam(void* param) override
     {
-        update_param_ = param;
+        m_update_param = param;
     }
 
     UpdateCallback GetUpdateCallback() override
     {
-        return update_;
+        return m_update;
     }
 
     void* GetUpdateCallbackParam() override
     {
-        return update_param_;
+        return m_update_param;
     }
 
     IRenderVisual* dcast_RenderVisual() override
     {
-        return owner_;
+        return m_owner;
     }
 
     IKinematicsAnimated* dcast_PKinematicsAnimated() override
@@ -140,22 +140,22 @@ public:
 
     IBlendDestroyCallback* GetBlendDestroyCallback() override
     {
-        return blend_destroy_;
+        return m_blend_destroy;
     }
 
     void SetBlendDestroyCallback(IBlendDestroyCallback* callback) override
     {
-        blend_destroy_ = callback;
+        m_blend_destroy = callback;
     }
 
     void SetUpdateTracksCalback(IUpdateTracksCallback* callback) override
     {
-        tracks_update_ = callback;
+        m_tracks_update = callback;
     }
 
     IUpdateTracksCallback* GetUpdateTracksCalback() override
     {
-        return tracks_update_;
+        return m_tracks_update;
     }
 
     MotionID LL_MotionID(LPCSTR name) override;
@@ -182,7 +182,7 @@ public:
 
     const CPartition& partitions() const override
     {
-        return partitions_;
+        return m_partitions;
     }
 
     float get_animation_length(MotionID id) override;
@@ -206,23 +206,23 @@ private:
     VulkanKinematics(xr_shared_ptr<Data> data, IRenderVisual* owner);
     void bind_transform(u16 id, const Fmatrix& parent, xr_vector<Fmatrix>& matrices);
     void set_visible(u16 id, BOOL visible, BOOL recursive);
-    xr_shared_ptr<Data> data_;
-    IRenderVisual* owner_{};
-    xr_vector<CBoneInstance> instances_;
-    xr_vector<KinematicsABT::additional_bone_transform> offsets_;
-    MotionPlayback playback_;
-    CPartition partitions_;
-    xr_vector<xr_unique_ptr<CBlend>> blends_;
-    IBlendDestroyCallback* blend_destroy_{};
-    IUpdateTracksCallback* tracks_update_{};
-    u32 last_motion_frame_{ UINT32_MAX };
-    u32 last_bones_frame_{ UINT32_MAX };
-    float channel_factors_[4]{ 1.f, 1.f, 1.f, 1.f };
-    u16 root_ = BI_NONE;
-    u64 visible_{};
-    xr_vector<u8> extended_visibility_;
-    bool dirty_{ true };
-    UpdateCallback update_{};
-    void* update_param_{};
+    xr_shared_ptr<Data> m_data;
+    IRenderVisual* m_owner{};
+    xr_vector<CBoneInstance> m_instances;
+    xr_vector<KinematicsABT::additional_bone_transform> m_offsets;
+    MotionPlayback m_playback;
+    CPartition m_partitions;
+    xr_vector<xr_unique_ptr<CBlend>> m_blends;
+    IBlendDestroyCallback* m_blend_destroy{};
+    IUpdateTracksCallback* m_tracks_update{};
+    u32 m_last_motion_frame{ UINT32_MAX };
+    u32 m_last_bones_frame{ UINT32_MAX };
+    float m_channel_factors[4]{ 1.f, 1.f, 1.f, 1.f };
+    u16 m_root = BI_NONE;
+    u64 m_visible{};
+    xr_vector<u8> m_extended_visibility;
+    bool m_dirty{ true };
+    UpdateCallback m_update{};
+    void* m_update_param{};
 };
 } // namespace xray::render::vulkan

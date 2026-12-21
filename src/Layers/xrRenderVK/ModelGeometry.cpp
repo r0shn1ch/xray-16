@@ -14,7 +14,7 @@ namespace xray::render::vulkan
 {
 namespace
 {
-constexpr size_t max_vertices = 4'000'000, max_indices = 12'000'000;
+constexpr size_t MAX_VERTICES = 4'000'000, MAX_INDICES = 12'000'000;
 
 uint16_t u16(const uint8_t* p)
 {
@@ -164,7 +164,7 @@ bool mesh(const VisualRecord& source, ModelGeometry& out, xr_string& error)
     }
     const uint32_t format = u32(vertices.data), count = u32(vertices.data + 4);
     const uint32_t index_count = u32(indices.data);
-    if (!count || count > max_vertices || !index_count || index_count > max_indices || index_count % 3 || size_t(index_count) * 2 != indices.size - 4)
+    if (!count || count > MAX_VERTICES || !index_count || index_count > MAX_INDICES || index_count % 3 || size_t(index_count) * 2 != indices.size - 4)
     {
         error = "OGF mesh dimensions or triangle indices are invalid";
         return false;
@@ -317,7 +317,7 @@ bool skin_model_mesh(const ModelGeometry& source, const float* matrices, size_t 
         source.vertices.empty() ||
         !matrices ||
         !bone_count ||
-        bone_count > MaxVulkanSkeletonBones)
+        bone_count > MAX_VULKAN_SKELETON_BONES)
     {
         error = "skinned model needs vertices and a valid bone pose";
         return false;

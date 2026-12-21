@@ -17,9 +17,9 @@ class VulkanGameDevice;
 class VulkanDebugRender final : public IDebugRender
 {
 public:
-    explicit VulkanDebugRender(VulkanGameDevice& device) : device_(device)
+    explicit VulkanDebugRender(VulkanGameDevice& device) : m_device(device)
     {
-        world_.identity();
+        m_world.identity();
     }
 
     ~VulkanDebugRender() override;
@@ -30,7 +30,7 @@ public:
 
     void ZEnable(bool enabled) override
     {
-        depth_enabled_ = enabled;
+        m_depth_enabled = enabled;
     }
 
     void OnFrameEnd() override
@@ -42,17 +42,17 @@ public:
 
     void CacheSetXformWorld(const Fmatrix& matrix) override
     {
-        world_ = matrix;
+        m_world = matrix;
     }
 
     void CacheSetCullMode(CullMode mode) override
     {
-        cull_ = mode;
+        m_cull = mode;
     }
 
     void SetAmbient(u32 color) override
     {
-        ambient_ = color;
+        m_ambient = color;
     }
 
     void SetDebugShader(dbgShaderHandle handle) override;
@@ -66,15 +66,15 @@ private:
         u32 color;
     };
 
-    VulkanGameDevice& device_;
-    xr_vector<Line> lines_;
-    Fmatrix world_{};
-    CullMode cull_{ cmNONE };
-    bool depth_enabled_{ true };
-    u32 ambient_{};
-    std::array<VkDescriptorSet, dbgShaderCount> shaders_{};
-    VkDescriptorSet selected_{};
-    unsigned scene_mode_{};
+    VulkanGameDevice& m_device;
+    xr_vector<Line> m_lines;
+    Fmatrix m_world{};
+    CullMode m_cull{ cmNONE };
+    bool m_depth_enabled{ true };
+    u32 m_ambient{};
+    std::array<VkDescriptorSet, dbgShaderCount> m_shaders{};
+    VkDescriptorSet m_selected{};
+    unsigned m_scene_mode{};
 };
 
 class VulkanObjectSpaceRender final : public IObjectSpaceRender
@@ -86,13 +86,13 @@ public:
 
     void dbgReserveSphere(size_t count) override
     {
-        spheres_.reserve(count);
+        m_spheres.reserve(count);
     }
 
     void SetShader() override;
 
 private:
-    xr_vector<std::pair<Fsphere, u32>> spheres_;
+    xr_vector<std::pair<Fsphere, u32>> m_spheres;
 };
 } // namespace xray::render::vulkan
 #endif

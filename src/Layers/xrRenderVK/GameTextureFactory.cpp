@@ -37,11 +37,11 @@ void resolve_texture_quality(const xr_string& name, bool quality_managed, uint32
     mip_skip = 0;
     if (!quality_managed)
         return;
-    maximum_dimension = render_quality(quality_preset).texture_limit;
+    maximum_dimension = render_quality(g_quality_preset).texture_limit;
     if constexpr (sizeof(void*) == 4)
     {
         // Leave address space for level geometry and driver mappings.
-        const auto limit = RenderQualities.front().texture_limit / 2;
+        const auto limit = RENDER_QUALITIES.front().texture_limit / 2;
         maximum_dimension = maximum_dimension ? std::min(maximum_dimension, limit) : limit;
     }
     bool reduce_first = false;
@@ -58,9 +58,9 @@ void resolve_texture_quality(const xr_string& name, bool quality_managed, uint32
 
 bool GameTextureFactory::retirement_idle() const
 {
-    if (retirement_safe_)
+    if (m_retirement_safe)
         return true;
-    const auto result = wait_idle_(device_);
+    const auto result = m_wait_idle(m_device);
     return result == VK_SUCCESS || result == VK_ERROR_DEVICE_LOST;
 }
 
@@ -90,59 +90,59 @@ bool GameTextureFactory::initialize(VkDevice device, VkQueue queue, VkCommandPoo
         error = "game texture factory needs a Vulkan device and upload procedures";
         return false;
     }
-    device_ = device;
-    queue_ = queue;
-    pool_ = pool;
-    memory_ = memory;
-    bc_supported_ = bc_supported;
-    dispatch_ = dispatch;
+    m_device = device;
+    m_queue = queue;
+    m_pool = pool;
+    m_memory = memory;
+    m_bc_supported = bc_supported;
+    m_dispatch = dispatch;
 #if defined(XR_PLATFORM_ANDROID)
-    dispatch_.staging_cache = &staging_cache_;
+    m_dispatch.staging_cache = &m_staging_cache;
 #endif
     // Preserve the Adreno no-barrier workaround, but wait once per batch.
-    dispatch_.defer_fence_wait = dispatch_.fence_after_copy;
-    create_sampler_ = create_sampler;
-    destroy_sampler_ = destroy_sampler;
-    wait_idle_ = wait_idle;
-    sampler_anisotropy_supported_ = features.samplerAnisotropy && properties.limits.maxSamplerAnisotropy > 1.f;
-    max_sampler_anisotropy_ = std::max(1.f, properties.limits.maxSamplerAnisotropy);
-    max_sampler_lod_bias_ = std::max(0.f, properties.limits.maxSamplerLodBias);
+    m_dispatch.defer_fence_wait = m_dispatch.fence_after_copy;
+    m_create_sampler = create_sampler;
+    m_destroy_sampler = destroy_sampler;
+    m_wait_idle = wait_idle;
+    m_sampler_anisotropy_supported = features.samplerAnisotropy && properties.limits.maxSamplerAnisotropy > 1.f;
+    m_max_sampler_anisotropy = std::max(1.f, properties.limits.maxSamplerAnisotropy);
+    m_max_sampler_lod_bias = std::max(0.f, properties.limits.maxSamplerLodBias);
     VkSamplerCreateInfo info{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
     info.magFilter = info.minFilter = VK_FILTER_LINEAR;
     info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     info.addressModeU = info.addressModeV = info.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     info.maxLod = VK_LOD_CLAMP_NONE;
     info.maxAnisotropy = 1.f;
-    active_anisotropy_ = sampler_anisotropy_supported_ ? std::clamp(requested_anisotropy, 1.f, max_sampler_anisotropy_) : 1.f;
-    active_mip_bias_ = std::clamp(texture_mip_bias, -max_sampler_lod_bias_, max_sampler_lod_bias_);
-    active_texture_lod_ = psTextureLOD;
-    active_quality_preset_ = quality_preset;
-    info.mipLodBias = active_mip_bias_;
-    if (active_anisotropy_ > 1.f)
+    m_active_anisotropy = m_sampler_anisotropy_supported ? std::clamp(requested_anisotropy, 1.f, m_max_sampler_anisotropy) : 1.f;
+    m_active_mip_bias = std::clamp(g_texture_mip_bias, -m_max_sampler_lod_bias, m_max_sampler_lod_bias);
+    m_active_texture_lod = psTextureLOD;
+    m_active_quality_preset = g_quality_preset;
+    info.mipLodBias = m_active_mip_bias;
+    if (m_active_anisotropy > 1.f)
     {
         info.anisotropyEnable = VK_TRUE;
-        info.maxAnisotropy = active_anisotropy_;
+        info.maxAnisotropy = m_active_anisotropy;
     }
-    if (create_sampler(device_, &info, nullptr, &sampler_) != VK_SUCCESS)
+    if (create_sampler(m_device, &info, nullptr, &m_sampler) != VK_SUCCESS)
     {
         error = "could not create game texture sampler";
         destroy();
         return false;
     }
     if (vulkan_detailed_diagnostics())
-        Msg("[renderer-vulkan] texture.sampler anisotropy=%.1f enabled=%u", active_anisotropy_, info.anisotropyEnable);
+        Msg("[renderer-vulkan] texture.sampler anisotropy=%.1f enabled=%u", m_active_anisotropy, info.anisotropyEnable);
     info.addressModeU = info.addressModeV = info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     info.anisotropyEnable = VK_FALSE;
     info.maxAnisotropy = 1.f;
     info.mipLodBias = 0.f;
-    if (create_sampler(device_, &info, nullptr, &ui_sampler_) != VK_SUCCESS)
+    if (create_sampler(m_device, &info, nullptr, &m_ui_sampler) != VK_SUCCESS)
     {
         error = "could not create UI texture sampler";
         destroy();
         return false;
     }
     info.maxLod = 0.f;
-    if (create_sampler(device_, &info, nullptr, &lightmap_sampler_) != VK_SUCCESS)
+    if (create_sampler(m_device, &info, nullptr, &m_lightmap_sampler) != VK_SUCCESS)
     {
         error = "could not create lightmap sampler";
         destroy();
@@ -154,32 +154,32 @@ bool GameTextureFactory::initialize(VkDevice device, VkQueue queue, VkCommandPoo
 
 void GameTextureFactory::rebind_surface_materials()
 {
-    for (auto& [name, pair] : lightmapped_)
-        pair.pass->update_lightmapped_material(pair.set, pair.diffuse->texture.view, pair.lightmap->texture.view, sampler_, lightmap_sampler_);
-    for (auto& [name, item] : terrain_)
+    for (auto& [name, pair] : m_lightmapped)
+        pair.pass->update_lightmapped_material(pair.set, pair.diffuse->texture.view, pair.lightmap->texture.view, m_sampler, m_lightmap_sampler);
+    for (auto& [name, item] : m_terrain)
     {
-        const bool complete = item.count == SurfaceMaterialTextureCount;
-        const auto material_sampler = item.clamp ? ui_sampler_ : sampler_;
-        std::array<VkImageView, SurfaceMaterialTextureCount> views;
+        const bool complete = item.count == SURFACE_MATERIAL_TEXTURE_COUNT;
+        const auto material_sampler = item.clamp ? m_ui_sampler : m_sampler;
+        std::array<VkImageView, SURFACE_MATERIAL_TEXTURE_COUNT> views;
         if (!complete)
             views.fill(item.assets[0]->texture.view);
-        for (size_t i = 0; i < (complete ? views.size() : SurfaceMaterialBaseTextureCount); ++i)
+        for (size_t i = 0; i < (complete ? views.size() : SURFACE_MATERIAL_BASE_TEXTURE_COUNT); ++i)
             views[i] = item.assets[i]->texture.view;
-        item.pass->update_surface_material(item.set, views, material_sampler, lightmap_sampler_, complete ? material_sampler : sampler_);
+        item.pass->update_surface_material(item.set, views, material_sampler, m_lightmap_sampler, complete ? material_sampler : m_sampler);
     }
 }
 
 bool GameTextureFactory::update_sampler_settings(float requested_anisotropy, float requested_mip_bias, xr_string& error,
     const std::function<void()>& before_rebind, const std::function<void()>& after_rebind)
 {
-    if (!device_ || !create_sampler_ || !destroy_sampler_ || !sampler_ || !wait_idle_)
+    if (!m_device || !m_create_sampler || !m_destroy_sampler || !m_sampler || !m_wait_idle)
     {
         error = "Vulkan texture sampler update needs an initialized factory";
         return false;
     }
-    const float anisotropy = sampler_anisotropy_supported_ ? std::clamp(requested_anisotropy, 1.f, max_sampler_anisotropy_) : 1.f;
-    const float mip_bias = std::clamp(requested_mip_bias, -max_sampler_lod_bias_, max_sampler_lod_bias_);
-    if (anisotropy == active_anisotropy_ && mip_bias == active_mip_bias_)
+    const float anisotropy = m_sampler_anisotropy_supported ? std::clamp(requested_anisotropy, 1.f, m_max_sampler_anisotropy) : 1.f;
+    const float mip_bias = std::clamp(requested_mip_bias, -m_max_sampler_lod_bias, m_max_sampler_lod_bias);
+    if (anisotropy == m_active_anisotropy && mip_bias == m_active_mip_bias)
     {
         error.clear();
         return true;
@@ -198,14 +198,14 @@ bool GameTextureFactory::update_sampler_settings(float requested_anisotropy, flo
         info.maxAnisotropy = anisotropy;
     }
     VkSampler replacement{};
-    if (create_sampler_(device_, &info, nullptr, &replacement) != VK_SUCCESS)
+    if (m_create_sampler(m_device, &info, nullptr, &replacement) != VK_SUCCESS)
     {
         error = "could not create updated game texture sampler";
         return false;
     }
-    if (wait_idle_(device_) != VK_SUCCESS || !finish_uploads())
+    if (m_wait_idle(m_device) != VK_SUCCESS || !finish_uploads())
     {
-        destroy_sampler_(device_, replacement, nullptr);
+        m_destroy_sampler(m_device, replacement, nullptr);
         error = "Vulkan texture sampler update needs idle frames and completed uploads";
         return false;
     }
@@ -213,32 +213,32 @@ bool GameTextureFactory::update_sampler_settings(float requested_anisotropy, flo
     if (before_rebind)
         before_rebind();
 
-    const VkSampler previous = sampler_;
-    sampler_ = replacement;
-    active_anisotropy_ = anisotropy;
-    active_mip_bias_ = mip_bias;
+    const VkSampler previous = m_sampler;
+    m_sampler = replacement;
+    m_active_anisotropy = anisotropy;
+    m_active_mip_bias = mip_bias;
 
-    for (auto& [path, asset] : assets_)
+    for (auto& [path, asset] : m_assets)
     {
         if (asset.material_set && asset.material_pass)
-            asset.material_pass->update_material(asset.material_set, asset.texture.view, sampler_);
+            asset.material_pass->update_material(asset.material_set, asset.texture.view, m_sampler);
         if (asset.wrap_ui_set && asset.ui_pass)
-            asset.ui_pass->update_ui_texture_set(asset.wrap_ui_set, asset.texture.view, sampler_);
+            asset.ui_pass->update_ui_texture_set(asset.wrap_ui_set, asset.texture.view, m_sampler);
     }
     rebind_surface_materials();
 
     if (after_rebind)
         after_rebind();
-    destroy_sampler_(device_, previous, nullptr);
+    m_destroy_sampler(m_device, previous, nullptr);
     if (vulkan_detailed_diagnostics())
-        Msg("[renderer-vulkan] texture.sampler anisotropy=%.1f enabled=%u", active_anisotropy_, info.anisotropyEnable);
+        Msg("[renderer-vulkan] texture.sampler anisotropy=%.1f enabled=%u", m_active_anisotropy, info.anisotropyEnable);
     error.clear();
     return true;
 }
 
 void GameTextureFactory::request(const UploadedTexture& texture, TextureConsumer consumer, VkPipelineStageFlags stages, bool required)
 {
-    for (auto& upload : pending_)
+    for (auto& upload : m_pending)
         if (upload.matches(texture))
         {
             upload.request(consumer, stages, required);
@@ -294,8 +294,8 @@ static bool resolve_dds(const xr_string& name, bool preserve_resolution, bool fo
 void GameTextureFactory::begin_level_requests(const MaterialTextureRequests& requests)
 {
     end_level_requests();
-    planned_lod_ = psTextureLOD;
-    planned_quality_ = quality_preset;
+    m_planned_lod = psTextureLOD;
+    m_planned_quality = g_quality_preset;
     for (const auto& request : requests.items())
     {
         DdsSource source;
@@ -303,13 +303,13 @@ void GameTextureFactory::begin_level_requests(const MaterialTextureRequests& req
         // An optional LOD atlas can be absent. Its ordinary material fallback
         // is also in the plan. Required failures are reported by load().
         if (resolve_dds(request.name, request.atlas, request.linear, source, ignored))
-            level_sources_.add(request.name, std::move(source));
+            m_level_sources.add(request.name, std::move(source));
     }
-    if (!level_sources_.sources().empty())
+    if (!m_level_sources.sources().empty())
     {
         try
         {
-            decoder_ = xr_make_unique<DdsDecodeWorker>();
+            m_decoder = xr_make_unique<DdsDecodeWorker>();
         }
         catch (const std::system_error&)
         {
@@ -323,18 +323,18 @@ void GameTextureFactory::end_level_requests()
 {
     // Invalidate all aliases before joining the worker. Its pinned input
     // stays owned until the last byte has been read, including on failure.
-    level_sources_.reset();
-    decoder_.reset();
-    next_source_ = 0;
+    m_level_sources.reset();
+    m_decoder.reset();
+    m_next_source = 0;
 }
 
 void GameTextureFactory::prefetch_next()
 {
-    const auto& sources = level_sources_.sources();
-    while (decoder_ && next_source_ < sources.size())
+    const auto& sources = m_level_sources.sources();
+    while (m_decoder && m_next_source < sources.size())
     {
-        const auto& source = sources[next_source_++];
-        if (assets_.find(source.asset_key()) != assets_.end())
+        const auto& source = sources[m_next_source++];
+        if (m_assets.find(source.asset_key()) != m_assets.end())
             continue;
         // Large textures stay on the demand path. Check before opening an
         // archive entry, since opening can itself decompress the whole file.
@@ -349,7 +349,7 @@ void GameTextureFactory::prefetch_next()
             {
                 FS.r_close(reader);
             });
-        if (decoder_->submit({ source.job_key(level_sources_.generation()), std::move(bytes), reader->length(), bc_supported_, source.limit, source.skip }))
+        if (m_decoder->submit({ source.job_key(m_level_sources.generation()), std::move(bytes), reader->length(), m_bc_supported, source.limit, source.skip }))
             break;
     }
 }
@@ -358,15 +358,15 @@ bool GameTextureFactory::load(const xr_string& name, Asset*& asset, xr_string& e
 {
     ZoneScoped;
     asset = nullptr;
-    if (!device_ || !sampler_ || name.empty())
+    if (!m_device || !m_sampler || name.empty())
     {
         error = "game texture factory or name is invalid";
         return false;
     }
-    if (!level_sources_.sources().empty() && (planned_lod_ != psTextureLOD || planned_quality_ != quality_preset))
+    if (!m_level_sources.sources().empty() && (m_planned_lod != psTextureLOD || m_planned_quality != g_quality_preset))
         end_level_requests();
     DdsSource fallback;
-    const auto* source = level_sources_.find(name, preserve_resolution, force_linear);
+    const auto* source = m_level_sources.find(name, preserve_resolution, force_linear);
     if (!source)
     {
         if (!resolve_dds(name, preserve_resolution, force_linear, fallback, error))
@@ -379,23 +379,23 @@ bool GameTextureFactory::load(const xr_string& name, Asset*& asset, xr_string& e
     const auto mip_skip = source->skip;
     const auto quality_managed = source->managed;
     auto key = source->asset_key();
-    auto existing = assets_.find(key);
+    auto existing = m_assets.find(key);
     // New consumers (including UI or a cutout) must start at their authored
     // quality even if an earlier world-only lease has already been trimmed.
-    const bool full_lease = existing != assets_.end() && existing->second.texture.mips.resident.first > existing->second.demand.quality.first;
+    const bool full_lease = existing != m_assets.end() && existing->second.texture.mips.resident.first > existing->second.demand.quality.first;
     if (full_lease)
     {
         key += "|full";
-        existing = assets_.find(key);
+        existing = m_assets.find(key);
     }
-    if (existing != assets_.end())
+    if (existing != m_assets.end())
     {
         asset = &existing->second;
         error.clear();
         return true;
     }
     DdsDecodeWorker::Result ready;
-    const bool prepared = decoder_ && decoder_->take(source->job_key(level_sources_.generation()), ready);
+    const bool prepared = m_decoder && m_decoder->take(source->job_key(m_level_sources.generation()), ready);
     IReader* reader = prepared ? nullptr : FS.r_open(path);
     if (!prepared && !reader)
     {
@@ -418,26 +418,26 @@ bool GameTextureFactory::load(const xr_string& name, Asset*& asset, xr_string& e
             cube = decoded.cube;
             volume = decoded.volume;
             layers = decoded.layers;
-            uploaded = upload_texture(device_, queue_, pool_, memory_, dispatch_, decoded, texture, pending_, states_, error);
+            uploaded = upload_texture(m_device, m_queue, m_pool, m_memory, m_dispatch, decoded, texture, m_pending, m_states, error);
         }
         else
             error = ready.error.empty() ? "background DDS decode failed" : ready.error;
     }
     else
     {
-        uploaded = upload_engine_texture(device_, queue_, pool_, memory_, dispatch_, reader->pointer(), reader->length(), bc_supported_, texture, pending_,
-            states_, error, &extent, &cube, maximum_dimension, mip_skip, force_linear, &layers, &volume);
+        uploaded = upload_engine_texture(m_device, m_queue, m_pool, m_memory, m_dispatch, reader->pointer(), reader->length(), m_bc_supported, texture, m_pending,
+            m_states, error, &extent, &cube, maximum_dimension, mip_skip, force_linear, &layers, &volume);
         FS.r_close(reader);
     }
     // Submit the demanded texture first. Its staging resources now belong
     // to pending_, so the decoded payload can be freed before reading ahead.
-    if (decoder_)
+    if (m_decoder)
     {
         ready = {};
-        const auto index = level_sources_.index(*source);
-        if (prepared || (index < level_sources_.sources().size() && index >= next_source_ && decoder_->discard_ready()))
+        const auto index = m_level_sources.index(*source);
+        if (prepared || (index < m_level_sources.sources().size() && index >= m_next_source && m_decoder->discard_ready()))
         {
-            next_source_ = std::max(next_source_, index + 1);
+            m_next_source = std::max(m_next_source, index + 1);
             prefetch_next();
         }
     }
@@ -447,7 +447,7 @@ bool GameTextureFactory::load(const xr_string& name, Asset*& asset, xr_string& e
         Msg("! [renderer-vulkan] texture.decode.failed %s", error.c_str());
         return false;
     }
-    auto inserted = assets_.emplace(key, Asset{}).first;
+    auto inserted = m_assets.emplace(key, Asset{}).first;
     inserted->second.texture = texture;
     inserted->second.demand.reset(texture.mips.resident);
     if (full_lease || fixed_mip_source(normalized, quality_managed, source->atlas, volume, layers))
@@ -470,35 +470,35 @@ bool GameTextureFactory::load(const xr_string& name, Asset*& asset, xr_string& e
 
 void GameTextureFactory::discard_mip_transfer()
 {
-    auto& candidate = mip_transfer_.candidate;
+    auto& candidate = m_mip_transfer.candidate;
     if (candidate.image)
     {
-        states_.forget_image(candidate.image);
+        m_states.forget_image(candidate.image);
         // A cancelled prefetch must not stall the graphics queue. Transfer
         // ownership to the pending copy until its fence has signalled.
-        for (auto& copy : pending_)
+        for (auto& copy : m_pending)
             if (copy.matches(candidate))
             {
                 copy.cancelled = std::exchange(candidate, {});
                 break;
             }
         if (candidate.image)
-            destroy_texture(device_, dispatch_, candidate);
+            destroy_texture(m_device, m_dispatch, candidate);
     }
-    mip_transfer_ = {};
+    m_mip_transfer = {};
 }
 
 bool GameTextureFactory::publish_visible_mips(FrameContext& frames, DeferredPass& pass, const std::function<void(VkImageView, VkImageView)>& update_tables,
     xr_string& error)
 {
-    auto& transfer = mip_transfer_;
+    auto& transfer = m_mip_transfer;
     if (!transfer.ready)
         return true;
-    const auto found = assets_.find(transfer.key);
-    if (found == assets_.end() ||
+    const auto found = m_assets.find(transfer.key);
+    if (found == m_assets.end() ||
         found->second.texture.generation != transfer.generation ||
-        dispatch_.device_lost ||
-        !texture_ready_for_publication(transfer.candidate, pending_, transfer.generation))
+        m_dispatch.device_lost ||
+        !texture_ready_for_publication(transfer.candidate, m_pending, transfer.generation))
     {
         discard_mip_transfer();
         return true;
@@ -514,7 +514,7 @@ bool GameTextureFactory::publish_visible_mips(FrameContext& frames, DeferredPass
         asset.ui_refs ||
         asset.wrap_ui_refs ||
         asset.environment_refs ||
-        (after > before && (after > asset.demand.trim_first(asset.texture.mips, mip_frame_) || transfer.candidate.required_bytes >= asset.texture.required_bytes)))
+        (after > before && (after > asset.demand.trim_first(asset.texture.mips, m_mip_frame) || transfer.candidate.required_bytes >= asset.texture.required_bytes)))
     {
         if (after > before && transfer.candidate.required_bytes >= asset.texture.required_bytes)
             asset.failed_mip = after;
@@ -529,12 +529,12 @@ bool GameTextureFactory::publish_visible_mips(FrameContext& frames, DeferredPass
     asset.extent = transfer.extent;
     asset.bytes = asset.texture.required_bytes;
     asset.failed_mip = UINT32_MAX;
-    states_.forget_image(transfer.candidate.image);
-    destroy_texture(device_, dispatch_, transfer.candidate);
-    mip_transfer_ = {};
+    m_states.forget_image(transfer.candidate.image);
+    destroy_texture(m_device, m_dispatch, transfer.candidate);
+    m_mip_transfer = {};
     if (vulkan_detailed_diagnostics() || std::getenv("XRAY_VK_TEXTURE_BUDGET_MB"))
         Msg("[renderer-vulkan] texture.mips published first=%u previous=%u bytes=%llu frame=%u asset=%zu", after, before,
-            static_cast<unsigned long long>(asset.bytes), mip_frame_, std::hash<xr_string>{}(asset.cache_key));
+            static_cast<unsigned long long>(asset.bytes), m_mip_frame, std::hash<xr_string>{}(asset.cache_key));
     return true;
 }
 
@@ -558,12 +558,12 @@ GameTextureFactory::Asset* GameTextureFactory::trim_candidate(uint32_t frame, co
     const bool over = ceiling && resident_bytes() > ceiling;
     const auto pressure = [](const HeapBudget& heap)
     {
-        return heap.known() && heap.available() < DdsDecodeWorker::budget;
+        return heap.known() && heap.available() < DdsDecodeWorker::BUDGET;
     };
     if (!over && std::none_of(budget.begin(), budget.end(), pressure))
         return nullptr;
     Asset* best = nullptr;
-    for (auto& entry : assets_)
+    for (auto& entry : m_assets)
     {
         auto& asset = entry.second;
         const auto& texture = asset.texture;
@@ -584,27 +584,27 @@ GameTextureFactory::Asset* GameTextureFactory::trim_candidate(uint32_t frame, co
 
 void GameTextureFactory::prefetch_visible_mips(uint32_t frame, const PhysicalDevice& physical)
 {
-    mip_frame_ = frame;
-    auto* wanted = std::exchange(mip_wanted_, nullptr);
-    if (!device_ || dispatch_.device_lost || !dispatch_.get_fence_status)
+    m_mip_frame = frame;
+    auto* wanted = std::exchange(m_mip_wanted, nullptr);
+    if (!m_device || m_dispatch.device_lost || !m_dispatch.get_fence_status)
         return;
-    auto& transfer = mip_transfer_;
+    auto& transfer = m_mip_transfer;
     if (transfer.generation)
     {
-        const auto found = assets_.find(transfer.key);
-        auto* asset = found != assets_.end() && found->second.texture.generation == transfer.generation ? &found->second : nullptr;
+        const auto found = m_assets.find(transfer.key);
+        auto* asset = found != m_assets.end() && found->second.texture.generation == transfer.generation ? &found->second : nullptr;
         if (!transfer.candidate.image)
         {
             // Do not let speculative work enter upload_texture's blocking
             // staging-budget path while required transfers are in flight.
-            if (!pending_.empty())
+            if (!m_pending.empty())
             {
                 retire_completed_uploads();
-                if (dispatch_.device_lost || !pending_.empty())
+                if (m_dispatch.device_lost || !m_pending.empty())
                     return;
             }
             DdsDecodeWorker::Result result;
-            if (!mip_decoder_->take(transfer.key, result, false))
+            if (!m_mip_decoder->take(transfer.key, result, false))
                 return;
             if (!asset)
             {
@@ -634,7 +634,7 @@ void GameTextureFactory::prefetch_visible_mips(uint32_t frame, const PhysicalDev
             }
             apply_texture_color_space(decoded, asset->force_linear);
             transfer.extent = { decoded.extent.width, decoded.extent.height };
-            if (!upload_texture(device_, queue_, pool_, memory_, dispatch_, decoded, transfer.candidate, pending_, states_, error))
+            if (!upload_texture(m_device, m_queue, m_pool, m_memory, m_dispatch, decoded, transfer.candidate, m_pending, m_states, error))
             {
                 asset->failed_mip = transfer.first;
                 discard_mip_transfer();
@@ -649,7 +649,7 @@ void GameTextureFactory::prefetch_visible_mips(uint32_t frame, const PhysicalDev
         if (!transfer.ready)
         {
             retire_completed_uploads();
-            transfer.ready = !dispatch_.device_lost && texture_ready_for_publication(transfer.candidate, pending_, transfer.generation);
+            transfer.ready = !m_dispatch.device_lost && texture_ready_for_publication(transfer.candidate, m_pending, transfer.generation);
         }
         return;
     }
@@ -657,7 +657,7 @@ void GameTextureFactory::prefetch_visible_mips(uint32_t frame, const PhysicalDev
     if (wanted && wanted->demand.frame != frame)
         wanted = nullptr;
     const bool trimming = !wanted;
-    if (trimming && frame % MipDemand::Window == 0)
+    if (trimming && frame % MipDemand::WINDOW == 0)
         wanted = trim_candidate(frame, physical);
     if (!wanted || wanted->source_path.empty())
         return;
@@ -670,11 +670,11 @@ void GameTextureFactory::prefetch_visible_mips(uint32_t frame, const PhysicalDev
         wanted->failed_mip = first;
         return;
     }
-    if (!mip_decoder_)
+    if (!m_mip_decoder)
     {
         try
         {
-            mip_decoder_ = xr_make_unique<DdsDecodeWorker>();
+            m_mip_decoder = xr_make_unique<DdsDecodeWorker>();
         }
         catch (const std::system_error&)
         {
@@ -692,7 +692,7 @@ void GameTextureFactory::prefetch_visible_mips(uint32_t frame, const PhysicalDev
         {
             FS.r_close(reader);
         });
-    if (mip_decoder_->submit({ wanted->cache_key, std::move(bytes), reader->length(), bc_supported_, wanted->maximum_dimension, first }))
+    if (m_mip_decoder->submit({ wanted->cache_key, std::move(bytes), reader->length(), m_bc_supported, wanted->maximum_dimension, first }))
     {
         transfer.key = wanted->cache_key;
         transfer.generation = wanted->texture.generation;
@@ -703,7 +703,7 @@ void GameTextureFactory::prefetch_visible_mips(uint32_t frame, const PhysicalDev
 void GameTextureFactory::report_mip_demand(uint32_t frame) const
 {
     unsigned visible = 0, finer = 0, coarser = 0, pinned = 0;
-    for (const auto& entry : assets_)
+    for (const auto& entry : m_assets)
     {
         const auto& asset = entry.second;
         if (!asset.demand.roles || asset.demand.frame != frame)
@@ -718,7 +718,7 @@ void GameTextureFactory::report_mip_demand(uint32_t frame) const
 
 void GameTextureFactory::track_material(const TerrainMaterial& material)
 {
-    auto& bindings = mip_bindings_[material.set];
+    auto& bindings = m_mip_bindings[material.set];
     for (size_t i = 0; i < material.count; ++i)
     {
         auto* asset = material.assets[i];
@@ -732,8 +732,8 @@ void GameTextureFactory::track_material(const TerrainMaterial& material)
 
 void GameTextureFactory::pin_material(VkDescriptorSet set)
 {
-    const auto found = mip_bindings_.find(set);
-    if (found == mip_bindings_.end())
+    const auto found = m_mip_bindings.find(set);
+    if (found == m_mip_bindings.end())
         return;
     for (const auto& binding : found->second)
         binding.asset->demand.pin();
@@ -743,8 +743,8 @@ void GameTextureFactory::visible_material(VkDescriptorSet set, uint32_t frame, u
 {
     if (!pixels)
         return;
-    const auto found = mip_bindings_.find(set);
-    if (found == mip_bindings_.end())
+    const auto found = m_mip_bindings.find(set);
+    if (found == m_mip_bindings.end())
         return;
     for (const auto& binding : found->second)
     {
@@ -755,8 +755,8 @@ void GameTextureFactory::visible_material(VkDescriptorSet set, uint32_t frame, u
         const auto first = asset.demand.prefetch_first(asset.texture.mips);
         if (first < asset.texture.mips.resident.first &&
             first != asset.failed_mip &&
-            (!mip_wanted_ || mip_wanted_->demand.frame != frame || asset.demand.pixels > mip_wanted_->demand.pixels))
-            mip_wanted_ = &asset;
+            (!m_mip_wanted || m_mip_wanted->demand.frame != frame || asset.demand.pixels > m_mip_wanted->demand.pixels))
+            m_mip_wanted = &asset;
     }
 }
 
@@ -780,7 +780,7 @@ bool GameTextureFactory::material(const xr_string& texture_list, DeferredPass& p
         return false;
     }
     VkDescriptorSet& set = clamp ? asset->clamp_material_set : asset->material_set;
-    if (!set && !pass.material(asset->texture.view, clamp ? ui_sampler_ : sampler_, set, error))
+    if (!set && !pass.material(asset->texture.view, clamp ? m_ui_sampler : m_sampler, set, error))
     {
         evict_if_unused(asset->cache_key);
         return false;
@@ -789,7 +789,7 @@ bool GameTextureFactory::material(const xr_string& texture_list, DeferredPass& p
     request(asset->texture, TextureConsumer::Material, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, false);
     asset->material_pass = &pass;
     if (!(clamp ? asset->clamp_material_refs : asset->material_refs))
-        mip_bindings_[set] = {
+        m_mip_bindings[set] = {
             { asset, MipRole::Color }
         };
     ++(clamp ? asset->clamp_material_refs : asset->material_refs);
@@ -824,11 +824,11 @@ bool GameTextureFactory::lightmapped_material(const xr_string& diffuse_name, con
     xr_string key = diffuse->cache_key;
     key.push_back('\0');
     key += lightmap->cache_key;
-    auto found = lightmapped_.find(key);
-    if (found == lightmapped_.end())
+    auto found = m_lightmapped.find(key);
+    if (found == m_lightmapped.end())
     {
         VkDescriptorSet descriptor{};
-        if (!pass.lightmapped_material(diffuse->texture.view, lightmap->texture.view, sampler_, descriptor, error, lightmap_sampler_))
+        if (!pass.lightmapped_material(diffuse->texture.view, lightmap->texture.view, m_sampler, descriptor, error, m_lightmap_sampler))
             return false;
         LightmappedMaterial pair;
         pair.set = descriptor;
@@ -837,11 +837,11 @@ bool GameTextureFactory::lightmapped_material(const xr_string& diffuse_name, con
         pair.pass = &pass;
         pair.diffuse_path = diffuse->cache_key;
         pair.lightmap_path = lightmap->cache_key;
-        mip_bindings_[pair.set] = {
+        m_mip_bindings[pair.set] = {
             {  pair.diffuse,    MipRole::Color },
             { pair.lightmap, MipRole::Lightmap }
         };
-        found = lightmapped_.emplace(std::move(key), std::move(pair)).first;
+        found = m_lightmapped.emplace(std::move(key), std::move(pair)).first;
         ++diffuse->lightmap_refs;
         if (diffuse != lightmap)
             ++lightmap->lightmap_refs;
@@ -859,7 +859,7 @@ void GameTextureFactory::release_lightmapped_material(VkDescriptorSet set, Defer
 {
     if (!set)
         return;
-    for (auto it = lightmapped_.begin(); it != lightmapped_.end(); ++it)
+    for (auto it = m_lightmapped.begin(); it != m_lightmapped.end(); ++it)
     {
         auto& pair = it->second;
         if (pair.set != set)
@@ -868,13 +868,13 @@ void GameTextureFactory::release_lightmapped_material(VkDescriptorSet set, Defer
         if (--pair.refs)
             return;
         R_ASSERT2(retirement_idle(), "Vulkan lightmap retirement requires idle GPU frames");
-        mip_bindings_.erase(pair.set);
+        m_mip_bindings.erase(pair.set);
         pass.release_gbuffer(pair.set);
         --pair.diffuse->lightmap_refs;
         if (pair.diffuse != pair.lightmap)
             --pair.lightmap->lightmap_refs;
         const xr_string diffuse_path = pair.diffuse_path, lightmap_path = pair.lightmap_path;
-        lightmapped_.erase(it);
+        m_lightmapped.erase(it);
         evict_if_unused(diffuse_path);
         if (lightmap_path != diffuse_path)
             evict_if_unused(lightmap_path);
@@ -911,20 +911,20 @@ bool GameTextureFactory::terrain_material(const xr_string& diffuse_name, const x
         key += item.paths[i];
         key.push_back('\0');
     }
-    auto found = terrain_.find(key);
-    if (found == terrain_.end())
+    auto found = m_terrain.find(key);
+    if (found == m_terrain.end())
     {
-        std::array<VkImageView, SurfaceMaterialBaseTextureCount> views{};
+        std::array<VkImageView, SURFACE_MATERIAL_BASE_TEXTURE_COUNT> views{};
         for (size_t i = 0; i < views.size(); ++i)
             views[i] = item.assets[i]->texture.view;
-        if (!pass.terrain_material(views, sampler_, item.set, error, lightmap_sampler_))
+        if (!pass.terrain_material(views, m_sampler, item.set, error, m_lightmap_sampler))
             return false;
         item.pass = &pass;
         for (size_t i = 0; i < item.count; ++i)
             if (std::find(item.assets.begin(), item.assets.begin() + i, item.assets[i]) == item.assets.begin() + i)
                 ++item.assets[i]->lightmap_refs;
         track_material(item);
-        found = terrain_.emplace(std::move(key), std::move(item)).first;
+        found = m_terrain.emplace(std::move(key), std::move(item)).first;
     }
     R_ASSERT2(found->second.pass == &pass, "Vulkan terrain belongs to another pass");
     for (size_t i = 0; i < found->second.count; ++i)
@@ -964,20 +964,20 @@ bool GameTextureFactory::detail_material(const xr_string& diffuse_name, const xr
         key += item.paths[i];
         key.push_back('\0');
     }
-    auto found = terrain_.find(key);
-    if (found == terrain_.end())
+    auto found = m_terrain.find(key);
+    if (found == m_terrain.end())
     {
-        std::array<VkImageView, SurfaceMaterialBaseTextureCount> views{};
+        std::array<VkImageView, SURFACE_MATERIAL_BASE_TEXTURE_COUNT> views{};
         for (size_t i = 0; i < views.size(); ++i)
             views[i] = item.assets[i]->texture.view;
-        if (!pass.terrain_material(views, sampler_, item.set, error, lightmap_sampler_))
+        if (!pass.terrain_material(views, m_sampler, item.set, error, m_lightmap_sampler))
             return false;
         item.pass = &pass;
         for (size_t i = 0; i < item.count; ++i)
             if (std::find(item.assets.begin(), item.assets.begin() + i, item.assets[i]) == item.assets.begin() + i)
                 ++item.assets[i]->lightmap_refs;
         track_material(item);
-        found = terrain_.emplace(std::move(key), std::move(item)).first;
+        found = m_terrain.emplace(std::move(key), std::move(item)).first;
     }
     R_ASSERT2(found->second.pass == &pass, "Vulkan detail belongs to another pass");
     for (size_t i = 0; i < found->second.count; ++i)
@@ -1021,15 +1021,15 @@ bool GameTextureFactory::environment_material(const xr_string& diffuse_name, con
         error = "environment texture '" + environment_name + (cube ? "' must be a cubemap DDS" : "' must be a 2D DDS");
         return false;
     }
-    auto found = terrain_.find(key);
-    if (found == terrain_.end())
+    auto found = m_terrain.find(key);
+    if (found == m_terrain.end())
     {
-        std::array<VkImageView, SurfaceMaterialBaseTextureCount> views{};
+        std::array<VkImageView, SURFACE_MATERIAL_BASE_TEXTURE_COUNT> views{};
         for (size_t i = 0; i < views.size(); ++i)
             views[i] = item.assets[i]->texture.view;
-        if (!pass.terrain_material(views, sampler_, item.set, error, lightmap_sampler_))
+        if (!pass.terrain_material(views, m_sampler, item.set, error, m_lightmap_sampler))
             return false;
-        std::array<ShaderImageShape, SurfaceMaterialTextureCount> image_shapes{};
+        std::array<ShaderImageShape, SURFACE_MATERIAL_TEXTURE_COUNT> image_shapes{};
         image_shapes.fill({ ShaderImageDimension::TwoD, false, false });
         if (cube)
             image_shapes[2] = { ShaderImageDimension::Cube, item.assets[2]->layers > 6u, false };
@@ -1039,7 +1039,7 @@ bool GameTextureFactory::environment_material(const xr_string& diffuse_name, con
             if (std::find(item.assets.begin(), item.assets.begin() + i, item.assets[i]) == item.assets.begin() + i)
                 ++item.assets[i]->lightmap_refs;
         track_material(item);
-        found = terrain_.emplace(std::move(key), std::move(item)).first;
+        found = m_terrain.emplace(std::move(key), std::move(item)).first;
     }
     R_ASSERT2(found->second.pass == &pass, "Vulkan environment material belongs to another pass");
     for (size_t i = 0; i < found->second.count; ++i)
@@ -1055,7 +1055,7 @@ void GameTextureFactory::release_terrain_material(VkDescriptorSet set, DeferredP
 {
     if (!set)
         return;
-    for (auto it = terrain_.begin(); it != terrain_.end(); ++it)
+    for (auto it = m_terrain.begin(); it != m_terrain.end(); ++it)
     {
         auto& item = it->second;
         if (item.set != set)
@@ -1064,13 +1064,13 @@ void GameTextureFactory::release_terrain_material(VkDescriptorSet set, DeferredP
         if (--item.refs)
             return;
         R_ASSERT2(retirement_idle(), "Vulkan terrain retirement requires idle GPU frames");
-        mip_bindings_.erase(set);
+        m_mip_bindings.erase(set);
         pass.release_gbuffer(set);
         for (size_t i = 0; i < item.count; ++i)
             if (std::find(item.assets.begin(), item.assets.begin() + i, item.assets[i]) == item.assets.begin() + i)
                 --item.assets[i]->lightmap_refs;
         const auto paths = item.paths;
-        terrain_.erase(it);
+        m_terrain.erase(it);
         for (const auto& path : paths)
             if (!path.empty())
                 evict_if_unused(path);
@@ -1079,20 +1079,20 @@ void GameTextureFactory::release_terrain_material(VkDescriptorSet set, DeferredP
     R_ASSERT2(false, "unknown Vulkan terrain descriptor");
 }
 
-bool GameTextureFactory::surface_material(const std::array<xr_string, SurfaceMaterialTextureCount>& names, const SurfaceParameters& parameters,
+bool GameTextureFactory::surface_material(const std::array<xr_string, SURFACE_MATERIAL_TEXTURE_COUNT>& names, const SurfaceParameters& parameters,
     DeferredPass& pass, VkDescriptorSet& result, xr_string& error, bool cube_environment, bool clamp)
 {
     result = VK_NULL_HANDLE;
     TerrainMaterial item;
     item.count = names.size();
     item.clamp = clamp;
-    std::array<ShaderImageShape, SurfaceMaterialTextureCount> image_shapes{};
+    std::array<ShaderImageShape, SURFACE_MATERIAL_TEXTURE_COUNT> image_shapes{};
     image_shapes.fill({ ShaderImageDimension::TwoD, false, false });
     xr_string key = "surface";
     key.push_back('\0');
     key.push_back(clamp ? '\1' : '\0');
     key.push_back(cube_environment ? '\1' : '\0');
-    std::array<std::pair<xr_string, bool>, SurfaceMaterialTextureCount> requests;
+    std::array<std::pair<xr_string, bool>, SURFACE_MATERIAL_TEXTURE_COUNT> requests;
     for (size_t i = 0; i < names.size(); ++i)
     {
         const bool linear_data = surface_linear_slot(i, parameters);
@@ -1135,14 +1135,14 @@ bool GameTextureFactory::surface_material(const std::array<xr_string, SurfaceMat
     }
     // Surface data belongs to a descriptor and may differ for the same DDS.
     key.append(reinterpret_cast<pcstr>(&parameters), sizeof(parameters));
-    auto found = terrain_.find(key);
-    if (found == terrain_.end())
+    auto found = m_terrain.find(key);
+    if (found == m_terrain.end())
     {
-        std::array<VkImageView, SurfaceMaterialTextureCount> views;
+        std::array<VkImageView, SURFACE_MATERIAL_TEXTURE_COUNT> views;
         for (size_t i = 0; i < views.size(); ++i)
             views[i] = item.assets[i]->texture.view;
-        const VkSampler material_sampler = clamp ? ui_sampler_ : sampler_;
-        if (!pass.surface_material(views, material_sampler, item.set, error, lightmap_sampler_))
+        const VkSampler material_sampler = clamp ? m_ui_sampler : m_sampler;
+        if (!pass.surface_material(views, material_sampler, item.set, error, m_lightmap_sampler))
             return false;
         pass.set_material_image_shapes(item.set, image_shapes);
         pass.set_surface_parameters(item.set, parameters);
@@ -1151,7 +1151,7 @@ bool GameTextureFactory::surface_material(const std::array<xr_string, SurfaceMat
             if (std::find(item.assets.begin(), item.assets.begin() + i, item.assets[i]) == item.assets.begin() + i)
                 ++item.assets[i]->lightmap_refs;
         track_material(item);
-        found = terrain_.emplace(std::move(key), std::move(item)).first;
+        found = m_terrain.emplace(std::move(key), std::move(item)).first;
     }
     R_ASSERT2(found->second.pass == &pass, "Vulkan surface belongs to another pass");
     for (size_t i = 0; i < found->second.count; ++i)
@@ -1202,8 +1202,8 @@ bool GameTextureFactory::height_field(const xr_string& bump_aux, const HeightFie
         error = "HM auxiliary DDS not found: " + bump_aux;
         return false;
     }
-    const auto cached = height_fields_.find(path);
-    if (cached != height_fields_.end())
+    const auto cached = m_height_fields.find(path);
+    if (cached != m_height_fields.end())
     {
         result = &cached->second;
         error.clear();
@@ -1251,7 +1251,7 @@ bool GameTextureFactory::height_field(const xr_string& bump_aux, const HeightFie
     const size_t blue = decoded.format == VK_FORMAT_B8G8R8A8_UNORM || decoded.format == VK_FORMAT_B8G8R8A8_SRGB ? 0 : 2;
     for (size_t i = 0; i < pixels; ++i)
         field.values[i] = decoded.pixels[offset + i * 4 + blue];
-    result = &height_fields_.emplace(path, std::move(field)).first->second;
+    result = &m_height_fields.emplace(path, std::move(field)).first->second;
     error.clear();
     return true;
 }
@@ -1288,7 +1288,7 @@ bool GameTextureFactory::texture_detail_metadata(const xr_string& diffuse, Detai
     } // Metadata is optional for implicit detail.
     const uint32_t age = FS.get_file_age(path);
     const int bytes = FS.file_length(path);
-    if (const auto found = detail_metadata_cache_.find(path); found != detail_metadata_cache_.end() && found->second.age == age && found->second.bytes == bytes)
+    if (const auto found = m_detail_metadata_cache.find(path); found != m_detail_metadata_cache.end() && found->second.age == age && found->second.bytes == bytes)
     {
         detail = found->second.value;
         find_implicit_maps();
@@ -1334,7 +1334,7 @@ bool GameTextureFactory::texture_detail_metadata(const xr_string& diffuse, Detai
         error = xr_string(path) + " / " + error;
         return false;
     }
-    detail_metadata_cache_.insert_or_assign(path, CachedMetadata{ detail, age, bytes });
+    m_detail_metadata_cache.insert_or_assign(path, CachedMetadata{ detail, age, bytes });
     find_implicit_maps();
     error.clear();
     return true;
@@ -1455,12 +1455,12 @@ bool GameTextureFactory::ui(const xr_string& texture_name, ScenePass& pass, VkDe
     VkDescriptorSet& set = clamp ? asset->ui_set : asset->wrap_ui_set;
     if (!set)
     {
-        if (!pass.create_ui_texture_set(asset->texture.view, clamp ? ui_sampler_ : sampler_, set, error))
+        if (!pass.create_ui_texture_set(asset->texture.view, clamp ? m_ui_sampler : m_sampler, set, error))
         {
             evict_if_unused(asset->cache_key);
             return false;
         }
-        ui_assets_.emplace(set, asset);
+        m_ui_assets.emplace(set, asset);
     }
     R_ASSERT2(!asset->ui_pass || asset->ui_pass == &pass, "Vulkan UI descriptor belongs to a different pass");
     request(asset->texture, TextureConsumer::UI, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
@@ -1477,7 +1477,7 @@ bool GameTextureFactory::ui(const xr_string& texture_name, ScenePass& pass, VkDe
 bool GameTextureFactory::ui_pixels(const uint8_t* rgba, uint32_t width, uint32_t height, ScenePass& pass, VkDescriptorSet& result, xr_string& error, bool clamp)
 {
     result = VK_NULL_HANDLE;
-    if (!device_ || !rgba || !width || !height || width > 8192 || height > 8192)
+    if (!m_device || !rgba || !width || !height || width > 8192 || height > 8192)
     {
         error = "invalid dynamic UI texture";
         return false;
@@ -1493,13 +1493,13 @@ bool GameTextureFactory::ui_pixels(const uint8_t* rgba, uint32_t width, uint32_t
     copy.imageExtent = { width, height, 1 };
     pixels.copies.push_back(copy);
     Asset asset;
-    if (!upload_texture(device_, queue_, pool_, memory_, dispatch_, pixels, asset.texture, pending_, states_, error))
+    if (!upload_texture(m_device, m_queue, m_pool, m_memory, m_dispatch, pixels, asset.texture, m_pending, m_states, error))
         return false;
-    if (!pass.create_ui_texture_set(asset.texture.view, clamp ? ui_sampler_ : sampler_, clamp ? asset.ui_set : asset.wrap_ui_set, error))
+    if (!pass.create_ui_texture_set(asset.texture.view, clamp ? m_ui_sampler : m_sampler, clamp ? asset.ui_set : asset.wrap_ui_set, error))
     {
-        R_ASSERT2(wait_for_uploads(device_, pool_, dispatch_, pending_), "dynamic UI upload did not finish");
-        states_.forget_image(asset.texture.image);
-        destroy_texture(device_, dispatch_, asset.texture);
+        R_ASSERT2(wait_for_uploads(m_device, m_pool, m_dispatch, m_pending), "dynamic UI upload did not finish");
+        m_states.forget_image(asset.texture.image);
+        destroy_texture(m_device, m_dispatch, asset.texture);
         return false;
     }
     asset.extent = { width, height };
@@ -1509,12 +1509,12 @@ bool GameTextureFactory::ui_pixels(const uint8_t* rgba, uint32_t width, uint32_t
     request(asset.texture, TextureConsumer::UI, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     asset.ui_pass = &pass;
     result = clamp ? asset.ui_set : asset.wrap_ui_set;
-    asset.cache_key = "#dynamic-ui-" + xr_to_string(++transient_id_);
+    asset.cache_key = "#dynamic-ui-" + xr_to_string(++m_transient_id);
     const xr_string asset_name = asset.cache_key;
-    const auto [it, inserted] = assets_.emplace(asset_name, std::move(asset));
+    const auto [it, inserted] = m_assets.emplace(asset_name, std::move(asset));
     R_ASSERT2(inserted, "dynamic Vulkan UI texture key collision");
-    ui_assets_.emplace(result, &it->second);
-    dynamic_ui_assets_.emplace(result, &it->second);
+    m_ui_assets.emplace(result, &it->second);
+    m_dynamic_ui_assets.emplace(result, &it->second);
     error.clear();
     return true;
 }
@@ -1526,8 +1526,8 @@ bool GameTextureFactory::update_ui_pixels(VkDescriptorSet set, const uint8_t* rg
         error = "invalid persistent dynamic UI texture update";
         return false;
     }
-    const auto found = dynamic_ui_assets_.find(set);
-    if (found != dynamic_ui_assets_.end())
+    const auto found = m_dynamic_ui_assets.find(set);
+    if (found != m_dynamic_ui_assets.end())
     {
         const Asset& asset = *found->second;
         if (asset.extent.width != width || asset.extent.height != height || !asset.texture.image)
@@ -1535,7 +1535,7 @@ bool GameTextureFactory::update_ui_pixels(VkDescriptorSet set, const uint8_t* rg
             error = "persistent dynamic UI texture extent or image does not match its descriptor";
             return false;
         }
-        return xray::render::vulkan::update_texture_pixels(device_, queue_, pool_, memory_, dispatch_, asset.texture, width, height, rgba,
+        return xray::render::vulkan::update_texture_pixels(m_device, m_queue, m_pool, m_memory, m_dispatch, asset.texture, width, height, rgba,
             found->second->ui_upload, error);
     }
     error = "persistent dynamic UI texture descriptor is not owned by this factory";
@@ -1544,8 +1544,8 @@ bool GameTextureFactory::update_ui_pixels(VkDescriptorSet set, const uint8_t* rg
 
 void GameTextureFactory::evict_if_unused(const xr_string& name)
 {
-    auto it = assets_.find(name);
-    if (it == assets_.end() ||
+    auto it = m_assets.find(name);
+    if (it == m_assets.end() ||
         it->second.material_refs ||
         it->second.clamp_material_refs ||
         it->second.lightmap_refs ||
@@ -1553,26 +1553,26 @@ void GameTextureFactory::evict_if_unused(const xr_string& name)
         it->second.wrap_ui_refs ||
         it->second.environment_refs)
         return;
-    if (mip_wanted_ == &it->second)
-        mip_wanted_ = nullptr;
-    if (mip_transfer_.generation == it->second.texture.generation && mip_transfer_.candidate.image)
+    if (m_mip_wanted == &it->second)
+        m_mip_wanted = nullptr;
+    if (m_mip_transfer.generation == it->second.texture.generation && m_mip_transfer.candidate.image)
         discard_mip_transfer();
-    const auto retired = retire_texture_copy(device_, pool_, dispatch_, pending_, it->second.texture);
+    const auto retired = retire_texture_copy(m_device, m_pool, m_dispatch, m_pending, it->second.texture);
     R_ASSERT2(retired == VK_SUCCESS || retired == VK_ERROR_DEVICE_LOST, "Vulkan texture upload did not complete before release");
-    destroy_persistent_texture_upload(device_, pool_, dispatch_, it->second.ui_upload);
+    destroy_persistent_texture_upload(m_device, m_pool, m_dispatch, it->second.ui_upload);
     if (it->second.ui_set)
     {
-        ui_assets_.erase(it->second.ui_set);
-        dynamic_ui_assets_.erase(it->second.ui_set);
+        m_ui_assets.erase(it->second.ui_set);
+        m_dynamic_ui_assets.erase(it->second.ui_set);
     }
     if (it->second.wrap_ui_set)
     {
-        ui_assets_.erase(it->second.wrap_ui_set);
-        dynamic_ui_assets_.erase(it->second.wrap_ui_set);
+        m_ui_assets.erase(it->second.wrap_ui_set);
+        m_dynamic_ui_assets.erase(it->second.wrap_ui_set);
     }
-    states_.forget_image(it->second.texture.image);
-    destroy_texture(device_, dispatch_, it->second.texture);
-    assets_.erase(it);
+    m_states.forget_image(it->second.texture.image);
+    destroy_texture(m_device, m_dispatch, it->second.texture);
+    m_assets.erase(it);
 }
 
 bool GameTextureFactory::forward_projection(const xr_vector<xr_string>& names, VkImageView& view, xr_string& error)
@@ -1580,8 +1580,8 @@ bool GameTextureFactory::forward_projection(const xr_vector<xr_string>& names, V
     xr_string key = "$vulkan/forward-projection";
     for (const auto& name : names)
         key += "|" + name;
-    auto found = assets_.find(key);
-    if (found == assets_.end())
+    auto found = m_assets.find(key);
+    if (found == m_assets.end())
     {
         xr_vector<DdsTexture> sources;
         sources.reserve(names.size());
@@ -1609,11 +1609,11 @@ bool GameTextureFactory::forward_projection(const xr_vector<xr_string>& names, V
             return false;
         }
         Asset asset;
-        if (!upload_texture(device_, queue_, pool_, memory_, dispatch_, array, asset.texture, pending_, states_, error))
+        if (!upload_texture(m_device, m_queue, m_pool, m_memory, m_dispatch, array, asset.texture, m_pending, m_states, error))
             return false;
         asset.extent = { array.extent.width, array.extent.height };
         asset.layers = array.layers;
-        found = assets_.emplace(key, std::move(asset)).first;
+        found = m_assets.emplace(key, std::move(asset)).first;
     }
     ++found->second.environment_refs;
     request(found->second.texture, TextureConsumer::Environment, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
@@ -1639,8 +1639,8 @@ bool GameTextureFactory::projection_texture(const xr_string& name, VkImageView& 
         view = asset->texture.view;
         return true;
     }
-    auto found = assets_.find("$vulkan/white");
-    if (found == assets_.end())
+    auto found = m_assets.find("$vulkan/white");
+    if (found == m_assets.end())
     {
         DdsTexture source;
         source.format = VK_FORMAT_R8G8B8A8_UNORM;
@@ -1652,10 +1652,10 @@ bool GameTextureFactory::projection_texture(const xr_string& name, VkImageView& 
         copy.imageExtent = { 1, 1, 1 };
         source.copies.push_back(copy);
         Asset asset;
-        if (!upload_texture(device_, queue_, pool_, memory_, dispatch_, source, asset.texture, pending_, states_, error))
+        if (!upload_texture(m_device, m_queue, m_pool, m_memory, m_dispatch, source, asset.texture, m_pending, m_states, error))
             return false;
         asset.extent = { 1, 1 };
-        found = assets_.emplace("$vulkan/white", std::move(asset)).first;
+        found = m_assets.emplace("$vulkan/white", std::move(asset)).first;
     }
     ++found->second.environment_refs;
     request(found->second.texture, TextureConsumer::Environment, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
@@ -1666,8 +1666,8 @@ bool GameTextureFactory::projection_texture(const xr_string& name, VkImageView& 
 
 bool GameTextureFactory::neutral_environment(VkImageView& view, xr_string& error)
 {
-    auto found = assets_.find("$vulkan/neutral-environment");
-    if (found == assets_.end())
+    auto found = m_assets.find("$vulkan/neutral-environment");
+    if (found == m_assets.end())
     {
         DdsTexture source;
         source.format = VK_FORMAT_R8G8B8A8_UNORM;
@@ -1685,13 +1685,13 @@ bool GameTextureFactory::neutral_environment(VkImageView& view, xr_string& error
             source.copies.push_back(copy);
         }
         Asset asset;
-        if (!upload_texture(device_, queue_, pool_, memory_, dispatch_, source, asset.texture, pending_, states_, error))
+        if (!upload_texture(m_device, m_queue, m_pool, m_memory, m_dispatch, source, asset.texture, m_pending, m_states, error))
             return false;
         asset.extent = { 1, 1 };
         asset.layers = 6;
         asset.cube = true;
         asset.environment_refs = 1;
-        found = assets_.emplace("$vulkan/neutral-environment", std::move(asset)).first;
+        found = m_assets.emplace("$vulkan/neutral-environment", std::move(asset)).first;
     }
     request(found->second.texture, TextureConsumer::Environment, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     view = found->second.texture.view;
@@ -1721,7 +1721,7 @@ bool GameTextureFactory::image_shape(VkImageView view, ShaderImageShape& shape) 
     shape = {};
     if (!view)
         return false;
-    for (const auto& [name, asset] : assets_)
+    for (const auto& [name, asset] : m_assets)
     {
         if (asset.texture.view != view)
             continue;
@@ -1736,7 +1736,7 @@ bool GameTextureFactory::image_shape(VkImageView view, ShaderImageShape& shape) 
 VkResult GameTextureFactory::prepare_weather(const std::array<VkImageView, 6>& views, std::array<ShaderImageShape, 6>& shapes, xr_string& error)
 {
     retire_completed_uploads();
-    if (dispatch_.device_lost)
+    if (m_dispatch.device_lost)
     {
         error = "device lost while preparing weather textures";
         return VK_ERROR_DEVICE_LOST;
@@ -1745,14 +1745,14 @@ VkResult GameTextureFactory::prepare_weather(const std::array<VkImageView, 6>& v
     for (size_t i = 0; i < views.size(); ++i)
     {
         const bool cube = i != 2 && i != 3;
-        for (auto& entry : assets_)
+        for (auto& entry : m_assets)
         {
             auto& asset = entry.second;
             if (!views[i] || asset.texture.view != views[i] || !asset.environment_refs)
                 continue;
             if (asset.volume || asset.cube != cube || asset.layers != (cube ? 6u : 1u))
                 break;
-            if (!texture_ready_for_publication(asset.texture, pending_))
+            if (!texture_ready_for_publication(asset.texture, m_pending))
                 return VK_NOT_READY;
             bindings[i] = &asset;
             shapes[i] = {};
@@ -1775,7 +1775,7 @@ void GameTextureFactory::release_environment(VkImageView view)
 {
     if (!view)
         return;
-    for (auto& [name, asset] : assets_)
+    for (auto& [name, asset] : m_assets)
     {
         if (asset.texture.view != view)
             continue;
@@ -1793,7 +1793,7 @@ void GameTextureFactory::release_material(VkDescriptorSet set, DeferredPass& pas
 {
     if (!set)
         return;
-    for (auto& [name, asset] : assets_)
+    for (auto& [name, asset] : m_assets)
     {
         const bool clamp = asset.clamp_material_set == set;
         if (asset.material_set != set && !clamp)
@@ -1803,7 +1803,7 @@ void GameTextureFactory::release_material(VkDescriptorSet set, DeferredPass& pas
         if (--refs)
             return;
         R_ASSERT2(retirement_idle(), "Vulkan device did not become idle before material release");
-        mip_bindings_.erase(set);
+        m_mip_bindings.erase(set);
         pass.release_gbuffer(set);
         if (clamp)
             asset.clamp_material_set = VK_NULL_HANDLE;
@@ -1819,8 +1819,8 @@ void GameTextureFactory::release_material(VkDescriptorSet set, DeferredPass& pas
 
 GameTextureFactory::Asset* GameTextureFactory::find_ui_asset(VkDescriptorSet set)
 {
-    const auto found = ui_assets_.find(set);
-    return found == ui_assets_.end() ? nullptr : found->second;
+    const auto found = m_ui_assets.find(set);
+    return found == m_ui_assets.end() ? nullptr : found->second;
 }
 
 bool GameTextureFactory::retain_ui(VkDescriptorSet set, ScenePass& pass)
@@ -1852,8 +1852,8 @@ void GameTextureFactory::release_ui(VkDescriptorSet set, ScenePass& pass)
         return;
     R_ASSERT2(retirement_idle(), "Vulkan device did not become idle before UI texture release");
     VkDescriptorSet& released = clamp ? asset->ui_set : asset->wrap_ui_set;
-    ui_assets_.erase(released);
-    dynamic_ui_assets_.erase(released);
+    m_ui_assets.erase(released);
+    m_dynamic_ui_assets.erase(released);
     pass.release_ui_texture_set(released);
     released = VK_NULL_HANDLE;
     if (!asset->ui_set && !asset->wrap_ui_set)
@@ -1864,21 +1864,21 @@ void GameTextureFactory::release_ui(VkDescriptorSet set, ScenePass& pass)
 void GameTextureFactory::destroy()
 {
     end_level_requests();
-    mip_wanted_ = nullptr;
-    mip_decoder_.reset();
+    m_mip_wanted = nullptr;
+    m_mip_decoder.reset();
     discard_mip_transfer();
-    if (device_)
+    if (m_device)
     {
         R_ASSERT2(retirement_idle(), "Vulkan device did not become idle before texture factory shutdown");
-        wait_for_uploads(device_, pool_, dispatch_, pending_);
-        destroy_texture_staging_cache(device_, dispatch_, staging_cache_);
-        for (auto& [name, pair] : lightmapped_)
+        wait_for_uploads(m_device, m_pool, m_dispatch, m_pending);
+        destroy_texture_staging_cache(m_device, m_dispatch, m_staging_cache);
+        for (auto& [name, pair] : m_lightmapped)
             if (pair.set && pair.pass)
                 pair.pass->release_gbuffer(pair.set);
-        for (auto& [name, item] : terrain_)
+        for (auto& [name, item] : m_terrain)
             if (item.set && item.pass)
                 item.pass->release_gbuffer(item.set);
-        for (auto& [name, asset] : assets_)
+        for (auto& [name, asset] : m_assets)
         {
             if (asset.material_set && asset.material_pass)
                 asset.material_pass->release_gbuffer(asset.material_set);
@@ -1888,64 +1888,64 @@ void GameTextureFactory::destroy()
                 asset.ui_pass->release_ui_texture_set(asset.ui_set);
             if (asset.wrap_ui_set && asset.ui_pass)
                 asset.ui_pass->release_ui_texture_set(asset.wrap_ui_set);
-            destroy_persistent_texture_upload(device_, pool_, dispatch_, asset.ui_upload);
-            states_.forget_image(asset.texture.image);
-            destroy_texture(device_, dispatch_, asset.texture);
+            destroy_persistent_texture_upload(m_device, m_pool, m_dispatch, asset.ui_upload);
+            m_states.forget_image(asset.texture.image);
+            destroy_texture(m_device, m_dispatch, asset.texture);
         }
-        if (sampler_ && destroy_sampler_)
-            destroy_sampler_(device_, sampler_, nullptr);
-        if (ui_sampler_ && destroy_sampler_)
-            destroy_sampler_(device_, ui_sampler_, nullptr);
-        if (lightmap_sampler_ && destroy_sampler_)
-            destroy_sampler_(device_, lightmap_sampler_, nullptr);
+        if (m_sampler && m_destroy_sampler)
+            m_destroy_sampler(m_device, m_sampler, nullptr);
+        if (m_ui_sampler && m_destroy_sampler)
+            m_destroy_sampler(m_device, m_ui_sampler, nullptr);
+        if (m_lightmap_sampler && m_destroy_sampler)
+            m_destroy_sampler(m_device, m_lightmap_sampler, nullptr);
     }
-    ui_assets_.clear();
-    dynamic_ui_assets_.clear();
-    mip_bindings_.clear();
-    assets_.clear();
-    detail_metadata_cache_.clear();
-    lightmapped_.clear();
-    terrain_.clear();
-    height_fields_.clear();
-    transient_id_ = 0;
-    pending_.clear();
-    states_ = {};
-    device_ = VK_NULL_HANDLE;
-    queue_ = VK_NULL_HANDLE;
-    pool_ = VK_NULL_HANDLE;
-    sampler_ = VK_NULL_HANDLE;
-    ui_sampler_ = VK_NULL_HANDLE;
-    lightmap_sampler_ = VK_NULL_HANDLE;
-    create_sampler_ = nullptr;
-    destroy_sampler_ = nullptr;
-    wait_idle_ = nullptr;
-    sampler_anisotropy_supported_ = false;
-    max_sampler_anisotropy_ = 1.f;
-    max_sampler_lod_bias_ = 0.f;
-    active_anisotropy_ = 1.f;
-    active_mip_bias_ = 0.f;
-    active_texture_lod_ = 0;
-    active_quality_preset_ = 0;
-    dispatch_ = {};
+    m_ui_assets.clear();
+    m_dynamic_ui_assets.clear();
+    m_mip_bindings.clear();
+    m_assets.clear();
+    m_detail_metadata_cache.clear();
+    m_lightmapped.clear();
+    m_terrain.clear();
+    m_height_fields.clear();
+    m_transient_id = 0;
+    m_pending.clear();
+    m_states = {};
+    m_device = VK_NULL_HANDLE;
+    m_queue = VK_NULL_HANDLE;
+    m_pool = VK_NULL_HANDLE;
+    m_sampler = VK_NULL_HANDLE;
+    m_ui_sampler = VK_NULL_HANDLE;
+    m_lightmap_sampler = VK_NULL_HANDLE;
+    m_create_sampler = nullptr;
+    m_destroy_sampler = nullptr;
+    m_wait_idle = nullptr;
+    m_sampler_anisotropy_supported = false;
+    m_max_sampler_anisotropy = 1.f;
+    m_max_sampler_lod_bias = 0.f;
+    m_active_anisotropy = 1.f;
+    m_active_mip_bias = 0.f;
+    m_active_texture_lod = 0;
+    m_active_quality_preset = 0;
+    m_dispatch = {};
 }
 
 bool GameTextureFactory::finish_uploads()
 {
-    return !device_ || wait_for_uploads(device_, pool_, dispatch_, pending_);
+    return !m_device || wait_for_uploads(m_device, m_pool, m_dispatch, m_pending);
 }
 
 void GameTextureFactory::retire_completed_uploads()
 {
-    if (device_)
-        collect_completed_uploads(device_, pool_, dispatch_, pending_);
+    if (m_device)
+        collect_completed_uploads(m_device, m_pool, m_dispatch, m_pending);
 }
 
 void GameTextureFactory::retire_unused()
 {
-    if (!device_)
+    if (!m_device)
         return;
     R_ASSERT2(retirement_idle(), "Vulkan texture retirement requires idle frames");
-    for (auto it = assets_.begin(); it != assets_.end();)
+    for (auto it = m_assets.begin(); it != m_assets.end();)
     {
         if (it->second.material_refs ||
             it->second.clamp_material_refs ||
@@ -1972,25 +1972,25 @@ void GameTextureFactory::invalidate_unused()
 
 bool GameTextureFactory::texture_quality_changed() const
 {
-    return active_texture_lod_ != psTextureLOD || active_quality_preset_ != quality_preset;
+    return m_active_texture_lod != psTextureLOD || m_active_quality_preset != g_quality_preset;
 }
 
 bool GameTextureFactory::reload_assets(xr_string& error, const std::function<void()>& before_rebind, const std::function<void()>& after_rebind,
     bool refresh_texture_quality)
 {
     end_level_requests();
-    if (!device_)
+    if (!m_device)
     {
         error = "Vulkan asset reload needs a device";
         return false;
     }
-    if (wait_idle_(device_) != VK_SUCCESS || !finish_uploads())
+    if (m_wait_idle(m_device) != VK_SUCCESS || !finish_uploads())
     {
         error = "Vulkan asset reload needs idle frames and completed uploads";
         return false;
     }
-    mip_wanted_ = nullptr;
-    mip_decoder_.reset();
+    m_mip_wanted = nullptr;
+    m_mip_decoder.reset();
     discard_mip_transfer();
 
     struct Staged
@@ -2009,14 +2009,14 @@ bool GameTextureFactory::reload_assets(xr_string& error, const std::function<voi
     auto discard = [&]
     {
         if (!finish_uploads())
-            R_ASSERT2(wait_idle_(device_) == VK_SUCCESS, "Vulkan reload staging needs an idle device");
+            R_ASSERT2(m_wait_idle(m_device) == VK_SUCCESS, "Vulkan reload staging needs an idle device");
         for (auto& item : staged)
         {
-            states_.forget_image(item.texture.image);
-            destroy_texture(device_, dispatch_, item.texture);
+            m_states.forget_image(item.texture.image);
+            destroy_texture(m_device, m_dispatch, item.texture);
         }
     };
-    for (auto& [path, asset] : assets_)
+    for (auto& [path, asset] : m_assets)
     {
         // Generated resources such as the white projection texture have no DDS source.
         if (asset.source_path.empty())
@@ -2041,8 +2041,8 @@ bool GameTextureFactory::reload_assets(xr_string& error, const std::function<voi
         uint32_t layers = 1;
         bool cube = false;
         bool volume = false;
-        const bool loaded = upload_engine_texture(device_, queue_, pool_, memory_, dispatch_, source->pointer(), source->length(), bc_supported_, replacement,
-            pending_, states_, error, &extent, &cube, maximum_dimension, mip_skip, asset.force_linear, &layers, &volume);
+        const bool loaded = upload_engine_texture(m_device, m_queue, m_pool, m_memory, m_dispatch, source->pointer(), source->length(), m_bc_supported, replacement,
+            m_pending, m_states, error, &extent, &cube, maximum_dimension, mip_skip, asset.force_linear, &layers, &volume);
         FS.r_close(source);
         if (!loaded)
         {
@@ -2057,7 +2057,7 @@ bool GameTextureFactory::reload_assets(xr_string& error, const std::function<voi
         !std::all_of(staged.begin(), staged.end(),
             [&](const Staged& item)
             {
-                return texture_ready_for_publication(item.texture, pending_, item.asset->texture.generation);
+                return texture_ready_for_publication(item.texture, m_pending, item.asset->texture.generation);
             }))
     {
         error = "texture reload has incomplete or stale uploads";
@@ -2069,7 +2069,7 @@ bool GameTextureFactory::reload_assets(xr_string& error, const std::function<voi
     xr_vector<Asset*> environment_assets;
     if (before_rebind)
     {
-        for (auto& [path, asset] : assets_)
+        for (auto& [path, asset] : m_assets)
             if (asset.environment_refs)
             {
                 ++asset.environment_refs;
@@ -2081,13 +2081,13 @@ bool GameTextureFactory::reload_assets(xr_string& error, const std::function<voi
     {
         Asset& asset = *item.asset;
         if (asset.material_set && asset.material_pass)
-            asset.material_pass->update_material(asset.material_set, item.texture.view, sampler_);
+            asset.material_pass->update_material(asset.material_set, item.texture.view, m_sampler);
         if (asset.clamp_material_set && asset.material_pass)
-            asset.material_pass->update_material(asset.clamp_material_set, item.texture.view, ui_sampler_);
+            asset.material_pass->update_material(asset.clamp_material_set, item.texture.view, m_ui_sampler);
         if (asset.ui_set && asset.ui_pass)
-            asset.ui_pass->update_ui_texture_set(asset.ui_set, item.texture.view, ui_sampler_);
+            asset.ui_pass->update_ui_texture_set(asset.ui_set, item.texture.view, m_ui_sampler);
         if (asset.wrap_ui_set && asset.ui_pass)
-            asset.ui_pass->update_ui_texture_set(asset.wrap_ui_set, item.texture.view, sampler_);
+            asset.ui_pass->update_ui_texture_set(asset.wrap_ui_set, item.texture.view, m_sampler);
         // Old views may still be referenced by multi-texture and bindless sets.
         // Transfer their ownership to the staged batch until all rebinds finish.
         std::swap(asset.texture, item.texture);
@@ -2106,8 +2106,8 @@ bool GameTextureFactory::reload_assets(xr_string& error, const std::function<voi
         after_rebind();
     for (auto& item : staged)
     {
-        states_.forget_image(item.texture.image);
-        destroy_texture(device_, dispatch_, item.texture);
+        m_states.forget_image(item.texture.image);
+        destroy_texture(m_device, m_dispatch, item.texture);
     }
     for (auto* asset : environment_assets)
     {
@@ -2116,10 +2116,10 @@ bool GameTextureFactory::reload_assets(xr_string& error, const std::function<voi
     }
     if (refresh_texture_quality)
     {
-        active_texture_lod_ = psTextureLOD;
-        active_quality_preset_ = quality_preset;
+        m_active_texture_lod = psTextureLOD;
+        m_active_quality_preset = g_quality_preset;
     }
-    ++asset_generation_;
+    ++m_asset_generation;
     retire_unused();
     error.clear();
     return true;
@@ -2128,7 +2128,7 @@ bool GameTextureFactory::reload_assets(xr_string& error, const std::function<voi
 uint64_t GameTextureFactory::resident_bytes() const
 {
     uint64_t bytes = 0;
-    for (const auto& [name, asset] : assets_)
+    for (const auto& [name, asset] : m_assets)
         bytes += asset.bytes;
     return bytes;
 }

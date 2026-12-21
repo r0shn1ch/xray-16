@@ -44,54 +44,54 @@ class FsrMaskSources
 public:
     void begin(bool enabled, bool capture = false)
     {
-        collecting_ = enabled;
-        sources_ = 0;
-        capture_ = capture;
-        particles_.clear();
-        surfaces_.clear();
+        m_collecting = enabled;
+        m_sources = 0;
+        m_capture = capture;
+        m_particles.clear();
+        m_surfaces.clear();
     }
 
     void include(FsrMaskSource source)
     {
-        if (collecting_ && source != FsrMaskSource::Opaque && source != FsrMaskSource::Presentation)
-            sources_ |= bit(source);
+        if (m_collecting && source != FsrMaskSource::Opaque && source != FsrMaskSource::Presentation)
+            m_sources |= bit(source);
     }
 
     bool capturing() const
     {
-        return collecting_ && capture_;
+        return m_collecting && m_capture;
     }
 
     void particle(const FsrMaskDraw& draw)
     {
         if (capturing())
-            particles_.push_back(draw);
+            m_particles.push_back(draw);
     }
 
     const xr_vector<FsrMaskDraw>& particles() const
     {
-        return particles_;
+        return m_particles;
     }
 
     void surface(const FsrMaskDraw& draw)
     {
         if (capturing())
-            surfaces_.push_back(draw);
+            m_surfaces.push_back(draw);
     }
 
     const xr_vector<FsrMaskDraw>& surfaces() const
     {
-        return surfaces_;
+        return m_surfaces;
     }
 
     void seal()
     {
-        collecting_ = false;
+        m_collecting = false;
     }
 
     bool contains(FsrMaskSource source) const
     {
-        return (sources_ & bit(source)) != 0;
+        return (m_sources & bit(source)) != 0;
     }
 
     bool reactive() const
@@ -110,8 +110,8 @@ private:
         return 1u << static_cast<unsigned>(source);
     }
 
-    uint32_t sources_{};
-    bool collecting_{}, capture_{};
-    xr_vector<FsrMaskDraw> particles_, surfaces_;
+    uint32_t m_sources{};
+    bool m_collecting{}, m_capture{};
+    xr_vector<FsrMaskDraw> m_particles, m_surfaces;
 };
 } // namespace xray::render::vulkan

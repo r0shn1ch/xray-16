@@ -18,7 +18,7 @@ namespace xray::render::vulkan
 {
 IUIShader* VulkanRenderFactory::CreateUIShader()
 {
-    return xr_new<VulkanUIShader>(device_.textures(), device_.ui_pass());
+    return xr_new<VulkanUIShader>(m_device.textures(), m_device.ui_pass());
 }
 
 void VulkanRenderFactory::DestroyUIShader(IUIShader* object)
@@ -28,7 +28,7 @@ void VulkanRenderFactory::DestroyUIShader(IUIShader* object)
 
 IFontRender* VulkanRenderFactory::CreateFontRender()
 {
-    return xr_new<VulkanFontRender>(device_);
+    return xr_new<VulkanFontRender>(m_device);
 }
 
 void VulkanRenderFactory::DestroyFontRender(IFontRender* object)
@@ -38,7 +38,7 @@ void VulkanRenderFactory::DestroyFontRender(IFontRender* object)
 
 IImGuiRender* VulkanRenderFactory::CreateImGuiRender()
 {
-    return xr_new<VulkanImGuiRender>(device_);
+    return xr_new<VulkanImGuiRender>(m_device);
 }
 
 void VulkanRenderFactory::DestroyImGuiRender(IImGuiRender* object)
@@ -48,7 +48,7 @@ void VulkanRenderFactory::DestroyImGuiRender(IImGuiRender* object)
 
 IUISequenceVideoItem* VulkanRenderFactory::CreateUISequenceVideoItem()
 {
-    return xr_new<VulkanUISequenceVideoItem>(device_);
+    return xr_new<VulkanUISequenceVideoItem>(m_device);
 }
 
 void VulkanRenderFactory::DestroyUISequenceVideoItem(IUISequenceVideoItem* object)
@@ -58,7 +58,7 @@ void VulkanRenderFactory::DestroyUISequenceVideoItem(IUISequenceVideoItem* objec
 
 IStatGraphRender* VulkanRenderFactory::CreateStatGraphRender()
 {
-    return xr_new<VulkanStatGraphRender>(device_);
+    return xr_new<VulkanStatGraphRender>(m_device);
 }
 
 void VulkanRenderFactory::DestroyStatGraphRender(IStatGraphRender* object)
@@ -68,7 +68,7 @@ void VulkanRenderFactory::DestroyStatGraphRender(IStatGraphRender* object)
 
 IWallMarkArray* VulkanRenderFactory::CreateWallMarkArray()
 {
-    return xr_new<VulkanWallMarkArray>(device_);
+    return xr_new<VulkanWallMarkArray>(m_device);
 }
 
 void VulkanRenderFactory::DestroyWallMarkArray(IWallMarkArray* object)
@@ -79,7 +79,7 @@ void VulkanRenderFactory::DestroyWallMarkArray(IWallMarkArray* object)
 #ifndef _EDITOR
 IEnvDescriptorRender* VulkanRenderFactory::CreateEnvDescriptorRender()
 {
-    return xr_new<VulkanEnvDescriptorRender>(device_.textures());
+    return xr_new<VulkanEnvDescriptorRender>(m_device.textures());
 }
 
 void VulkanRenderFactory::DestroyEnvDescriptorRender(IEnvDescriptorRender* object)
@@ -89,7 +89,7 @@ void VulkanRenderFactory::DestroyEnvDescriptorRender(IEnvDescriptorRender* objec
 
 IEnvironmentRender* VulkanRenderFactory::CreateEnvironmentRender()
 {
-    return xr_new<VulkanEnvironmentRender>(device_);
+    return xr_new<VulkanEnvironmentRender>(m_device);
 }
 
 void VulkanRenderFactory::DestroyEnvironmentRender(IEnvironmentRender* object)
@@ -99,7 +99,7 @@ void VulkanRenderFactory::DestroyEnvironmentRender(IEnvironmentRender* object)
 
 IRainRender* VulkanRenderFactory::CreateRainRender()
 {
-    return xr_new<VulkanRainRender>(device_);
+    return xr_new<VulkanRainRender>(m_device);
 }
 
 void VulkanRenderFactory::DestroyRainRender(IRainRender* object)
@@ -109,7 +109,7 @@ void VulkanRenderFactory::DestroyRainRender(IRainRender* object)
 
 IFlareRender* VulkanRenderFactory::CreateFlareRender()
 {
-    return xr_new<VulkanFlareRender>(device_);
+    return xr_new<VulkanFlareRender>(m_device);
 }
 
 void VulkanRenderFactory::DestroyFlareRender(IFlareRender* object)
@@ -119,7 +119,7 @@ void VulkanRenderFactory::DestroyFlareRender(IFlareRender* object)
 
 ILensFlareRender* VulkanRenderFactory::CreateLensFlareRender()
 {
-    return xr_new<VulkanLensFlareRender>(device_);
+    return xr_new<VulkanLensFlareRender>(m_device);
 }
 
 void VulkanRenderFactory::DestroyLensFlareRender(ILensFlareRender* object)
@@ -129,7 +129,7 @@ void VulkanRenderFactory::DestroyLensFlareRender(ILensFlareRender* object)
 
 IThunderboltDescRender* VulkanRenderFactory::CreateThunderboltDescRender()
 {
-    return xr_new<VulkanThunderboltDescRender>(device_);
+    return xr_new<VulkanThunderboltDescRender>(m_device);
 }
 
 void VulkanRenderFactory::DestroyThunderboltDescRender(IThunderboltDescRender* object)
@@ -139,7 +139,7 @@ void VulkanRenderFactory::DestroyThunderboltDescRender(IThunderboltDescRender* o
 
 IThunderboltRender* VulkanRenderFactory::CreateThunderboltRender()
 {
-    return xr_new<VulkanThunderboltRender>(device_);
+    return xr_new<VulkanThunderboltRender>(m_device);
 }
 
 void VulkanRenderFactory::DestroyThunderboltRender(IThunderboltRender* object)

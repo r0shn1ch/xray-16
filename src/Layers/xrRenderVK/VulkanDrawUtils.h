@@ -93,8 +93,8 @@ private:
     void line(const Fvector& a, const Fvector& b, u32 color);
     void face(const Fvector& a, const Fvector& b, const Fvector& c, u32 color);
     void circle(const Fvector& center, float radius, int plane, u32 color);
-    VulkanGameDevice& device_;
-    VkDescriptorSet white_{};
-    CGameFont* font_{};
+    VulkanGameDevice& m_device;
+    VkDescriptorSet m_white{};
+    CGameFont* m_font{};
 };
 }

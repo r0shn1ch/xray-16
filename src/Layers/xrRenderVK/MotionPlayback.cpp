@@ -94,17 +94,17 @@ bool sample_motion_key(const MotionClip& clip, uint16_t bone, float seconds, Mot
 }
 
 MotionPlayback::MotionPlayback(xr_shared_ptr<const xr_vector<MotionSlot>> slots, xr_vector<uint16_t> parents)
-    : slots_(std::move(slots)), parents_(std::move(parents))
+    : m_slots(std::move(slots)), m_parents(std::move(parents))
 {}
 
 bool MotionPlayback::find(const xr_string& name, bool fx, Handle& result) const
 {
-    if (!slots_)
+    if (!m_slots)
         return false;
-    for (size_t s = slots_->size(); s > 0; --s)
-        for (size_t d = 0; d < (*slots_)[s - 1].definitions.size(); ++d)
+    for (size_t s = m_slots->size(); s > 0; --s)
+        for (size_t d = 0; d < (*m_slots)[s - 1].definitions.size(); ++d)
         {
-            const auto& def = (*slots_)[s - 1].definitions[d];
+            const auto& def = (*m_slots)[s - 1].definitions[d];
             if (def.name == name && bool(def.flags & esmFX) == fx)
             {
                 result = { s - 1, d };
@@ -117,15 +117,15 @@ bool MotionPlayback::find(const xr_string& name, bool fx, Handle& result) const
 bool MotionPlayback::play(Handle handle, bool fx, bool mixing, float power, Finished finished, float accrue, float falloff, float speed, bool noloop,
     uint8_t channel, uint16_t part_override, const void* track)
 {
-    if (!slots_ ||
-        handle.slot >= slots_->size() ||
-        handle.definition >= (*slots_)[handle.slot].definitions.size() ||
+    if (!m_slots ||
+        handle.slot >= m_slots->size() ||
+        handle.definition >= (*m_slots)[handle.slot].definitions.size() ||
         !std::isfinite(power) ||
         power < 0.f ||
-        channel >= channel_factors_.size())
+        channel >= m_channel_factors.size())
         return false;
-    const auto& def = (*slots_)[handle.slot].definitions[handle.definition];
-    const auto& slot = (*slots_)[handle.slot];
+    const auto& def = (*m_slots)[handle.slot].definitions[handle.definition];
+    const auto& slot = (*m_slots)[handle.slot];
     if (bool(def.flags & esmFX) != fx || def.motion >= slot.clips.size())
         return false;
     const uint16_t part = part_override == UINT16_MAX ? def.bone_or_part : part_override;
@@ -133,7 +133,7 @@ bool MotionPlayback::play(Handle handle, bool fx, bool mixing, float power, Fini
         return false;
     const float replacement_falloff = falloff >= 0.f ? falloff : def.parameters[3];
     if (!fx && channel == 0)
-        for (auto& prior : active_)
+        for (auto& prior : m_active)
             if (!prior.track && !prior.fx && prior.channel == channel && prior.part == part)
             {
                 if (!mixing || replacement_falloff <= 0.f)
@@ -157,16 +157,16 @@ bool MotionPlayback::play(Handle handle, bool fx, bool mixing, float power, Fini
     state.stop_at_end = fx || noloop || (def.flags & esmStopAtEnd);
     state.weight = mixing ? 0.f : state.power;
     state.finished = std::move(finished);
-    active_.push_back(std::move(state));
+    m_active.push_back(std::move(state));
     return true;
 }
 
 void MotionPlayback::sync_track(const void* track, float time, float weight)
 {
-    for (auto& active : active_)
+    for (auto& active : m_active)
         if (active.track == track)
         {
-            const auto& slot = (*slots_)[active.handle.slot];
+            const auto& slot = (*m_slots)[active.handle.slot];
             const auto& clip = slot.clips[slot.definitions[active.handle.definition].motion];
             const float final_sample = float(clip.frames > 0 ? clip.frames - 1 : 0) / SAMPLE_FPS;
             active.time = std::clamp(time, 0.f, final_sample);
@@ -177,17 +177,17 @@ void MotionPlayback::sync_track(const void* track, float time, float weight)
 
 void MotionPlayback::remove_track(const void* track)
 {
-    active_.erase(std::remove_if(active_.begin(), active_.end(),
+    m_active.erase(std::remove_if(m_active.begin(), m_active.end(),
                       [track](const Active& active)
                       {
                           return active.track == track;
                       }),
-        active_.end());
+        m_active.end());
 }
 
 void MotionPlayback::rebind_track(const void* from, const void* to)
 {
-    for (auto& active : active_)
+    for (auto& active : m_active)
         if (active.track == from)
         {
             active.track = to;
@@ -197,7 +197,7 @@ void MotionPlayback::rebind_track(const void* from, const void* to)
 
 void MotionPlayback::stop_cycles(uint16_t part, uint8_t channel_mask)
 {
-    for (auto& active : active_)
+    for (auto& active : m_active)
     {
         if (active.track || active.fx || !(channel_mask & (1u << active.channel)))
             continue;
@@ -211,11 +211,11 @@ void MotionPlayback::advance(float seconds)
     if (!std::isfinite(seconds) || seconds < 0.f)
         return;
     xr_vector<Finished> completed;
-    for (auto& active : active_)
+    for (auto& active : m_active)
     {
         if (active.track)
             continue;
-        const auto& slot = (*slots_)[active.handle.slot];
+        const auto& slot = (*m_slots)[active.handle.slot];
         const auto& def = slot.definitions[active.handle.definition];
         const float duration = slot.clips[def.motion].frames / SAMPLE_FPS;
         if (!active.ended)
@@ -242,12 +242,12 @@ void MotionPlayback::advance(float seconds)
         else
             active.weight = std::min(active.power, active.weight + seconds * active.accrue * active.power);
     }
-    active_.erase(std::remove_if(active_.begin(), active_.end(),
+    m_active.erase(std::remove_if(m_active.begin(), m_active.end(),
                       [](const Active& active)
                       {
                           return !active.track && active.stopping && active.weight <= 0.f;
                       }),
-        active_.end());
+        m_active.end());
     // Completion can start another motion on the same visual.
     for (auto& callback : completed)
         callback();
@@ -255,20 +255,20 @@ void MotionPlayback::advance(float seconds)
 
 bool MotionPlayback::affects(const Active& active, uint16_t bone) const
 {
-    const auto& slot = (*slots_)[active.handle.slot];
+    const auto& slot = (*m_slots)[active.handle.slot];
     const auto& def = slot.definitions[active.handle.definition];
     if (active.fx)
     {
         if (def.bone_or_part == UINT16_MAX)
             return true;
         uint16_t current = bone;
-        for (size_t depth = 0; depth <= parents_.size(); ++depth)
+        for (size_t depth = 0; depth <= m_parents.size(); ++depth)
         {
             if (current == def.bone_or_part)
                 return true;
-            if (current >= parents_.size())
+            if (current >= m_parents.size())
                 break;
-            current = parents_[current];
+            current = m_parents[current];
         }
         return false;
     }
@@ -296,12 +296,12 @@ bool MotionPlayback::sample(uint16_t bone, MotionKey& key) const
     MotionKey accumulated;
     accumulated.rotation = { 0.f, 0.f, 0.f, 0.f };
     float weight = 0.f;
-    for (const auto& active : active_)
+    for (const auto& active : m_active)
     {
-        const float effective_weight = active.weight * channel_factors_[active.channel];
+        const float effective_weight = active.weight * m_channel_factors[active.channel];
         if (effective_weight <= 0.f || !affects(active, bone))
             continue;
-        const auto& slot = (*slots_)[active.handle.slot];
+        const auto& slot = (*m_slots)[active.handle.slot];
         MotionKey current;
         if (!sample_motion_key(slot.clips[slot.definitions[active.handle.definition].motion], bone, active.time, current))
             continue;
@@ -353,7 +353,7 @@ bool MotionPlayback::sample(uint16_t bone, MotionKey& key) const
     {
         if (totals[i] == 0.f)
             continue;
-        const float factor = channel_factors_[i + 2];
+        const float factor = m_channel_factors[i + 2];
         const auto rotation = interpolate({ 0.f, 0.f, 0.f, 1.f }, offsets[i].rotation, factor);
         accumulated.rotation = multiply(rotation, accumulated.rotation);
         for (size_t axis = 0; axis < 3; ++axis)
@@ -365,18 +365,18 @@ bool MotionPlayback::sample(uint16_t bone, MotionKey& key) const
 
 void MotionPlayback::reset()
 {
-    active_.clear();
+    m_active.clear();
 }
 
 void MotionPlayback::set_channel_factor(uint8_t channel, float factor)
 {
-    if (channel < channel_factors_.size() && std::isfinite(factor))
-        channel_factors_[channel] = std::clamp(factor, 0.f, 1.f);
+    if (channel < m_channel_factors.size() && std::isfinite(factor))
+        m_channel_factors[channel] = std::clamp(factor, 0.f, 1.f);
 }
 
 void MotionPlayback::clear_callbacks()
 {
-    for (auto& active : active_)
+    for (auto& active : m_active)
         active.finished = {};
 }
 } // namespace xray::render::vulkan

@@ -33,7 +33,7 @@ public:
 
     void commit_standalone()
     {
-        layouts_initialized_ |= recorded_;
+        m_layouts_initialized |= m_recorded;
         commit_frame();
     }
 
@@ -44,24 +44,24 @@ public:
 
     void commit_frame()
     {
-        history_valid_ = recorded_;
-        if (!recorded_)
+        m_history_valid = m_recorded;
+        if (!m_recorded)
             return;
-        recorded_ = false;
-        previous_jitter_ = current_jitter_;
-        output_slot_ ^= 1;
+        m_recorded = false;
+        m_previous_jitter = m_current_jitter;
+        m_output_slot ^= 1;
     }
 
     void reset_history()
     {
-        history_valid_ = recorded_ = false;
+        m_history_valid = m_recorded = false;
     }
 
     void set_active(bool active)
     {
         if (!active)
             reset_history();
-        active_ = active;
+        m_active = active;
     }
 
     void set_history_weight(float weight);
@@ -69,32 +69,32 @@ public:
 
     bool ready() const
     {
-        return bool(pipeline_);
+        return bool(m_pipeline);
     }
 
     bool active() const
     {
-        return active_;
+        return m_active;
     }
 
     bool history_valid() const
     {
-        return history_valid_;
+        return m_history_valid;
     }
 
     uint32_t output_slot() const
     {
-        return output_slot_;
+        return m_output_slot;
     }
 
     VkImage image(uint32_t slot) const
     {
-        return slot < 2 ? targets_[slot].image : VK_NULL_HANDLE;
+        return slot < 2 ? m_targets[slot].image : VK_NULL_HANDLE;
     }
 
     VkImageView view(uint32_t slot) const
     {
-        return slot < 2 ? targets_[slot].view : VK_NULL_HANDLE;
+        return slot < 2 ? m_targets[slot].view : VK_NULL_HANDLE;
     }
 
     void destroy();
@@ -108,26 +108,26 @@ private:
     };
 
     bool create_target(Target& target, const VkPhysicalDeviceMemoryProperties& memory, xr_string& error);
-    VkDevice device_{};
-    VkExtent2D extent_{};
-    std::array<Target, 2> targets_{};
-    FrameDispatch images_{};
-    FrameImagePool* image_pool_{};
-    FrameImageSharing sharing_{};
-    VkSampler sampler_{};
-    FrameBindings sets_;
-    FrameKernel pipeline_{};
-    uint32_t output_slot_{};
-    bool history_valid_{};
-    bool recorded_{};
-    bool active_{};
-    bool reprojected_depth_{};
-    bool indirect_{};
-    bool upscale_{};
-    bool layouts_initialized_{};
-    std::array<float, 2> current_jitter_{}, previous_jitter_{};
-    float history_weight_{ .9f };
-    PFN_vkDestroySampler destroy_sampler_{};
-    PFN_vkCmdPipelineBarrier barrier_{};
+    VkDevice m_device{};
+    VkExtent2D m_extent{};
+    std::array<Target, 2> m_targets{};
+    FrameDispatch m_images{};
+    FrameImagePool* m_image_pool{};
+    FrameImageSharing m_sharing{};
+    VkSampler m_sampler{};
+    FrameBindings m_sets;
+    FrameKernel m_pipeline{};
+    uint32_t m_output_slot{};
+    bool m_history_valid{};
+    bool m_recorded{};
+    bool m_active{};
+    bool m_reprojected_depth{};
+    bool m_indirect{};
+    bool m_upscale{};
+    bool m_layouts_initialized{};
+    std::array<float, 2> m_current_jitter{}, m_previous_jitter{};
+    float m_history_weight{ .9f };
+    PFN_vkDestroySampler m_destroy_sampler{};
+    PFN_vkCmdPipelineBarrier m_barrier{};
 };
 } // namespace xray::render::vulkan

@@ -48,23 +48,23 @@ public:
     }
 
 private:
-    VkDevice device_{};
-    VkRenderPass render_pass_{};
-    VkPipelineLayout layout_{};
-    VkPipeline pipeline_{};
-    StreamingBindings sets_;
-    xr_vector<xr_unique_ptr<GpuParticleUniforms>> uniforms_;
-    xr_vector<xr_unique_ptr<BufferResource>> trail_buffers_;
-    VkDeviceSize trail_alignment_{};
-    bool trail_mode_{};
-    static constexpr uint32_t MaxTrailGroups = 128;
-    ScenePassDispatch api_{};
-    PFN_vkCmdBindPipeline bind_pipeline_{};
-    PFN_vkCmdBindDescriptorSets bind_sets_{};
-    PFN_vkCmdSetViewport viewport_{};
-    PFN_vkCmdSetScissor scissor_{};
-    PFN_vkCmdPushConstants push_{};
-    PFN_vkCmdDrawIndirect draw_{};
-    PFN_vkCmdDraw draw_direct_{};
+    VkDevice m_device{};
+    VkRenderPass m_render_pass{};
+    VkPipelineLayout m_layout{};
+    VkPipeline m_pipeline{};
+    StreamingBindings m_sets;
+    xr_vector<xr_unique_ptr<GpuParticleUniforms>> m_uniforms;
+    xr_vector<xr_unique_ptr<BufferResource>> m_trail_buffers;
+    VkDeviceSize m_trail_alignment{};
+    bool m_trail_mode{};
+    static constexpr uint32_t MAX_TRAIL_GROUPS = 128;
+    ScenePassDispatch m_api{};
+    PFN_vkCmdBindPipeline m_bind_pipeline{};
+    PFN_vkCmdBindDescriptorSets m_bind_sets{};
+    PFN_vkCmdSetViewport m_viewport{};
+    PFN_vkCmdSetScissor m_scissor{};
+    PFN_vkCmdPushConstants m_push{};
+    PFN_vkCmdDrawIndirect m_draw{};
+    PFN_vkCmdDraw m_draw_direct{};
 };
 } // namespace xray::render::vulkan

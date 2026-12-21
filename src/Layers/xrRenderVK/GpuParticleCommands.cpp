@@ -8,12 +8,12 @@ namespace xray::render::vulkan
 {
 bool GpuParticleCommands::begin_generation(uint32_t root, xr_string& error)
 {
-    if (root >= roots_.size() || root > UINT32_MAX / 2)
+    if (root >= m_roots.size() || root > UINT32_MAX / 2)
     {
         error = "invalid GPU particle root";
         return false;
     }
-    auto& r = roots_[root];
+    auto& r = m_roots[root];
     if (!r.pending.empty() || r.generation == UINT32_MAX)
     {
         error = "GPU particle root still has pending commands or exhausted generations";
@@ -27,12 +27,12 @@ bool GpuParticleCommands::begin_generation(uint32_t root, xr_string& error)
 
 bool GpuParticleCommands::enqueue(uint32_t root, fg::GpuPapiCommand command, xr_string& error)
 {
-    if (root >= roots_.size() || root > UINT32_MAX / 2 || !roots_[root].generation || roots_[root].serial == UINT32_MAX || command.type > 7)
+    if (root >= m_roots.size() || root > UINT32_MAX / 2 || !m_roots[root].generation || m_roots[root].serial == UINT32_MAX || command.type > 7)
     {
         error = "invalid GPU particle command or root";
         return false;
     }
-    auto& r = roots_[root];
+    auto& r = m_roots[root];
     command.emitter = root * 2;
     command.generation = r.generation;
     command.serial = r.serial + 1;
@@ -44,7 +44,7 @@ bool GpuParticleCommands::enqueue(uint32_t root, fg::GpuPapiCommand command, xr_
 
 bool GpuParticleCommands::snapshot(Batch& batch, xr_string& error, uint32_t capacity)
 {
-    size_t remaining_roots = std::count_if(roots_.begin(), roots_.end(),
+    size_t remaining_roots = std::count_if(m_roots.begin(), m_roots.end(),
         [](const Root& root)
         {
             return !root.pending.empty();
@@ -56,7 +56,7 @@ bool GpuParticleCommands::snapshot(Batch& batch, xr_string& error, uint32_t capa
     }
 
     Batch result;
-    for (auto& r : roots_)
+    for (auto& r : m_roots)
     {
         if (r.pending.empty())
             continue;
@@ -75,12 +75,12 @@ bool GpuParticleCommands::snapshot(Batch& batch, xr_string& error, uint32_t capa
 
 bool GpuParticleCommands::acknowledge(uint32_t root, uint32_t generation, uint32_t serial, xr_string& error)
 {
-    if (root >= roots_.size())
+    if (root >= m_roots.size())
     {
         error = "invalid GPU particle root";
         return false;
     }
-    auto& r = roots_[root];
+    auto& r = m_roots[root];
     if (generation != r.generation)
     {
         error.clear();
@@ -107,13 +107,13 @@ bool GpuParticleCommands::acknowledge(uint32_t root, uint32_t generation, uint32
 
 bool GpuParticleCommands::acknowledge(const xr_vector<fg::GpuPapiStatus>& statuses, xr_string& error)
 {
-    if (statuses.size() != roots_.size())
+    if (statuses.size() != m_roots.size())
     {
         error = "GPU particle status root count mismatch";
         return false;
     }
     for (size_t i = 0; i < statuses.size(); ++i)
-        if (statuses[i].generation == roots_[i].generation && statuses[i].serial > roots_[i].submitted)
+        if (statuses[i].generation == m_roots[i].generation && statuses[i].serial > m_roots[i].submitted)
         {
             error = "GPU particle status acknowledges an unsubmitted command";
             return false;
@@ -121,7 +121,7 @@ bool GpuParticleCommands::acknowledge(const xr_vector<fg::GpuPapiStatus>& status
     for (size_t i = 0; i < statuses.size(); ++i)
     {
         const auto& status = statuses[i];
-        auto& root = roots_[i];
+        auto& root = m_roots[i];
         if (status.generation == root.generation && status.error && status.retired)
         {
             root.pending.clear();
@@ -136,10 +136,10 @@ bool GpuParticleCommands::acknowledge(const xr_vector<fg::GpuPapiStatus>& status
 
 bool GpuParticleCommands::state(uint32_t root, uint32_t& generation, uint32_t& serial) const
 {
-    if (root >= roots_.size())
+    if (root >= m_roots.size())
         return false;
-    generation = roots_[root].generation;
-    serial = roots_[root].serial;
+    generation = m_roots[root].generation;
+    serial = m_roots[root].serial;
     return true;
 }
 } // namespace xray::render::vulkan

@@ -20,7 +20,7 @@ namespace xray::render::vulkan
 {
 namespace
 {
-constexpr uint32_t WorldRadianceCacheCapacity = 32768;
+constexpr uint32_t WORLD_RADIANCE_CACHE_CAPACITY = 32768;
 
 struct WorldRadianceCacheCellLayout
 {
@@ -180,51 +180,51 @@ bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
         error = "indirect ray extent exceeds device limits";
         return false;
     }
-    cmd_pipeline_barrier_ = reinterpret_cast<PFN_vkCmdPipelineBarrier>(get(device, "vkCmdPipelineBarrier"));
-    cmd_fill_buffer_ = reinterpret_cast<PFN_vkCmdFillBuffer>(get(device, "vkCmdFillBuffer"));
-    if (!cmd_pipeline_barrier_ || !cmd_fill_buffer_)
+    m_cmd_pipeline_barrier = reinterpret_cast<PFN_vkCmdPipelineBarrier>(get(device, "vkCmdPipelineBarrier"));
+    m_cmd_fill_buffer = reinterpret_cast<PFN_vkCmdFillBuffer>(get(device, "vkCmdFillBuffer"));
+    if (!m_cmd_pipeline_barrier || !m_cmd_fill_buffer)
     {
         error = "indirect frame graph requires vkCmdPipelineBarrier";
         destroy();
         return false;
     }
-    extent_ = extent;
-    alpha_texture_capacity_ = alpha_textures.capacity();
-    depth_images_.assign(depth_images.begin(), depth_images.end());
-    normal_images_.assign(normal_images.begin(), normal_images.end());
-    normal_views_.assign(normal.begin(), normal.end());
-    albedo_views_.assign(albedo_views.begin(), albedo_views.end());
-    surface_views_.assign(surface_views.begin(), surface_views.end());
-    albedo_images_.assign(albedo_images.begin(), albedo_images.end());
-    surface_images_.assign(surface_images.begin(), surface_images.end());
-    sharing_ = sharing ? *sharing : FrameImageSharing{};
-    local_shadows_ = properties.limits.maxPerStageDescriptorStorageBuffers >= 8 && properties.limits.maxDescriptorSetStorageBuffers >= 8;
-    rays_.resize(depth.size());
-    hits_.resize(depth.size());
-    surfaces_.resize(depth.size());
-    primary_surfaces_.resize(depth.size());
-    sun_rays_.resize(depth.size());
-    sun_hits_.resize(depth.size());
-    if (local_shadows_)
+    m_extent = extent;
+    m_alpha_texture_capacity = alpha_textures.capacity();
+    m_depth_images.assign(depth_images.begin(), depth_images.end());
+    m_normal_images.assign(normal_images.begin(), normal_images.end());
+    m_normal_views.assign(normal.begin(), normal.end());
+    m_albedo_views.assign(albedo_views.begin(), albedo_views.end());
+    m_surface_views.assign(surface_views.begin(), surface_views.end());
+    m_albedo_images.assign(albedo_images.begin(), albedo_images.end());
+    m_surface_images.assign(surface_images.begin(), surface_images.end());
+    m_sharing = sharing ? *sharing : FrameImageSharing{};
+    m_local_shadows = properties.limits.maxPerStageDescriptorStorageBuffers >= 8 && properties.limits.maxDescriptorSetStorageBuffers >= 8;
+    m_rays.resize(depth.size());
+    m_hits.resize(depth.size());
+    m_surfaces.resize(depth.size());
+    m_primary_surfaces.resize(depth.size());
+    m_sun_rays.resize(depth.size());
+    m_sun_hits.resize(depth.size());
+    if (m_local_shadows)
     {
-        local_rays_.resize(depth.size());
-        local_hits_.resize(depth.size());
+        m_local_rays.resize(depth.size());
+        m_local_hits.resize(depth.size());
     }
-    radiance_.resize(depth.size());
-    restir_radiance_.resize(depth.size());
-    reservoir_history_.resize(2);
-    local_lights_.resize(FrameContext::FramesInFlight);
-    for (auto& buffer : local_lights_)
+    m_radiance.resize(depth.size());
+    m_restir_radiance.resize(depth.size());
+    m_reservoir_history.resize(2);
+    m_local_lights.resize(FrameContext::FRAMES_IN_FLIGHT);
+    for (auto& buffer : m_local_lights)
         if (!buffer.initialize(device, XRAY_VK_MAX_LOCAL_LIGHTS * sizeof(IndirectLocalLight), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, buffers, error))
         {
             destroy();
             return false;
         }
-    if (uint64_t(WorldRadianceCacheCapacity) * sizeof(WorldRadianceCacheCellLayout) > properties.limits.maxStorageBufferRange ||
-        !world_radiance_cache_.initialize(device, VkDeviceSize(WorldRadianceCacheCapacity) * sizeof(WorldRadianceCacheCellLayout),
+    if (uint64_t(WORLD_RADIANCE_CACHE_CAPACITY) * sizeof(WorldRadianceCacheCellLayout) > properties.limits.maxStorageBufferRange ||
+        !m_world_radiance_cache.initialize(device, VkDeviceSize(WORLD_RADIANCE_CACHE_CAPACITY) * sizeof(WorldRadianceCacheCellLayout),
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory, buffers, error) ||
-        !world_cache_update_pass_.initialize(device, get, FrameContext::FramesInFlight, 4, 16, properties.limits.maxStorageBufferRange, cache,
+        !m_world_cache_update_pass.initialize(device, get, FrameContext::FRAMES_IN_FLIGHT, 4, 16, properties.limits.maxStorageBufferRange, cache,
             world_radiance_cache_shaders::Update, sizeof(world_radiance_cache_shaders::Update), error, buffers.nvrhi_device))
     {
         if (error.empty())
@@ -232,8 +232,8 @@ bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
         destroy();
         return false;
     }
-    world_cache_clear_pending_ = true;
-    for (auto& buffer : reservoir_history_)
+    m_world_cache_clear_pending = true;
+    for (auto& buffer : m_reservoir_history)
         if (!buffer.initialize(device, pixels * sizeof(RestirGIReservoir), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory,
                 buffers, error))
         {
@@ -242,7 +242,7 @@ bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
         }
     const uint32_t projection_capacity = std::min(8u, alpha_textures.capacity());
     const uint64_t path_trace_sampled_descriptors = uint64_t(alpha_textures.capacity()) + projection_capacity + 1u;
-    path_trace_enabled_ = properties.limits.maxPerStageDescriptorStorageBuffers >= 10 &&
+    m_path_trace_enabled = properties.limits.maxPerStageDescriptorStorageBuffers >= 10 &&
         properties.limits.maxDescriptorSetStorageBuffers >= 10 &&
         properties.limits.maxBoundDescriptorSets >= 3 &&
         path_trace_sampled_descriptors <= properties.limits.maxPerStageDescriptorSampledImages &&
@@ -250,11 +250,11 @@ bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
         path_trace_sampled_descriptors <= properties.limits.maxPerStageDescriptorSamplers &&
         path_trace_sampled_descriptors <= properties.limits.maxDescriptorSetSamplers &&
         pixels <= properties.limits.maxStorageBufferRange / sizeof(ReferencePathTraceHistoryCell);
-    if (path_trace_enabled_)
+    if (m_path_trace_enabled)
     {
-        path_trace_history_.resize(2);
+        m_path_trace_history.resize(2);
         bool allocated = true;
-        for (auto& history : path_trace_history_)
+        for (auto& history : m_path_trace_history)
             if (!history.initialize(device, pixels * sizeof(ReferencePathTraceHistoryCell), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory, buffers, error))
             {
@@ -263,10 +263,10 @@ bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
             }
         if (!allocated)
         {
-            for (auto& history : path_trace_history_)
+            for (auto& history : m_path_trace_history)
                 history.destroy();
-            path_trace_history_.clear();
-            path_trace_enabled_ = false;
+            m_path_trace_history.clear();
+            m_path_trace_enabled = false;
             error.clear();
         }
     }
@@ -275,35 +275,35 @@ bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
     {
         const auto storage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
         const auto device_local = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-        if (!rays_[i].initialize(device, pixels * sizeof(RayQueryInput), storage, device_local, memory, buffers, error) ||
-            !hits_[i].initialize(device, pixels * sizeof(RayQueryHit), storage, device_local, memory, buffers, error) ||
-            !sun_rays_[i].initialize(device, pixels * sizeof(RayQueryInput), storage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, device_local, memory, buffers, error) ||
-            !sun_hits_[i].initialize(device, pixels * sizeof(RayQueryHit), storage, device_local, memory, buffers, error) ||
-            (local_shadows_ && !local_rays_[i].initialize(device, pixels * sizeof(RayQueryInput), storage, device_local, memory, buffers, error)) ||
-            (local_shadows_ && !local_hits_[i].initialize(device, pixels * sizeof(RayQueryHit), storage, device_local, memory, buffers, error)) ||
-            !radiance_[i].initialize(device, pixels * sizeof(float) * 4, storage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, device_local, memory, buffers, error) ||
-            !restir_radiance_[i].initialize(device, pixels * sizeof(float) * 4, storage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, device_local, memory, buffers, error) ||
-            !primary_surfaces_[i].initialize(device, pixels * sizeof(uint32_t) * 2, storage, device_local, memory, buffers, error) ||
-            !surfaces_[i].initialize(device, pixels * sizeof(RaySurface), storage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, device_local, memory, buffers, error))
+        if (!m_rays[i].initialize(device, pixels * sizeof(RayQueryInput), storage, device_local, memory, buffers, error) ||
+            !m_hits[i].initialize(device, pixels * sizeof(RayQueryHit), storage, device_local, memory, buffers, error) ||
+            !m_sun_rays[i].initialize(device, pixels * sizeof(RayQueryInput), storage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, device_local, memory, buffers, error) ||
+            !m_sun_hits[i].initialize(device, pixels * sizeof(RayQueryHit), storage, device_local, memory, buffers, error) ||
+            (m_local_shadows && !m_local_rays[i].initialize(device, pixels * sizeof(RayQueryInput), storage, device_local, memory, buffers, error)) ||
+            (m_local_shadows && !m_local_hits[i].initialize(device, pixels * sizeof(RayQueryHit), storage, device_local, memory, buffers, error)) ||
+            !m_radiance[i].initialize(device, pixels * sizeof(float) * 4, storage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, device_local, memory, buffers, error) ||
+            !m_restir_radiance[i].initialize(device, pixels * sizeof(float) * 4, storage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, device_local, memory, buffers, error) ||
+            !m_primary_surfaces[i].initialize(device, pixels * sizeof(uint32_t) * 2, storage, device_local, memory, buffers, error) ||
+            !m_surfaces[i].initialize(device, pixels * sizeof(RaySurface), storage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, device_local, memory, buffers, error))
         {
             destroy();
             return false;
         }
-        outputs.push_back(&rays_[i]);
+        outputs.push_back(&m_rays[i]);
     }
     xr_vector<BufferResource*> primary_surface_outputs;
-    for (auto& buffer : primary_surfaces_)
+    for (auto& buffer : m_primary_surfaces)
         primary_surface_outputs.push_back(&buffer);
-    compute_device_ = buffers.nvrhi_device;
-    if (!generator_.initialize(device, get, extent, depth, normal, sampler, outputs, cache, error, RayGeneratePass::Mode::Indirect, primary_surface_outputs,
-            compute_device_, reconstruct_normals) ||
-        !queries_.initialize(device, get, FrameContext::FramesInFlight, cache, alpha_textures, error, compute_device_) ||
-        !sun_generator_.initialize(device, get, FrameContext::FramesInFlight, properties.limits.maxStorageBufferRange, cache, error, compute_device_) ||
-        !sun_queries_.initialize(device, get, FrameContext::FramesInFlight, cache, alpha_textures, error, compute_device_) ||
-        (local_shadows_ &&
-            !local_generator_.initialize(device, get, FrameContext::FramesInFlight, 3, 16, properties.limits.maxStorageBufferRange, cache,
+    m_compute_device = buffers.nvrhi_device;
+    if (!m_generator.initialize(device, get, extent, depth, normal, sampler, outputs, cache, error, RayGeneratePass::Mode::Indirect, primary_surface_outputs,
+            m_compute_device, reconstruct_normals) ||
+        !m_queries.initialize(device, get, FrameContext::FRAMES_IN_FLIGHT, cache, alpha_textures, error, m_compute_device) ||
+        !m_sun_generator.initialize(device, get, FrameContext::FRAMES_IN_FLIGHT, properties.limits.maxStorageBufferRange, cache, error, m_compute_device) ||
+        !m_sun_queries.initialize(device, get, FrameContext::FRAMES_IN_FLIGHT, cache, alpha_textures, error, m_compute_device) ||
+        (m_local_shadows &&
+            !m_local_generator.initialize(device, get, FrameContext::FRAMES_IN_FLIGHT, 3, 16, properties.limits.maxStorageBufferRange, cache,
                 indirect_local_shaders::Generate, sizeof(indirect_local_shaders::Generate), error, buffers.nvrhi_device)) ||
-        (local_shadows_ && !local_queries_.initialize(device, get, FrameContext::FramesInFlight, cache, alpha_textures, error, compute_device_)))
+        (m_local_shadows && !m_local_queries.initialize(device, get, FrameContext::FRAMES_IN_FLIGHT, cache, alpha_textures, error, m_compute_device)))
     {
         destroy();
         return false;
@@ -320,7 +320,7 @@ bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
         { 8, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER },
         { 9, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER }
     };
-    if (!restir_spatial_pass_.initialize(device, get, FrameContext::FramesInFlight, restir_bindings, 20, properties.limits.maxStorageBufferRange, 0, cache,
+    if (!m_restir_spatial_pass.initialize(device, get, FrameContext::FRAMES_IN_FLIGHT, restir_bindings, 20, properties.limits.maxStorageBufferRange, 0, cache,
             restir_gi_shaders::Spatial, sizeof(restir_gi_shaders::Spatial), error, {}, buffers.nvrhi_device))
     {
         destroy();
@@ -328,44 +328,44 @@ bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
     }
     reset_reservoir_history();
     const uint32_t capacity = projection_capacity;
-    for (uint32_t slot = 0; slot < FrameContext::FramesInFlight && capacity; ++slot)
+    for (uint32_t slot = 0; slot < FrameContext::FRAMES_IN_FLIGHT && capacity; ++slot)
     {
         auto table = xr_make_unique<BindlessTextureTable>();
-        if (!table->initialize(device, get, capacity, error, 0, compute_device_))
+        if (!table->initialize(device, get, capacity, error, 0, m_compute_device))
         {
-            projection_tables_.clear();
+            m_projection_tables.clear();
             break;
         }
-        projection_tables_.push_back(std::move(table));
+        m_projection_tables.push_back(std::move(table));
     }
-    if (path_trace_enabled_ &&
-        !reference_path_trace_pass_.initialize(device, get, FrameContext::FramesInFlight, properties.limits.maxStorageBufferRange, cache, alpha_textures,
-            projection_tables_.empty() ? VK_NULL_HANDLE : projection_tables_[0]->layout(), error, compute_device_))
+    if (m_path_trace_enabled &&
+        !m_reference_path_trace_pass.initialize(device, get, FrameContext::FRAMES_IN_FLIGHT, properties.limits.maxStorageBufferRange, cache, alpha_textures,
+            m_projection_tables.empty() ? VK_NULL_HANDLE : m_projection_tables[0]->layout(), error, m_compute_device))
     {
-        reference_path_trace_pass_.destroy();
-        for (auto& history : path_trace_history_)
+        m_reference_path_trace_pass.destroy();
+        for (auto& history : m_path_trace_history)
             history.destroy();
-        path_trace_history_.clear();
-        path_trace_enabled_ = false;
+        m_path_trace_history.clear();
+        m_path_trace_enabled = false;
         error.clear();
     }
     xr_vector<StorageComputePass::Binding> layout;
-    for (uint32_t binding = 0; binding < (local_shadows_ ? 7u : 6u); ++binding)
+    for (uint32_t binding = 0; binding < (m_local_shadows ? 7u : 6u); ++binding)
         layout.push_back({ binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER });
     layout.push_back({ 7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER });
-    if (!projection_tables_.empty())
+    if (!m_projection_tables.empty())
     {
-        const uint32_t* code = local_shadows_ ? indirect_radiance_shaders::EvaluateProjection : indirect_radiance_shaders::EvaluateProjectionUnshadowed;
+        const uint32_t* code = m_local_shadows ? indirect_radiance_shaders::EvaluateProjection : indirect_radiance_shaders::EvaluateProjectionUnshadowed;
         const size_t size =
-            local_shadows_ ? sizeof(indirect_radiance_shaders::EvaluateProjection) : sizeof(indirect_radiance_shaders::EvaluateProjectionUnshadowed);
-        if (!radiance_pass_.initialize(device, get, FrameContext::FramesInFlight, layout, 48, properties.limits.maxStorageBufferRange, 0, cache, code, size,
-                error, projection_tables_[0]->layout(), buffers.nvrhi_device))
-            projection_tables_.clear();
+            m_local_shadows ? sizeof(indirect_radiance_shaders::EvaluateProjection) : sizeof(indirect_radiance_shaders::EvaluateProjectionUnshadowed);
+        if (!m_radiance_pass.initialize(device, get, FrameContext::FRAMES_IN_FLIGHT, layout, 48, properties.limits.maxStorageBufferRange, 0, cache, code, size,
+                error, m_projection_tables[0]->layout(), buffers.nvrhi_device))
+            m_projection_tables.clear();
     }
-    if (projection_tables_.empty() &&
-        !radiance_pass_.initialize(device, get, FrameContext::FramesInFlight, layout, 48, properties.limits.maxStorageBufferRange, 0, cache,
-            local_shadows_ ? indirect_radiance_shaders::Evaluate : indirect_radiance_shaders::EvaluateUnshadowed,
-            local_shadows_ ? sizeof(indirect_radiance_shaders::Evaluate) : sizeof(indirect_radiance_shaders::EvaluateUnshadowed), error, {}, buffers.nvrhi_device))
+    if (m_projection_tables.empty() &&
+        !m_radiance_pass.initialize(device, get, FrameContext::FRAMES_IN_FLIGHT, layout, 48, properties.limits.maxStorageBufferRange, 0, cache,
+            m_local_shadows ? indirect_radiance_shaders::Evaluate : indirect_radiance_shaders::EvaluateUnshadowed,
+            m_local_shadows ? sizeof(indirect_radiance_shaders::Evaluate) : sizeof(indirect_radiance_shaders::EvaluateUnshadowed), error, {}, buffers.nvrhi_device))
     {
         destroy();
         return false;
@@ -378,25 +378,25 @@ bool IndirectRayFrames::attach_output(VkDevice device, PFN_vkGetDeviceProcAddr g
     VkPipelineCache cache, xr_string& error)
 {
     release_output();
-    if (images.size() != radiance_.size() || views.size() != radiance_.size() || images.empty())
+    if (images.size() != m_radiance.size() || views.size() != m_radiance.size() || images.empty())
     {
         error = "indirect output image count does not match frame resources";
         return false;
     }
     xr_vector<BufferResource*> buffers;
-    for (auto& buffer : restir_radiance_)
+    for (auto& buffer : m_restir_radiance)
         buffers.push_back(&buffer);
-    if (!image_resolve_.initialize(device, get, extent_, images, views, buffers, cache, error, RayVisibilityPass::Mode::IndirectRadiance, compute_device_))
+    if (!m_image_resolve.initialize(device, get, m_extent, images, views, buffers, cache, error, RayVisibilityPass::Mode::IndirectRadiance, m_compute_device))
         return false;
-    output_layouts_.assign(images.size(), VK_IMAGE_LAYOUT_UNDEFINED);
-    output_views_.assign(views.begin(), views.end());
+    m_output_layouts.assign(images.size(), VK_IMAGE_LAYOUT_UNDEFINED);
+    m_output_views.assign(views.begin(), views.end());
     return true;
 }
 
 bool IndirectRayFrames::prepare_output(VkPhysicalDevice physical, VkDevice device, PFN_vkGetDeviceProcAddr get, const FrameDispatch& dispatch,
     FrameImagePool& pool, VkPipelineCache cache, xr_string& error)
 {
-    if (!physical || !device || !get || !dispatch.get_format_properties || !dispatch.create_image_view || !dispatch.destroy_image_view || restir_radiance_.empty())
+    if (!physical || !device || !get || !dispatch.get_format_properties || !dispatch.create_image_view || !dispatch.destroy_image_view || m_restir_radiance.empty())
     {
         error = "indirect image creation requires initialized frame resources";
         return false;
@@ -409,8 +409,8 @@ bool IndirectRayFrames::prepare_output(VkPhysicalDevice physical, VkDevice devic
         error = "indirect output requires sampled and storage RGBA16F images";
         return false;
     }
-    xr_vector<VkImage> images(restir_radiance_.size());
-    xr_vector<VkImageView> views(restir_radiance_.size());
+    xr_vector<VkImage> images(m_restir_radiance.size());
+    xr_vector<VkImageView> views(m_restir_radiance.size());
     const auto discard = [&]
     {
         for (VkImageView view : views)
@@ -423,12 +423,12 @@ bool IndirectRayFrames::prepare_output(VkPhysicalDevice physical, VkDevice devic
     VkImageCreateInfo info{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
     info.imageType = VK_IMAGE_TYPE_2D;
     info.format = VK_FORMAT_R16G16B16A16_SFLOAT;
-    info.extent = { extent_.width, extent_.height, 1 };
+    info.extent = { m_extent.width, m_extent.height, 1 };
     info.mipLevels = info.arrayLayers = 1;
     info.samples = VK_SAMPLE_COUNT_1_BIT;
     info.tiling = VK_IMAGE_TILING_OPTIMAL;
     info.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-    sharing_.apply(info);
+    m_sharing.apply(info);
     for (size_t i = 0; i < images.size(); ++i)
     {
         if (!pool.acquire(info, images[i], error, ImageOwner::History))
@@ -453,10 +453,10 @@ bool IndirectRayFrames::prepare_output(VkPhysicalDevice physical, VkDevice devic
         discard();
         return false;
     }
-    output_device_ = device;
-    destroy_output_view_ = dispatch.destroy_image_view;
-    output_pool_ = &pool;
-    owned_images_.assign(images.begin(), images.end());
+    m_output_device = device;
+    m_destroy_output_view = dispatch.destroy_image_view;
+    m_output_pool = &pool;
+    m_owned_images.assign(images.begin(), images.end());
     error.clear();
     return true;
 }
@@ -467,34 +467,34 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     VkSampler projection_sampler, VkImageView motion_view, bool motion_history_valid, bool temporal_history_valid, VkImage motion_image,
     bool motion_has_previous_depth, const std::function<bool(const FrameRecordingContext&)>& temporal_resolve)
 {
-    path_trace_history_reused_ = false;
+    m_path_trace_history_reused = false;
     if (!frame.command_buffer ||
-        frame.image_index >= rays_.size() ||
+        frame.image_index >= m_rays.size() ||
         !inverse_view_projection ||
         !(max_distance > 0.f) ||
         !scene.address() ||
         !sun_direction_distance ||
         !sky_color ||
         !sun_color ||
-        frame.frame_index >= local_lights_.size() ||
+        frame.frame_index >= m_local_lights.size() ||
         local_lights.size() > XRAY_VK_MAX_LOCAL_LIGHTS ||
         !projection_sampler ||
         !motion_view ||
-        (temporal_resolve && (!motion_image || output_layouts_.empty())))
+        (temporal_resolve && (!motion_image || m_output_layouts.empty())))
     {
         error = "invalid indirect ray recording request";
         return false;
     }
     const uint32_t current_world_cache_signature = world_cache_signature(scene, sun_direction_distance, sky_color, sun_color, local_lights);
-    if (world_cache_signature_ != current_world_cache_signature)
+    if (m_world_cache_signature != current_world_cache_signature)
     {
-        world_cache_signature_ = current_world_cache_signature;
-        world_cache_clear_pending_ = true;
+        m_world_cache_signature = current_world_cache_signature;
+        m_world_cache_clear_pending = true;
     }
     FrameRecordingContext reduced_frame = frame;
-    reduced_frame.extent = extent_;
+    reduced_frame.extent = m_extent;
     const FrameImageSharing frame_sharing = frame_image_sharing(frame.graphics_queue_family, frame.compute_queue_family);
-    const bool sharing_matches_frame = sharing_.mode == frame_sharing.mode && sharing_.queue_families == frame_sharing.queue_families;
+    const bool sharing_matches_frame = m_sharing.mode == frame_sharing.mode && m_sharing.queue_families == frame_sharing.queue_families;
     // The RTGI graph reads global bindless alpha textures and the ray scene's
     // acceleration-structure backing buffers, which are not imported into this
     // graph for ownership transfers. Keep those accesses on the graphics
@@ -504,25 +504,25 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
         frame.compute_queue_family == frame.graphics_queue_family &&
         (frame.compute_queue_flags & VK_QUEUE_COMPUTE_BIT) != 0;
     const bool use_generated_compute = frame.submission_graph &&
-        frame.compute_submission_pass != FrameSubmissionGraph::InvalidPass &&
-        frame.graphics_prepass_pass != FrameSubmissionGraph::InvalidPass &&
-        frame.graphics_continuation_pass != FrameSubmissionGraph::InvalidPass &&
+        frame.compute_submission_pass != FrameSubmissionGraph::INVALID_PASS &&
+        frame.graphics_prepass_pass != FrameSubmissionGraph::INVALID_PASS &&
+        frame.graphics_continuation_pass != FrameSubmissionGraph::INVALID_PASS &&
         frame.request_submission_command_buffer &&
         sharing_matches_frame &&
         compute_inputs_are_queue_shareable;
     const FrameSubmissionGraph::Queue recording_queue = use_generated_compute ? FrameSubmissionGraph::Queue::Compute : frame.command_queue;
     FrameRecordingContext recording_frame = frame;
-    float constants[4]{ 0.f, float(extent_.width), float(extent_.height), max_distance };
+    float constants[4]{ 0.f, float(m_extent.width), float(m_extent.height), max_distance };
     static_assert(sizeof(seed) == sizeof(constants[0]));
     std::memcpy(&constants[0], &seed, sizeof(seed));
-    const uint32_t count = extent_.width * extent_.height;
-    auto& rays = rays_[frame.image_index];
-    auto& hits = hits_[frame.image_index];
-    auto& light_buffer = local_lights_[frame.frame_index];
+    const uint32_t count = m_extent.width * m_extent.height;
+    auto& rays = m_rays[frame.image_index];
+    auto& hits = m_hits[frame.image_index];
+    auto& light_buffer = m_local_lights[frame.frame_index];
     TableBinding projection_set;
-    if (!projection_tables_.empty())
+    if (!m_projection_tables.empty())
     {
-        auto& table = *projection_tables_[frame.frame_index];
+        auto& table = *m_projection_tables[frame.frame_index];
         if (projections.size() > table.capacity() || (!projections.empty() && !projection_sampler))
         {
             error = "invalid indirect projection textures";
@@ -541,8 +541,8 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     }
     if (!local_lights.empty() && !light_buffer.write(0, local_lights.data(), local_lights.size() * sizeof(IndirectLocalLight), error))
         return false;
-    reservoir_output_index_ = reservoir_history_valid_ ? (reservoir_history_index_ ^ 1u) : 0u;
-    const uint32_t reservoir_input_index = reservoir_output_index_ ^ 1u;
+    m_reservoir_output_index = m_reservoir_history_valid ? (m_reservoir_history_index ^ 1u) : 0u;
+    const uint32_t reservoir_input_index = m_reservoir_output_index ^ 1u;
 
     struct Constants
     {
@@ -551,7 +551,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     } parameters{};
 
     std::memcpy(parameters.sky, sky_color, sizeof(float) * 3);
-    parameters.sky[3] = path_trace_enabled_ ? 1.f : 0.f;
+    parameters.sky[3] = m_path_trace_enabled ? 1.f : 0.f;
     std::memcpy(parameters.sun, sun_color, sizeof(float) * 3);
     const uint32_t groups = static_cast<uint32_t>((uint64_t(count) + 63) / 64);
     parameters.count = count;
@@ -562,11 +562,11 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     {
         return VkDescriptorBufferInfo{ buffer.handle(), 0, buffer.size() };
     };
-    xr_vector<VkDescriptorBufferInfo> buffers{ info(rays), info(surfaces_[frame.image_index]), info(sun_rays_[frame.image_index]),
-        info(sun_hits_[frame.image_index]), info(radiance_[frame.image_index]), info(light_buffer) };
-    if (local_shadows_)
-        buffers.push_back(info(local_hits_[frame.image_index]));
-    buffers.push_back(info(world_radiance_cache_));
+    xr_vector<VkDescriptorBufferInfo> buffers{ info(rays), info(m_surfaces[frame.image_index]), info(m_sun_rays[frame.image_index]),
+        info(m_sun_hits[frame.image_index]), info(m_radiance[frame.image_index]), info(light_buffer) };
+    if (m_local_shadows)
+        buffers.push_back(info(m_local_hits[frame.image_index]));
+    buffers.push_back(info(m_world_radiance_cache));
 
     FrameImageGraph graph(recording_queue);
     ImageStateTracker image_states;
@@ -581,45 +581,45 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     GraphBuffer previous_reservoir_resource, output_reservoir_resource, resolved_radiance_resource;
     if (!import_device_buffer(rays, rays_resource) ||
         !import_device_buffer(hits, hits_resource) ||
-        !import_device_buffer(surfaces_[frame.image_index], surfaces_resource) ||
-        !import_device_buffer(primary_surfaces_[frame.image_index], primary_surfaces_resource) ||
-        !import_device_buffer(sun_rays_[frame.image_index], sun_rays_resource) ||
-        !import_device_buffer(sun_hits_[frame.image_index], sun_hits_resource) ||
-        !import_device_buffer(radiance_[frame.image_index], radiance_resource) ||
-        !import_device_buffer(reservoir_history_[reservoir_input_index], previous_reservoir_resource) ||
-        !import_device_buffer(reservoir_history_[reservoir_output_index_], output_reservoir_resource) ||
-        !import_device_buffer(restir_radiance_[frame.image_index], resolved_radiance_resource))
+        !import_device_buffer(m_surfaces[frame.image_index], surfaces_resource) ||
+        !import_device_buffer(m_primary_surfaces[frame.image_index], primary_surfaces_resource) ||
+        !import_device_buffer(m_sun_rays[frame.image_index], sun_rays_resource) ||
+        !import_device_buffer(m_sun_hits[frame.image_index], sun_hits_resource) ||
+        !import_device_buffer(m_radiance[frame.image_index], radiance_resource) ||
+        !import_device_buffer(m_reservoir_history[reservoir_input_index], previous_reservoir_resource) ||
+        !import_device_buffer(m_reservoir_history[m_reservoir_output_index], output_reservoir_resource) ||
+        !import_device_buffer(m_restir_radiance[frame.image_index], resolved_radiance_resource))
         return false;
-    const bool path_trace_history_valid = path_trace_enabled_ && motion_history_valid && reservoir_history_valid_ && motion_image != VK_NULL_HANDLE;
-    path_trace_history_reused_ = path_trace_history_valid;
+    const bool path_trace_history_valid = m_path_trace_enabled && motion_history_valid && m_reservoir_history_valid && motion_image != VK_NULL_HANDLE;
+    m_path_trace_history_reused = path_trace_history_valid;
     GraphBuffer previous_path_trace_history_resource{}, next_path_trace_history_resource{};
-    if (path_trace_enabled_)
+    if (m_path_trace_enabled)
     {
         if ((path_trace_history_valid &&
-                !graph.import_buffer(path_trace_history_[reservoir_input_index].handle(), 0, path_trace_history_[reservoir_input_index].size(),
+                !graph.import_buffer(m_path_trace_history[reservoir_input_index].handle(), 0, m_path_trace_history[reservoir_input_index].size(),
                     BufferUse::AllCommandsReadWrite, previous_path_trace_history_resource, error, FrameSubmissionGraph::Queue::Graphics,
-                    frame.previous_graphics_submission, path_trace_history_[reservoir_input_index].sharing_mode(),
-                    path_trace_history_[reservoir_input_index].sharing_queue_families())) ||
-            !graph.import_buffer(path_trace_history_[reservoir_output_index_].handle(), 0, path_trace_history_[reservoir_output_index_].size(),
+                    frame.previous_graphics_submission, m_path_trace_history[reservoir_input_index].sharing_mode(),
+                    m_path_trace_history[reservoir_input_index].sharing_queue_families())) ||
+            !graph.import_buffer(m_path_trace_history[m_reservoir_output_index].handle(), 0, m_path_trace_history[m_reservoir_output_index].size(),
                 path_trace_history_valid ? BufferUse::AllCommandsReadWrite : BufferUse::Undefined, next_path_trace_history_resource, error,
-                FrameSubmissionGraph::Queue::Graphics, frame.previous_graphics_submission, path_trace_history_[reservoir_output_index_].sharing_mode(),
-                path_trace_history_[reservoir_output_index_].sharing_queue_families()))
+                FrameSubmissionGraph::Queue::Graphics, frame.previous_graphics_submission, m_path_trace_history[m_reservoir_output_index].sharing_mode(),
+                m_path_trace_history[m_reservoir_output_index].sharing_queue_families()))
             return false;
     }
 
     GraphBuffer world_cache_resource{};
-    if (!graph.import_buffer(world_radiance_cache_.handle(), 0, world_radiance_cache_.size(),
-            world_cache_clear_pending_ ? BufferUse::Undefined : BufferUse::AllCommandsReadWrite, world_cache_resource, error,
-            FrameSubmissionGraph::Queue::Graphics, frame.previous_graphics_submission, world_radiance_cache_.sharing_mode(),
-            world_radiance_cache_.sharing_queue_families()))
+    if (!graph.import_buffer(m_world_radiance_cache.handle(), 0, m_world_radiance_cache.size(),
+            m_world_cache_clear_pending ? BufferUse::Undefined : BufferUse::AllCommandsReadWrite, world_cache_resource, error,
+            FrameSubmissionGraph::Queue::Graphics, frame.previous_graphics_submission, m_world_radiance_cache.sharing_mode(),
+            m_world_radiance_cache.sharing_queue_families()))
         return false;
-    if (world_cache_clear_pending_)
+    if (m_world_cache_clear_pending)
     {
         const auto clear_cache = graph.add_checked_pass("clear world radiance cache",
             [&](xr_string& pass_error)
             {
                 pass_error.clear();
-                rhi_commands::clearBuffer(cmd_fill_buffer_, recording_frame.command_buffer, world_radiance_cache_.handle(), world_radiance_cache_.size());
+                rhi_commands::clearBuffer(m_cmd_fill_buffer, recording_frame.command_buffer, m_world_radiance_cache.handle(), m_world_radiance_cache.size());
                 return true;
             });
         GraphBuffer cleared_cache;
@@ -633,32 +633,32 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
         return false;
 
     GraphBuffer local_rays_resource{}, local_hits_resource{};
-    const bool use_local_shadow_rays = local_shadows_ &&
+    const bool use_local_shadow_rays = m_local_shadows &&
         std::any_of(local_lights.begin(), local_lights.end(),
             [](const IndirectLocalLight& light)
             {
-                return light.color_type[3] >= IndirectLocalLightShadowFlag;
+                return light.color_type[3] >= INDIRECT_LOCAL_LIGHT_SHADOW_FLAG;
             });
     if (use_local_shadow_rays &&
-        (!import_device_buffer(local_rays_[frame.image_index], local_rays_resource) || !import_device_buffer(local_hits_[frame.image_index], local_hits_resource)))
+        (!import_device_buffer(m_local_rays[frame.image_index], local_rays_resource) || !import_device_buffer(m_local_hits[frame.image_index], local_hits_resource)))
         return false;
 
     const auto import_geometry_image = [&](VkImage image, VkImageSubresourceRange range, FrameSubmissionGraph::Pass producer, FrameImageGraph::Resource& resource)
     {
-        const uint64_t prior_submission = producer == FrameSubmissionGraph::InvalidPass ? frame.previous_graphics_submission : 0;
+        const uint64_t prior_submission = producer == FrameSubmissionGraph::INVALID_PASS ? frame.previous_graphics_submission : 0;
         return image_states.register_image(image, range, ImageUse::SampledGraphicsCompute, error) &&
-            graph.import_image(image, range, resource, error, FrameSubmissionGraph::Queue::Graphics, prior_submission, sharing_.mode, sharing_.queue_families,
+            graph.import_image(image, range, resource, error, FrameSubmissionGraph::Queue::Graphics, prior_submission, m_sharing.mode, m_sharing.queue_families,
                 ImageUse::SampledGraphicsCompute, producer);
     };
     FrameImageGraph::Resource depth_resource{}, normal_resource{}, motion_resource{};
-    const bool have_primary_images = !depth_images_.empty() && !normal_images_.empty();
+    const bool have_primary_images = !m_depth_images.empty() && !m_normal_images.empty();
     if (have_primary_images)
     {
         const VkImageSubresourceRange depth_range{ VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1 };
         const VkImageSubresourceRange normal_range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        if (!import_geometry_image(depth_images_[frame.image_index], depth_range, frame.graphics_prepass_pass, depth_resource) ||
-            (normal_images_ != depth_images_ &&
-                !import_geometry_image(normal_images_[frame.image_index], normal_range, frame.graphics_prepass_pass, normal_resource)))
+        if (!import_geometry_image(m_depth_images[frame.image_index], depth_range, frame.graphics_prepass_pass, depth_resource) ||
+            (m_normal_images != m_depth_images &&
+                !import_geometry_image(m_normal_images[frame.image_index], normal_range, frame.graphics_prepass_pass, normal_resource)))
             return false;
     }
     if (motion_image != VK_NULL_HANDLE)
@@ -667,20 +667,20 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
         if (!import_geometry_image(motion_image, motion_range, frame.geometry_motion_submission_pass, motion_resource))
             return false;
     }
-    const bool material_inputs_valid = !albedo_views_.empty() && !surface_views_.empty() && !albedo_images_.empty() && !surface_images_.empty();
+    const bool material_inputs_valid = !m_albedo_views.empty() && !m_surface_views.empty() && !m_albedo_images.empty() && !m_surface_images.empty();
     FrameImageGraph::Resource albedo_resource{}, gbuffer_surface_resource{};
     if (material_inputs_valid)
     {
         const VkImageSubresourceRange color_range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        if (!import_geometry_image(albedo_images_[frame.image_index], color_range, frame.graphics_prepass_pass, albedo_resource) ||
-            !import_geometry_image(surface_images_[frame.image_index], color_range, frame.graphics_prepass_pass, gbuffer_surface_resource))
+        if (!import_geometry_image(m_albedo_images[frame.image_index], color_range, frame.graphics_prepass_pass, albedo_resource) ||
+            !import_geometry_image(m_surface_images[frame.image_index], color_range, frame.graphics_prepass_pass, gbuffer_surface_resource))
             return false;
     }
 
     const auto primary = graph.add_checked_pass("indirect primary ray generation",
         [&](xr_string& pass_error)
         {
-            if (!generator_.record(reduced_frame, inverse_view_projection, constants))
+            if (!m_generator.record(reduced_frame, inverse_view_projection, constants))
             {
                 pass_error = "indirect primary ray generation failed";
                 return false;
@@ -689,7 +689,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
         });
     if (have_primary_images &&
         (!graph.read(primary, depth_resource, ImageUse::ComputeSampled, error) ||
-            (normal_images_ != depth_images_ && !graph.read(primary, normal_resource, ImageUse::ComputeSampled, error))))
+            (m_normal_images != m_depth_images && !graph.read(primary, normal_resource, ImageUse::ComputeSampled, error))))
         return false;
     GraphBuffer generated_rays, generated_primary_surfaces;
     if (!graph.write_buffer(primary, rays_resource, BufferUse::ComputeWrite, generated_rays, error) ||
@@ -699,7 +699,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     const auto trace_primary = graph.add_checked_pass("indirect primary ray query",
         [&](xr_string& pass_error)
         {
-            return queries_.record(recording_frame.command_buffer, frame.frame_index, scene, rays, hits, count, pass_error);
+            return m_queries.record(recording_frame.command_buffer, frame.frame_index, scene, rays, hits, count, pass_error);
         });
     if (!graph.read_buffer(trace_primary, generated_rays, BufferUse::ComputeRead, error))
         return false;
@@ -710,7 +710,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     const auto reconstruct = graph.add_checked_pass("indirect hit surface reconstruction",
         [&](xr_string& pass_error)
         {
-            return surface_pass.record(recording_frame.command_buffer, frame.frame_index, scene, rays, hits, surfaces_[frame.image_index], count, pass_error);
+            return surface_pass.record(recording_frame.command_buffer, frame.frame_index, scene, rays, hits, m_surfaces[frame.image_index], count, pass_error);
         });
     if (!graph.read_buffer(reconstruct, generated_rays, BufferUse::ComputeRead, error) ||
         !graph.read_buffer(reconstruct, primary_hits, BufferUse::ComputeRead, error))
@@ -722,7 +722,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     const auto generate_sun = graph.add_checked_pass("indirect sun ray generation",
         [&](xr_string& pass_error)
         {
-            return sun_generator_.record(recording_frame.command_buffer, frame.frame_index, surfaces_[frame.image_index], sun_rays_[frame.image_index], count,
+            return m_sun_generator.record(recording_frame.command_buffer, frame.frame_index, m_surfaces[frame.image_index], m_sun_rays[frame.image_index], count,
                 sun_direction_distance, pass_error);
         });
     if (!graph.read_buffer(generate_sun, reconstructed_surfaces, BufferUse::ComputeRead, error))
@@ -734,8 +734,8 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     const auto trace_sun = graph.add_checked_pass("indirect sun ray query",
         [&](xr_string& pass_error)
         {
-            return sun_queries_
-                .record(recording_frame.command_buffer, frame.frame_index, scene, sun_rays_[frame.image_index], sun_hits_[frame.image_index], count, pass_error);
+            return m_sun_queries
+                .record(recording_frame.command_buffer, frame.frame_index, scene, m_sun_rays[frame.image_index], m_sun_hits[frame.image_index], count, pass_error);
         });
     if (!graph.read_buffer(trace_sun, generated_sun_rays, BufferUse::ComputeRead, error))
         return false;
@@ -747,11 +747,11 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     if (use_local_shadow_rays)
     {
         const uint32_t local_parameters[]{ count, parameters.groups_x, parameters.light_count, seed };
-        const xr_vector<VkDescriptorBufferInfo> local_buffers{ info(surfaces_[frame.image_index]), info(light_buffer), info(local_rays_[frame.image_index]) };
+        const xr_vector<VkDescriptorBufferInfo> local_buffers{ info(m_surfaces[frame.image_index]), info(light_buffer), info(m_local_rays[frame.image_index]) };
         const auto generate_local = graph.add_checked_pass("indirect local ray generation",
             [&, local_buffers, local_parameters](xr_string& pass_error)
             {
-                return local_generator_.record(recording_frame.command_buffer, frame.frame_index, local_buffers, local_parameters, parameters.groups_x,
+                return m_local_generator.record(recording_frame.command_buffer, frame.frame_index, local_buffers, local_parameters, parameters.groups_x,
                     (groups + parameters.groups_x - 1) / parameters.groups_x, pass_error);
             });
         if (!graph.read_buffer(generate_local, reconstructed_surfaces, BufferUse::ComputeRead, error) ||
@@ -764,8 +764,8 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
         const auto trace_local = graph.add_checked_pass("indirect local ray query",
             [&](xr_string& pass_error)
             {
-                return local_queries_.record(recording_frame.command_buffer, frame.frame_index, scene, local_rays_[frame.image_index],
-                    local_hits_[frame.image_index], count, pass_error);
+                return m_local_queries.record(recording_frame.command_buffer, frame.frame_index, scene, m_local_rays[frame.image_index],
+                    m_local_hits[frame.image_index], count, pass_error);
             });
         if (!graph.read_buffer(trace_local, generated_local_rays, BufferUse::ComputeRead, error) ||
             !graph.write_buffer(trace_local, local_hits_resource, BufferUse::ComputeWrite, traced_local_hits, error))
@@ -775,7 +775,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     const auto evaluate_radiance = graph.add_checked_pass("indirect radiance evaluation",
         [&](xr_string& pass_error)
         {
-            if (!radiance_pass_.record(recording_frame.command_buffer, frame.frame_index, buffers, &parameters, parameters.groups_x,
+            if (!m_radiance_pass.record(recording_frame.command_buffer, frame.frame_index, buffers, &parameters, parameters.groups_x,
                     (groups + parameters.groups_x - 1) / parameters.groups_x, pass_error, projection_set))
             {
                 if (pass_error.empty())
@@ -798,12 +798,12 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
 
     ReferencePathTraceParameters path_trace_parameters{};
     std::memcpy(path_trace_parameters.sky, sky_color, sizeof(float) * 3);
-    path_trace_parameters.sky[3] = static_cast<float>(extent_.width);
+    path_trace_parameters.sky[3] = static_cast<float>(m_extent.width);
     std::memcpy(path_trace_parameters.sun_direction_distance, sun_direction_distance, sizeof(float) * 4);
     std::memcpy(path_trace_parameters.sun_color, sun_color, sizeof(float) * 3);
     path_trace_parameters.dimensions[0] = count;
     path_trace_parameters.dimensions[1] = parameters.groups_x;
-    path_trace_parameters.dimensions[2] = alpha_texture_capacity_;
+    path_trace_parameters.dimensions[2] = m_alpha_texture_capacity;
     path_trace_parameters.dimensions[3] = seed;
     path_trace_parameters.control[0] = 2;
     path_trace_parameters.control[1] = path_trace_history_valid ? (motion_has_previous_depth ? 3u : 1u) : 0u;
@@ -812,16 +812,16 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     path_trace_parameters.limits[0] = max_distance;
     path_trace_parameters.limits[1] = 0.01f;
     path_trace_parameters.limits[2] = 0.1f;
-    path_trace_parameters.limits[3] = static_cast<float>(projection_tables_.empty() ? 0u : projections.size());
+    path_trace_parameters.limits[3] = static_cast<float>(m_projection_tables.empty() ? 0u : projections.size());
     FrameImageGraph::BufferResource path_traced_radiance = evaluated_radiance;
-    if (path_trace_enabled_)
+    if (m_path_trace_enabled)
     {
         const auto path_trace = graph.add_checked_pass("diffuse reference path trace",
             [&](xr_string& pass_error)
             {
-                return reference_path_trace_pass_.record(recording_frame.command_buffer, frame.frame_index, scene, rays, surfaces_[frame.image_index],
-                    path_trace_history_[reservoir_input_index], path_trace_history_[reservoir_output_index_], light_buffer, projection_set,
-                    path_trace_history_valid ? motion_view : normal_views_[frame.image_index], projection_sampler, radiance_[frame.image_index],
+                return m_reference_path_trace_pass.record(recording_frame.command_buffer, frame.frame_index, scene, rays, m_surfaces[frame.image_index],
+                    m_path_trace_history[reservoir_input_index], m_path_trace_history[m_reservoir_output_index], light_buffer, projection_set,
+                    path_trace_history_valid ? motion_view : m_normal_views[frame.image_index], projection_sampler, m_radiance[frame.image_index],
                     path_trace_parameters, pass_error);
             });
         FrameImageGraph::BufferResource written_path_trace_history;
@@ -836,12 +836,12 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     }
 
     const uint32_t cache_constants[]{ count, parameters.groups_x, seed, 0u };
-    const xr_vector<VkDescriptorBufferInfo> cache_buffers{ info(surfaces_[frame.image_index]), info(radiance_[frame.image_index]), info(rays),
-        info(world_radiance_cache_) };
+    const xr_vector<VkDescriptorBufferInfo> cache_buffers{ info(m_surfaces[frame.image_index]), info(m_radiance[frame.image_index]), info(rays),
+        info(m_world_radiance_cache) };
     const auto update_world_cache = graph.add_checked_pass("update world radiance cache",
         [&](xr_string& pass_error)
         {
-            return world_cache_update_pass_.record(recording_frame.command_buffer, frame.frame_index, cache_buffers, cache_constants, parameters.groups_x,
+            return m_world_cache_update_pass.record(recording_frame.command_buffer, frame.frame_index, cache_buffers, cache_constants, parameters.groups_x,
                 (groups + parameters.groups_x - 1) / parameters.groups_x, pass_error);
         });
     FrameImageGraph::BufferResource next_world_cache;
@@ -851,24 +851,24 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
         !graph.read_write_buffer(update_world_cache, world_cache_resource, BufferUse::ComputeReadWrite, next_world_cache, error))
         return false;
 
-    const bool reuse_reservoir = temporal_history_valid && reservoir_history_valid_ && motion_image != VK_NULL_HANDLE;
-    const uint32_t spatial_constants[]{ extent_.width, extent_.height, seed, reuse_reservoir ? (motion_has_previous_depth ? 3u : 1u) : 0u,
+    const bool reuse_reservoir = temporal_history_valid && m_reservoir_history_valid && motion_image != VK_NULL_HANDLE;
+    const uint32_t spatial_constants[]{ m_extent.width, m_extent.height, seed, reuse_reservoir ? (motion_has_previous_depth ? 3u : 1u) : 0u,
         material_inputs_valid ? 1u : 0u };
-    const xr_vector<VkDescriptorBufferInfo> spatial_buffers{ info(radiance_[frame.image_index]), info(primary_surfaces_[frame.image_index]), info(rays),
-        info(reservoir_history_[reservoir_input_index]), info(reservoir_history_[reservoir_output_index_]), info(restir_radiance_[frame.image_index]) };
-    const VkImageView fallback_view = normal_views_[frame.image_index];
+    const xr_vector<VkDescriptorBufferInfo> spatial_buffers{ info(m_radiance[frame.image_index]), info(m_primary_surfaces[frame.image_index]), info(rays),
+        info(m_reservoir_history[reservoir_input_index]), info(m_reservoir_history[m_reservoir_output_index]), info(m_restir_radiance[frame.image_index]) };
+    const VkImageView fallback_view = m_normal_views[frame.image_index];
     const xr_vector<VkDescriptorImageInfo> spatial_images{
-        { projection_sampler,  material_inputs_valid ? albedo_views_[frame.image_index] : fallback_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+        { projection_sampler,  material_inputs_valid ? m_albedo_views[frame.image_index] : fallback_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
         { projection_sampler,                                                             fallback_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
-        { projection_sampler, material_inputs_valid ? surface_views_[frame.image_index] : fallback_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+        { projection_sampler, material_inputs_valid ? m_surface_views[frame.image_index] : fallback_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
         // A statically used descriptor needs a readable layout even on the first frame.
         { projection_sampler,                             reuse_reservoir ? motion_view : fallback_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }
     };
     const auto resample = graph.add_checked_pass("spatiotemporal ReSTIR GI",
         [&](xr_string& pass_error)
         {
-            return restir_spatial_pass_.record_mixed(recording_frame.command_buffer, frame.frame_index, spatial_buffers, spatial_images, spatial_constants,
-                (extent_.width + 7) / 8, (extent_.height + 7) / 8, pass_error);
+            return m_restir_spatial_pass.record_mixed(recording_frame.command_buffer, frame.frame_index, spatial_buffers, spatial_images, spatial_constants,
+                (m_extent.width + 7) / 8, (m_extent.height + 7) / 8, pass_error);
         });
     if (!graph.read_buffer(resample, path_traced_radiance, BufferUse::ComputeRead, error) ||
         !graph.read_buffer(resample, generated_primary_surfaces, BufferUse::ComputeRead, error) ||
@@ -886,12 +886,12 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
             !graph.read(resample, normal_resource, ImageUse::ComputeSampled, error) ||
             !graph.read(resample, gbuffer_surface_resource, ImageUse::ComputeSampled, error)))
         return false;
-    if (!output_layouts_.empty())
+    if (!m_output_layouts.empty())
     {
         const auto resolve = graph.add_checked_pass("resolve indirect radiance",
             [&](xr_string& pass_error)
             {
-                if (!image_resolve_.record(reduced_frame, output_layouts_[frame.image_index]))
+                if (!m_image_resolve.record(reduced_frame, m_output_layouts[frame.image_index]))
                 {
                     pass_error = "indirect radiance image resolve failed";
                     return false;
@@ -926,12 +926,12 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
         FrameImageGraph::ExecutionState execution;
         if (!graph.begin_execution(execution, error))
             return false;
-        const ImageStateDispatch state_dispatch{ cmd_pipeline_barrier_ };
+        const ImageStateDispatch state_dispatch{ m_cmd_pipeline_barrier };
         for (const FrameImageGraph::QueueGroup& group : groups)
         {
             if (group.queue != FrameSubmissionGraph::Queue::Compute ||
                 group.passes.empty() ||
-                group.submission == FrameSubmissionGraph::InvalidPass ||
+                group.submission == FrameSubmissionGraph::INVALID_PASS ||
                 !frame.submission_graph->depends_on(group.submission, frame.graphics_prepass_pass, error) ||
                 !frame.submission_graph->depends_on(frame.graphics_continuation_pass, group.submission, error))
                 return false;
@@ -948,7 +948,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
                 return false;
         }
     }
-    else if (!graph.execute(recording_frame.command_buffer, image_states, { cmd_pipeline_barrier_ }, error, frame.command_queue_flags, frame.semaphore_handoff,
+    else if (!graph.execute(recording_frame.command_buffer, image_states, { m_cmd_pipeline_barrier }, error, frame.command_queue_flags, frame.semaphore_handoff,
                  frame.command_queue))
         return false;
     error.clear();
@@ -957,72 +957,72 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
 
 void IndirectRayFrames::destroy()
 {
-    compute_device_ = nullptr;
-    generator_.destroy();
-    queries_.destroy();
-    sun_generator_.destroy();
-    sun_queries_.destroy();
-    local_generator_.destroy();
-    local_queries_.destroy();
-    radiance_pass_.destroy();
-    reference_path_trace_pass_.destroy();
-    world_cache_update_pass_.destroy();
-    restir_spatial_pass_.destroy();
-    projection_tables_.clear();
+    m_compute_device = nullptr;
+    m_generator.destroy();
+    m_queries.destroy();
+    m_sun_generator.destroy();
+    m_sun_queries.destroy();
+    m_local_generator.destroy();
+    m_local_queries.destroy();
+    m_radiance_pass.destroy();
+    m_reference_path_trace_pass.destroy();
+    m_world_cache_update_pass.destroy();
+    m_restir_spatial_pass.destroy();
+    m_projection_tables.clear();
     release_output();
-    rays_.clear();
-    hits_.clear();
-    surfaces_.clear();
-    primary_surfaces_.clear();
-    sun_rays_.clear();
-    sun_hits_.clear();
-    local_rays_.clear();
-    local_hits_.clear();
-    radiance_.clear();
-    restir_radiance_.clear();
-    reservoir_history_.clear();
-    for (auto& history : path_trace_history_)
+    m_rays.clear();
+    m_hits.clear();
+    m_surfaces.clear();
+    m_primary_surfaces.clear();
+    m_sun_rays.clear();
+    m_sun_hits.clear();
+    m_local_rays.clear();
+    m_local_hits.clear();
+    m_radiance.clear();
+    m_restir_radiance.clear();
+    m_reservoir_history.clear();
+    for (auto& history : m_path_trace_history)
         history.destroy();
-    path_trace_history_.clear();
-    world_radiance_cache_.destroy();
-    local_lights_.clear();
-    depth_images_.clear();
-    normal_images_.clear();
-    albedo_images_.clear();
-    surface_images_.clear();
-    normal_views_.clear();
-    albedo_views_.clear();
-    surface_views_.clear();
-    cmd_pipeline_barrier_ = nullptr;
-    cmd_fill_buffer_ = nullptr;
-    extent_ = {};
-    local_shadows_ = false;
-    path_trace_enabled_ = false;
-    path_trace_history_reused_ = false;
-    reservoir_history_index_ = reservoir_output_index_ = 0;
-    alpha_texture_capacity_ = 0;
-    reservoir_history_valid_ = false;
-    sharing_ = {};
-    world_cache_clear_pending_ = true;
-    world_cache_signature_ = 0;
+    m_path_trace_history.clear();
+    m_world_radiance_cache.destroy();
+    m_local_lights.clear();
+    m_depth_images.clear();
+    m_normal_images.clear();
+    m_albedo_images.clear();
+    m_surface_images.clear();
+    m_normal_views.clear();
+    m_albedo_views.clear();
+    m_surface_views.clear();
+    m_cmd_pipeline_barrier = nullptr;
+    m_cmd_fill_buffer = nullptr;
+    m_extent = {};
+    m_local_shadows = false;
+    m_path_trace_enabled = false;
+    m_path_trace_history_reused = false;
+    m_reservoir_history_index = m_reservoir_output_index = 0;
+    m_alpha_texture_capacity = 0;
+    m_reservoir_history_valid = false;
+    m_sharing = {};
+    m_world_cache_clear_pending = true;
+    m_world_cache_signature = 0;
 }
 
 void IndirectRayFrames::release_output()
 {
-    image_resolve_.destroy();
-    if (output_device_ && destroy_output_view_ && output_pool_)
-        for (VkImageView view : output_views_)
+    m_image_resolve.destroy();
+    if (m_output_device && m_destroy_output_view && m_output_pool)
+        for (VkImageView view : m_output_views)
             if (view)
-                destroy_output_view_(output_device_, view, nullptr);
-    if (output_pool_)
-        for (VkImage image : owned_images_)
+                m_destroy_output_view(m_output_device, view, nullptr);
+    if (m_output_pool)
+        for (VkImage image : m_owned_images)
             if (image)
-                output_pool_->release(image);
-    output_layouts_.clear();
-    output_views_.clear();
-    owned_images_.clear();
-    output_device_ = VK_NULL_HANDLE;
-    destroy_output_view_ = nullptr;
-    output_pool_ = nullptr;
+                m_output_pool->release(image);
+    m_output_layouts.clear();
+    m_output_views.clear();
+    m_owned_images.clear();
+    m_output_device = VK_NULL_HANDLE;
+    m_destroy_output_view = nullptr;
+    m_output_pool = nullptr;
 }
 } // namespace xray::render::vulkan

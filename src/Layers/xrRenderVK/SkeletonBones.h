@@ -9,7 +9,7 @@
 
 namespace xray::render::vulkan
 {
-constexpr size_t MaxVulkanSkeletonBones = 256;
+constexpr size_t MAX_VULKAN_SKELETON_BONES = 256;
 
 struct SkeletonBone
 {

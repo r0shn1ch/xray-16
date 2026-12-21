@@ -14,9 +14,9 @@ namespace xray::render::vulkan
 {
 VulkanVideoTexture::~VulkanVideoTexture()
 {
-    for (VkDescriptorSet& descriptor : descriptors_)
+    for (VkDescriptorSet& descriptor : m_descriptors)
         if (descriptor)
-            textures_.release_ui(descriptor, pass_);
+            m_textures.release_ui(descriptor, m_pass);
 }
 
 bool VulkanVideoTexture::load(pcstr path, u32 time, xr_string& error)
@@ -34,10 +34,10 @@ bool VulkanVideoTexture::load(pcstr path, u32 time, xr_string& error)
             xr_stricmp(android_extension, ".3gp") == 0 ||
             xr_stricmp(android_extension, ".mkv") == 0))
     {
-        android_surface_ = xr_make_unique<AndroidMediaVideoDecoder>();
-        if (!android_surface_->load(path, extent_.width, extent_.height, error))
+        m_android_surface = xr_make_unique<AndroidMediaVideoDecoder>();
+        if (!m_android_surface->load(path, m_extent.width, m_extent.height, error))
         {
-            android_surface_.reset();
+            m_android_surface.reset();
             return false;
         }
         android_media = true;
@@ -50,14 +50,14 @@ bool VulkanVideoTexture::load(pcstr path, u32 time, xr_string& error)
     avi = extension && xr_stricmp(extension, ".avi") == 0;
     if (avi)
     {
-        avi_surface_ = xr_make_unique<CAviPlayerCustom>();
-        if (!avi_surface_->Load(mutable_path))
+        m_avi_surface = xr_make_unique<CAviPlayerCustom>();
+        if (!m_avi_surface->Load(mutable_path))
         {
             error = "could not decode AVI video";
-            avi_surface_.reset();
+            m_avi_surface.reset();
             return false;
         }
-        extent_ = { avi_surface_->m_dwWidth, avi_surface_->m_dwHeight };
+        m_extent = { m_avi_surface->m_dwWidth, m_avi_surface->m_dwHeight };
     }
 #endif
     if (!avi
@@ -66,35 +66,35 @@ bool VulkanVideoTexture::load(pcstr path, u32 time, xr_string& error)
 #endif
     )
     {
-        if (!surface_.Load(path))
+        if (!m_surface.Load(path))
         {
             error = "could not decode OGM video";
             return false;
         }
-        surface_.ForceSoftwareRGB();
-        extent_ = { surface_.Width(true), surface_.Height(true) };
+        m_surface.ForceSoftwareRGB();
+        m_extent = { m_surface.Width(true), m_surface.Height(true) };
     }
-    if (!extent_.width || !extent_.height || extent_.width > 8192 || extent_.height > 8192)
+    if (!m_extent.width || !m_extent.height || m_extent.width > 8192 || m_extent.height > 8192)
     {
         error = "video dimensions are invalid";
         return false;
     }
-    if (u64(extent_.width) * extent_.height * 4 > 32ull * 1024 * 1024)
+    if (u64(m_extent.width) * m_extent.height * 4 > 32ull * 1024 * 1024)
     {
         error = "video frame exceeds the persistent UI texture budget";
         return false;
     }
-    const size_t pixel_count = size_t(extent_.width) * extent_.height;
-    decoded_pixels_.resize(pixel_count);
+    const size_t pixel_count = size_t(m_extent.width) * m_extent.height;
+    m_decoded_pixels.resize(pixel_count);
     static_assert(sizeof(u32) == 4);
-    const auto* blank = reinterpret_cast<const u8*>(decoded_pixels_.data());
-    for (VkDescriptorSet& descriptor : descriptors_)
-        if (!textures_.ui_pixels(blank, extent_.width, extent_.height, pass_, descriptor, error, clamp_))
+    const auto* blank = reinterpret_cast<const u8*>(m_decoded_pixels.data());
+    for (VkDescriptorSet& descriptor : m_descriptors)
+        if (!m_textures.ui_pixels(blank, m_extent.width, m_extent.height, m_pass, descriptor, error, m_clamp))
         {
-            for (VkDescriptorSet& created : descriptors_)
+            for (VkDescriptorSet& created : m_descriptors)
                 if (created)
                 {
-                    textures_.release_ui(created, pass_);
+                    m_textures.release_ui(created, m_pass);
                     created = VK_NULL_HANDLE;
                 }
             return false;
@@ -106,13 +106,13 @@ bool VulkanVideoTexture::load(pcstr path, u32 time, xr_string& error)
     )
     {
         const bool stop_at_end = strstr(path, "intro\\") || strstr(path, "outro\\") || strstr(path, "intro/") || strstr(path, "outro/");
-        surface_.Play(!stop_at_end, time);
+        m_surface.Play(!stop_at_end, time);
     }
 #if defined(ANDROID)
     else if (android_media)
     {
         const bool stop_at_end = strstr(path, "intro\\") || strstr(path, "outro\\") || strstr(path, "intro/") || strstr(path, "outro/");
-        android_surface_->play(!stop_at_end, time);
+        m_android_surface->play(!stop_at_end, time);
     }
 #endif
     return true;
@@ -121,74 +121,74 @@ bool VulkanVideoTexture::load(pcstr path, u32 time, xr_string& error)
 void VulkanVideoTexture::play(bool looped, u32 time)
 {
 #if defined(ANDROID)
-    if (android_surface_)
+    if (m_android_surface)
     {
-        sync_time_ = time;
-        last_update_frame_ = UINT32_MAX;
-        android_surface_->play(looped, time);
+        m_sync_time = time;
+        m_last_update_frame = UINT32_MAX;
+        m_android_surface->play(looped, time);
         return;
     }
 #endif
 #if defined(XR_PLATFORM_WINDOWS)
-    if (avi_surface_)
+    if (m_avi_surface)
         return;
 #endif
-    sync_time_ = time;
-    last_update_frame_ = UINT32_MAX;
-    surface_.Play(looped, time);
+    m_sync_time = time;
+    m_last_update_frame = UINT32_MAX;
+    m_surface.Play(looped, time);
 }
 
 void VulkanVideoTexture::stop()
 {
 #if defined(ANDROID)
-    if (android_surface_)
+    if (m_android_surface)
     {
-        android_surface_->stop();
+        m_android_surface->stop();
         return;
     }
 #endif
 #if defined(XR_PLATFORM_WINDOWS)
-    if (avi_surface_)
+    if (m_avi_surface)
         return;
 #endif
-    surface_.Stop();
+    m_surface.Stop();
 }
 
 bool VulkanVideoTexture::playing()
 {
 #if defined(ANDROID)
-    if (android_surface_)
-        return android_surface_->playing();
+    if (m_android_surface)
+        return m_android_surface->playing();
 #endif
 #if defined(XR_PLATFORM_WINDOWS)
-    if (avi_surface_)
+    if (m_avi_surface)
         return false;
 #endif
-    return surface_.IsPlaying();
+    return m_surface.IsPlaying();
 }
 
 void VulkanVideoTexture::update(u32 time, u32 frame_slot)
 {
-    if (frame_slot >= slot_images_.size() || !descriptor() || (last_update_frame_ == Device.dwFrame && last_update_slot_ == frame_slot))
+    if (frame_slot >= m_slot_images.size() || !descriptor() || (m_last_update_frame == Device.dwFrame && m_last_update_slot == frame_slot))
         return;
-    last_update_frame_ = Device.dwFrame;
-    last_update_slot_ = frame_slot;
+    m_last_update_frame = Device.dwFrame;
+    m_last_update_slot = frame_slot;
     bool decoded_new_frame = false;
 #if defined(ANDROID)
-    if (android_surface_)
-        decoded_new_frame = android_surface_->update(sync_time_ == 0xFFFFFFFF ? time : sync_time_, decoded_pixels_);
+    if (m_android_surface)
+        decoded_new_frame = m_android_surface->update(m_sync_time == 0xFFFFFFFF ? time : m_sync_time, m_decoded_pixels);
 #endif
 #if defined(XR_PLATFORM_WINDOWS)
-    if (avi_surface_ && avi_surface_->NeedUpdate())
+    if (m_avi_surface && m_avi_surface->NeedUpdate())
     {
         u8* frame = nullptr;
-        if (avi_surface_->GetFrame(&frame) && frame)
+        if (m_avi_surface->GetFrame(&frame) && frame)
         {
             // VFW returns 32-bit BI_RGB pixels (B,G,R,X in memory). Convert
             // them to the RGBA layout used by the Vulkan UI upload path.
-            auto* rgba = reinterpret_cast<u8*>(decoded_pixels_.data());
+            auto* rgba = reinterpret_cast<u8*>(m_decoded_pixels.data());
             const auto* bgra = reinterpret_cast<const u8*>(frame);
-            for (size_t i = 0; i < decoded_pixels_.size(); ++i)
+            for (size_t i = 0; i < m_decoded_pixels.size(); ++i)
             {
                 rgba[i * 4] = bgra[i * 4 + 2];
                 rgba[i * 4 + 1] = bgra[i * 4 + 1];
@@ -202,21 +202,21 @@ void VulkanVideoTexture::update(u32 time, u32 frame_slot)
     if (!decoded_new_frame
 #if defined(ANDROID)
         &&
-        !android_surface_
+        !m_android_surface
 #endif
-        && surface_.Valid() && surface_.Update(sync_time_ == 0xFFFFFFFF ? time : sync_time_))
+        && m_surface.Valid() && m_surface.Update(m_sync_time == 0xFFFFFFFF ? time : m_sync_time))
     {
         int decoded = 0;
-        surface_.DecompressFrame(decoded_pixels_.data(), 0, decoded);
-        if (decoded == static_cast<int>(decoded_pixels_.size()))
+        m_surface.DecompressFrame(m_decoded_pixels.data(), 0, decoded);
+        if (decoded == static_cast<int>(m_decoded_pixels.size()))
         {
             // Convert the decoder's packed 0xAARRGGBB words in place to RGBA
             // bytes. This keeps one decoded-frame cache instead of retaining a
             // second full-size CPU copy for the Vulkan upload path.
-            auto* rgba = reinterpret_cast<u8*>(decoded_pixels_.data());
-            for (size_t i = 0; i < decoded_pixels_.size(); ++i)
+            auto* rgba = reinterpret_cast<u8*>(m_decoded_pixels.data());
+            for (size_t i = 0; i < m_decoded_pixels.size(); ++i)
             {
-                const u32 pixel = decoded_pixels_[i];
+                const u32 pixel = m_decoded_pixels[i];
                 rgba[i * 4] = u8(pixel >> 16);
                 rgba[i * 4 + 1] = u8(pixel >> 8);
                 rgba[i * 4 + 2] = u8(pixel);
@@ -225,27 +225,27 @@ void VulkanVideoTexture::update(u32 time, u32 frame_slot)
             decoded_new_frame = true;
         }
     }
-    upload_pending_ |= decoded_new_frame;
-    if (upload_pending_ && !decoded_pixels_.empty())
+    m_upload_pending |= decoded_new_frame;
+    if (m_upload_pending && !m_decoded_pixels.empty())
     {
         // The current frame slot has completed before the UI recorder runs.
         // Keep the images referenced by the other slots available to the GPU.
-        std::array<bool, FrameContext::FramesInFlight> in_use{};
-        for (u32 slot = 0; slot < slot_images_.size(); ++slot)
+        std::array<bool, FrameContext::FRAMES_IN_FLIGHT> in_use{};
+        for (u32 slot = 0; slot < m_slot_images.size(); ++slot)
             if (slot != frame_slot)
-                in_use[slot_images_[slot]] = true;
+                in_use[m_slot_images[slot]] = true;
         u32 image = 0;
         while (in_use[image])
             ++image;
         xr_string error;
-        if (textures_.update_ui_pixels(descriptors_[image], reinterpret_cast<const u8*>(decoded_pixels_.data()), extent_.width, extent_.height, error))
+        if (m_textures.update_ui_pixels(m_descriptors[image], reinterpret_cast<const u8*>(m_decoded_pixels.data()), m_extent.width, m_extent.height, error))
         {
-            latest_image_ = image;
-            upload_pending_ = false;
+            m_latest_image = image;
+            m_upload_pending = false;
         }
         else
             Msg("! [renderer-vulkan] OGM frame: %s", error.c_str());
     }
-    slot_images_[frame_slot] = latest_image_;
+    m_slot_images[frame_slot] = m_latest_image;
 }
 } // namespace xray::render::vulkan

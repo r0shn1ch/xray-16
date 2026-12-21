@@ -22,7 +22,7 @@ namespace xray::render::vulkan
 class VulkanVideoTexture
 {
 public:
-    VulkanVideoTexture(GameTextureFactory& textures, ScenePass& pass, bool clamp = true) : textures_(textures), pass_(pass), clamp_(clamp) {}
+    VulkanVideoTexture(GameTextureFactory& textures, ScenePass& pass, bool clamp = true) : m_textures(textures), m_pass(pass), m_clamp(clamp) {}
 
     ~VulkanVideoTexture();
     bool load(pcstr path, u32 time, xr_string& error);
@@ -30,8 +30,8 @@ public:
 
     void sync(u32 time)
     {
-        sync_time_ = time;
-        last_update_frame_ = UINT32_MAX;
+        m_sync_time = time;
+        m_last_update_frame = UINT32_MAX;
     }
 
     void play(bool looped, u32 time);
@@ -40,38 +40,38 @@ public:
 
     VkDescriptorSet descriptor(u32 frame_slot) const
     {
-        return frame_slot < slot_images_.size() ? descriptors_[slot_images_[frame_slot]] : VK_NULL_HANDLE;
+        return frame_slot < m_slot_images.size() ? m_descriptors[m_slot_images[frame_slot]] : VK_NULL_HANDLE;
     }
 
     VkDescriptorSet descriptor() const
     {
-        return descriptors_[latest_image_];
+        return m_descriptors[m_latest_image];
     }
 
     VkExtent2D extent() const
     {
-        return extent_;
+        return m_extent;
     }
 
 private:
-    GameTextureFactory& textures_;
-    ScenePass& pass_;
-    CTheoraSurface surface_;
+    GameTextureFactory& m_textures;
+    ScenePass& m_pass;
+    CTheoraSurface m_surface;
 #if defined(ANDROID)
-    xr_unique_ptr<AndroidMediaVideoDecoder> android_surface_;
+    xr_unique_ptr<AndroidMediaVideoDecoder> m_android_surface;
 #endif
 #if defined(XR_PLATFORM_WINDOWS)
-    xr_unique_ptr<CAviPlayerCustom> avi_surface_;
+    xr_unique_ptr<CAviPlayerCustom> m_avi_surface;
 #endif
-    std::array<VkDescriptorSet, FrameContext::FramesInFlight> descriptors_{};
-    std::array<u32, FrameContext::FramesInFlight> slot_images_{};
-    xr_vector<u32> decoded_pixels_;
-    VkExtent2D extent_{};
-    u32 sync_time_{ 0xFFFFFFFF };
-    u32 last_update_frame_{ UINT32_MAX };
-    u32 last_update_slot_{ UINT32_MAX };
-    u32 latest_image_{};
-    bool upload_pending_{};
-    bool clamp_{ true };
+    std::array<VkDescriptorSet, FrameContext::FRAMES_IN_FLIGHT> m_descriptors{};
+    std::array<u32, FrameContext::FRAMES_IN_FLIGHT> m_slot_images{};
+    xr_vector<u32> m_decoded_pixels;
+    VkExtent2D m_extent{};
+    u32 m_sync_time{ 0xFFFFFFFF };
+    u32 m_last_update_frame{ UINT32_MAX };
+    u32 m_last_update_slot{ UINT32_MAX };
+    u32 m_latest_image{};
+    bool m_upload_pending{};
+    bool m_clamp{ true };
 };
 } // namespace xray::render::vulkan

@@ -10,45 +10,45 @@ class VulkanDeviceResourceState
 public:
     bool device_created()
     {
-        if (stage_ != Stage::Empty) return false;
-        stage_ = Stage::Device;
+        if (m_stage != Stage::Empty) return false;
+        m_stage = Stage::Device;
         return true;
     }
 
     bool setup_states()
     {
-        if (stage_ == Stage::States || stage_ == Stage::Resources) return true;
-        if (stage_ != Stage::Device) return false;
-        stage_ = Stage::States;
+        if (m_stage == Stage::States || m_stage == Stage::Resources) return true;
+        if (m_stage != Stage::Device) return false;
+        m_stage = Stage::States;
         return true;
     }
 
     bool device_resources_created()
     {
-        if (stage_ == Stage::Resources) return true;
-        if (stage_ != Stage::States) return false;
-        stage_ = Stage::Resources;
+        if (m_stage == Stage::Resources) return true;
+        if (m_stage != Stage::States) return false;
+        m_stage = Stage::Resources;
         return true;
     }
 
     bool device_resources_destroyed()
     {
-        if (stage_ == Stage::States) return true;
-        if (stage_ != Stage::Resources) return false;
-        stage_ = Stage::States;
+        if (m_stage == Stage::States) return true;
+        if (m_stage != Stage::Resources) return false;
+        m_stage = Stage::States;
         return true;
     }
 
     bool device_destroyed()
     {
-        if (stage_ == Stage::Empty) return true;
-        if (stage_ == Stage::Resources) return false;
-        stage_ = Stage::Empty;
+        if (m_stage == Stage::Empty) return true;
+        if (m_stage == Stage::Resources) return false;
+        m_stage = Stage::Empty;
         return true;
     }
 
-    bool can_create_factory_objects() const { return stage_ == Stage::Resources; }
-    bool can_load_level() const { return stage_ == Stage::Resources; }
+    bool can_create_factory_objects() const { return m_stage == Stage::Resources; }
+    bool can_load_level() const { return m_stage == Stage::Resources; }
 
 private:
     enum class Stage
@@ -59,6 +59,6 @@ private:
         Resources
     };
 
-    Stage stage_{Stage::Empty};
+    Stage m_stage{Stage::Empty};
 };
 }

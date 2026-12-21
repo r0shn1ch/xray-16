@@ -51,7 +51,7 @@ public:
 
     bool uses_update_template() const
     {
-        return sets_.compiled();
+        return m_sets.compiled();
     }
 
     void destroy();
@@ -61,15 +61,15 @@ private:
     bool record_dispatch(VkCommandBuffer command, uint32_t slot, const VkDescriptorBufferInfo* buffers, size_t buffer_count, const VkDescriptorImageInfo* images,
         size_t image_count, const void* constants, uint32_t groups_x, uint32_t groups_y, xr_string& error, TableBinding external_set,
         VkBufferView uniform_texels, VkBuffer indirect_arguments, VkDeviceSize indirect_offset, OutputBarrier output, bool update_descriptors) const;
-    VkDeviceSize max_storage_range_{};
-    VkDeviceSize max_uniform_range_{};
-    uint32_t push_size_{};
-    bool external_layout_{};
-    xr_vector<Binding> bindings_;
-    size_t buffer_count_{}, image_count_{};
-    bool expects_texels_{};
-    StreamingBindings sets_;
-    FrameKernel pipeline_;
-    PFN_vkCmdPipelineBarrier barrier_{};
+    VkDeviceSize m_max_storage_range{};
+    VkDeviceSize m_max_uniform_range{};
+    uint32_t m_push_size{};
+    bool m_external_layout{};
+    xr_vector<Binding> m_bindings;
+    size_t m_buffer_count{}, m_image_count{};
+    bool m_expects_texels{};
+    StreamingBindings m_sets;
+    FrameKernel m_pipeline;
+    PFN_vkCmdPipelineBarrier m_barrier{};
 };
 } // namespace xray::render::vulkan

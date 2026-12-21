@@ -18,7 +18,7 @@ public:
         xr_vector<std::array<uint32_t, 2>> ranges;
     };
 
-    explicit GpuParticleCommands(uint32_t roots) : roots_(roots) {}
+    explicit GpuParticleCommands(uint32_t roots) : m_roots(roots) {}
 
     bool begin_generation(uint32_t root, xr_string& error);
     bool enqueue(uint32_t root, fg::GpuPapiCommand command, xr_string& error);
@@ -34,6 +34,6 @@ private:
         xr_vector<fg::GpuPapiCommand> pending;
     };
 
-    xr_vector<Root> roots_;
+    xr_vector<Root> m_roots;
 };
 } // namespace xray::render::vulkan

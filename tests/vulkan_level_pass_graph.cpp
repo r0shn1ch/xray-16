@@ -278,7 +278,7 @@ int main()
         xr_vector<ids::DrawEntry> entries(4);
         VisibilityTerrainRow row{};
         row.slots.fill(UINT32_MAX);
-        row.slots[T::Mask] = 17;
+        row.slots[T::MASK] = 17;
         row.flags = 0x800000;
         row.store(entries[3]);
         for (uint32_t lod = 0; lod < 2; ++lod)
@@ -293,24 +293,24 @@ int main()
             assert(visibility_cluster_range(9, 12 * lod, draw.index_count, 33));
             assert(draw.first_index + ids::triangle_index(id) * 3 == 18 + 12 * lod);
         }
-        assert(entries[0].detail_mode != VisibilityTerrainRow::Tag);
+        assert(entries[0].detail_mode != VisibilityTerrainRow::TAG);
         VisibilityTerrainRow decoded{};
         std::memcpy(static_cast<void*>(&decoded), &entries[3], sizeof(decoded));
-        assert(decoded.tag == VisibilityTerrainRow::Tag && decoded.flags == row.flags && decoded.slots == row.slots);
+        assert(decoded.tag == VisibilityTerrainRow::TAG && decoded.flags == row.flags && decoded.slots == row.slots);
         assert(!visibility_cluster_range(9, 12, 12, 32));
         assert(!visibility_cluster_range(UINT32_MAX, 1, 3, UINT32_MAX));
         assert(!visibility_cluster_range(0, 0, 387, 400));
         assert(!visibility_cluster_range(0, 0, 4, 400));
         auto terrain = graph;
-        std::array<xr_string, T::Slots> names{};
+        std::array<xr_string, T::SLOTS> names{};
         for (unsigned i = 0; i < 7; ++i)
             names[i] = "texture";
         const auto full = visibility_terrain(terrain, 0xffffffu, true, true, 4.f);
         assert(full.variant == T::Variant::Full && !full.complete(names));
-        assert(T::uv(T::Mask) == T::UV::Base && T::uv(T::Lightmap) == T::UV::Base);
-        assert(T::clamp(T::Lightmap) && !T::clamp(T::Mask));
-        assert(T::linear(T::Normal) && T::linear(T::Height) && !T::linear(T::Diffuse));
-        for (unsigned i = 0; i < T::Slots; ++i)
+        assert(T::uv(T::MASK) == T::UV::Base && T::uv(T::LIGHTMAP) == T::UV::Base);
+        assert(T::clamp(T::LIGHTMAP) && !T::clamp(T::MASK));
+        assert(T::linear(T::NORMAL) && T::linear(T::HEIGHT) && !T::linear(T::DIFFUSE));
+        for (unsigned i = 0; i < T::SLOTS; ++i)
         {
             assert(full.needs(i) == (i != 9 && i != 10 && i != 36));
             if (full.needs(i))
@@ -320,12 +320,12 @@ int main()
         for (unsigned layer = 0; layer < 4; ++layer)
         {
             const auto one = visibility_terrain(terrain, (1u | 1u << 20) << layer, false, false, 1.f);
-            assert(one.needs(T::Bump + layer) && one.needs(T::Aux + layer) && one.needs(T::Height + layer));
-            assert(!one.needs(T::Pbr + layer) && !one.needs(T::BaseBump));
-            assert(T::uv(T::Diffuse + layer) == T::UV::ScaledDetail);
-            names[T::Aux + layer].clear();
+            assert(one.needs(T::BUMP + layer) && one.needs(T::AUX + layer) && one.needs(T::HEIGHT + layer));
+            assert(!one.needs(T::PBR + layer) && !one.needs(T::BASE_BUMP));
+            assert(T::uv(T::DIFFUSE + layer) == T::UV::ScaledDetail);
+            names[T::AUX + layer].clear();
             assert(!one.complete(names));
-            names[T::Aux + layer] = "texture";
+            names[T::AUX + layer] = "texture";
         }
         terrain.passes[0].fragment = "vk\\level_terrain_legacy.ps";
         assert(visibility_terrain(terrain, 15, true, false, 1.f).variant == T::Variant::Legacy);

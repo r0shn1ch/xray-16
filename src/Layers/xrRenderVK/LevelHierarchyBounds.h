@@ -15,17 +15,17 @@ struct LevelCullBox
     std::array<float, 3> center, half_extent;
 };
 
-inline constexpr uint32_t SunShadowRangeIndices = 128 * 3;
+inline constexpr uint32_t SUN_SHADOW_RANGE_INDICES = 128 * 3;
 
 inline xr_vector<LevelCullBox> sun_shadow_index_bounds(const LevelModel& model)
 {
-    if (model.indices.size() <= SunShadowRangeIndices || model.indices.size() % 3)
+    if (model.indices.size() <= SUN_SHADOW_RANGE_INDICES || model.indices.size() % 3)
         return {};
     xr_vector<LevelCullBox> bounds;
-    bounds.reserve(1 + (model.indices.size() - 1) / SunShadowRangeIndices);
-    for (size_t first = 0; first < model.indices.size(); first += SunShadowRangeIndices)
+    bounds.reserve(1 + (model.indices.size() - 1) / SUN_SHADOW_RANGE_INDICES);
+    for (size_t first = 0; first < model.indices.size(); first += SUN_SHADOW_RANGE_INDICES)
     {
-        const auto end = std::min(first + SunShadowRangeIndices, model.indices.size());
+        const auto end = std::min(first + SUN_SHADOW_RANGE_INDICES, model.indices.size());
         const auto infinity = std::numeric_limits<float>::infinity();
         std::array<float, 3> lower{ infinity, infinity, infinity }, upper{ -infinity, -infinity, -infinity };
         for (size_t index = first; index < end; ++index)
@@ -60,8 +60,8 @@ SlideWindow trim_sun_shadow_indices(SlideWindow window, const xr_vector<LevelCul
     if (bounds.empty() || !window.index_count || window.offset % 3 || window.index_count % 3)
         return window;
     const uint64_t window_end = uint64_t(window.offset) + window.index_count;
-    size_t first = window.offset / SunShadowRangeIndices;
-    size_t end = static_cast<size_t>(1 + (window_end - 1) / SunShadowRangeIndices);
+    size_t first = window.offset / SUN_SHADOW_RANGE_INDICES;
+    size_t end = static_cast<size_t>(1 + (window_end - 1) / SUN_SHADOW_RANGE_INDICES);
     if (end > bounds.size())
         return window;
     while (first < end && !visible(bounds[first]))
@@ -71,8 +71,8 @@ SlideWindow trim_sun_shadow_indices(SlideWindow window, const xr_vector<LevelCul
     // Keep interior gaps so the mesh still uses a single ordered draw range.
     while (end > first + 1 && !visible(bounds[end - 1]))
         --end;
-    const auto offset = static_cast<uint32_t>(std::max<uint64_t>(window.offset, uint64_t(first) * SunShadowRangeIndices));
-    const auto last = std::min(window_end, uint64_t(end) * SunShadowRangeIndices);
+    const auto offset = static_cast<uint32_t>(std::max<uint64_t>(window.offset, uint64_t(first) * SUN_SHADOW_RANGE_INDICES));
+    const auto last = std::min(window_end, uint64_t(end) * SUN_SHADOW_RANGE_INDICES);
     return { offset, static_cast<uint32_t>(last - offset), window.vertex_count };
 }
 

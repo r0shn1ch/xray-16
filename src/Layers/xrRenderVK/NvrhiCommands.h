@@ -33,7 +33,7 @@ class DeferredPipelines;
 class StorageWriter
 {
 public:
-    static constexpr size_t Capacity = 32;
+    static constexpr size_t CAPACITY = 32;
     StorageWriter() = default;
     StorageWriter(const StorageWriter&) = delete;
     StorageWriter& operator=(const StorageWriter&) = delete;
@@ -49,16 +49,16 @@ public:
 
     bool compiled() const
     {
-        return plan_ != VK_NULL_HANDLE;
+        return m_plan != VK_NULL_HANDLE;
     }
 
 private:
-    VkDevice device_{};
-    VkDescriptorUpdateTemplate plan_{};
-    PFN_vkDestroyDescriptorUpdateTemplate destroy_{};
-    PFN_vkUpdateDescriptorSetWithTemplate apply_{};
-    PFN_vkUpdateDescriptorSets write_{};
-    xr_vector<VkWriteDescriptorSet> fallback_;
+    VkDevice m_device{};
+    VkDescriptorUpdateTemplate m_plan{};
+    PFN_vkDestroyDescriptorUpdateTemplate m_destroy{};
+    PFN_vkUpdateDescriptorSetWithTemplate m_apply{};
+    PFN_vkUpdateDescriptorSets m_write{};
+    xr_vector<VkWriteDescriptorSet> m_fallback;
 };
 
 struct Stats
@@ -83,8 +83,8 @@ public:
     Stats stats() const;
 
 private:
-    Cache* previous_{};
-    Cache* cache_{};
+    Cache* m_previous{};
+    Cache* m_cache{};
 };
 
 Cache* suspend();

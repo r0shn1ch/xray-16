@@ -55,10 +55,10 @@ bool RayGeneratePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, V
             return false;
         }
     }
-    device_ = device;
+    m_device = device;
 #define LOAD(field, type, name) field = proc<type>(device, get, name)
     auto update = proc<PFN_vkUpdateDescriptorSets>(device, get, "vkUpdateDescriptorSets");
-    LOAD(barrier_, PFN_vkCmdPipelineBarrier, "vkCmdPipelineBarrier");
+    LOAD(m_barrier, PFN_vkCmdPipelineBarrier, "vkCmdPipelineBarrier");
 #undef LOAD
     const auto fail = [&](pcstr why)
     {
@@ -66,7 +66,7 @@ bool RayGeneratePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, V
         destroy();
         return false;
     };
-    if (!update || !barrier_)
+    if (!update || !m_barrier)
         return fail("ray generation Vulkan procedures unavailable");
     const VkDescriptorSetLayoutBinding bindings[] = {
         { 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
@@ -79,7 +79,7 @@ bool RayGeneratePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, V
     set_info.bindingCount = binding_count;
     set_info.pBindings = bindings;
     uint32_t count = static_cast<uint32_t>(depth.size());
-    if (!sets_.initialize(rhi, device, get, set_info, count, 80))
+    if (!m_sets.initialize(rhi, device, get, set_info, count, 80))
         return fail("ray generation descriptor allocation failed");
     for (uint32_t i = 0; i < count; ++i)
     {
@@ -92,7 +92,7 @@ bool RayGeneratePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, V
             { mode == Mode::Indirect ? primary_surface_outputs[i]->handle() : VK_NULL_HANDLE, 0, mode == Mode::Indirect ? pixels * sizeof(uint32_t) * 2 : 0 }
         };
         if (binding_count == 4)
-            sets_.write(update, i,
+            m_sets.write(update, i,
                 {
                     { 0, images[0] },
                     { 1, images[1] },
@@ -100,7 +100,7 @@ bool RayGeneratePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, V
                     { 3, buffers[1], VK_DESCRIPTOR_TYPE_STORAGE_BUFFER }
             });
         else
-            sets_.write(update, i,
+            m_sets.write(update, i,
                 {
                     { 0, images[0] },
                     { 1, images[1] },
@@ -115,43 +115,43 @@ bool RayGeneratePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, V
         code = mode == Mode::Indirect ? ray_generate_shaders::ForwardIndirect : ray_generate_shaders::Forward;
         code_size = mode == Mode::Indirect ? sizeof(ray_generate_shaders::ForwardIndirect) : sizeof(ray_generate_shaders::Forward);
     }
-    if (!kernel_.initialize(rhi, device, get, cache, sets_, 80, code, code_size, error))
+    if (!m_kernel.initialize(rhi, device, get, cache, m_sets, 80, code, code_size, error))
     {
         destroy();
         return false;
     }
-    extent_ = extent;
+    m_extent = extent;
     error.clear();
     return true;
 }
 
 bool RayGeneratePass::record(const FrameRecordingContext& frame, const float* inverse, const float* direction) const
 {
-    if (!kernel_ ||
+    if (!m_kernel ||
         !frame.command_buffer ||
-        frame.image_index >= sets_.size() ||
+        frame.image_index >= m_sets.size() ||
         !inverse ||
         !direction ||
-        frame.extent.width != extent_.width ||
-        frame.extent.height != extent_.height)
+        frame.extent.width != m_extent.width ||
+        frame.extent.height != m_extent.height)
         return false;
     std::array<float, 20> constants{};
     std::copy_n(inverse, 16, constants.begin());
     std::copy_n(direction, 4, constants.begin() + 16);
-    kernel_.record(frame.command_buffer, sets_.binding(frame.image_index), constants.data(), (extent_.width + 7) / 8, (extent_.height + 7) / 8);
+    m_kernel.record(frame.command_buffer, m_sets.binding(frame.image_index), constants.data(), (m_extent.width + 7) / 8, (m_extent.height + 7) / 8);
     VkMemoryBarrier sync{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
     sync.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
     sync.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    rhi_commands::barriers(barrier_, frame.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &sync, 0, nullptr,
+    rhi_commands::barriers(m_barrier, frame.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &sync, 0, nullptr,
         0, nullptr);
     return true;
 }
 
 void RayGeneratePass::destroy()
 {
-    kernel_.destroy();
-    device_ = VK_NULL_HANDLE;
-    extent_ = {};
-    sets_.clear();
+    m_kernel.destroy();
+    m_device = VK_NULL_HANDLE;
+    m_extent = {};
+    m_sets.clear();
 }
 } // namespace xray::render::vulkan

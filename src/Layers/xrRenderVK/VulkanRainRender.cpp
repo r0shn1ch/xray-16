@@ -19,13 +19,13 @@ namespace xray::render::vulkan
 {
 namespace
 {
-constexpr u32 MaximumStreaks = 2500;
-constexpr u32 StreakVertices = MaximumStreaks * 4;
-constexpr u32 StreakIndices = MaximumStreaks * 6;
-constexpr size_t Indices16VertexCapacity = size_t(std::numeric_limits<u16>::max()) + 1;
-static_assert(StreakVertices <= Indices16VertexCapacity);
+constexpr u32 MAXIMUM_STREAKS = 2500;
+constexpr u32 STREAK_VERTICES = MAXIMUM_STREAKS * 4;
+constexpr u32 STREAK_INDICES = MAXIMUM_STREAKS * 6;
+constexpr size_t INDICES16_VERTEX_CAPACITY = size_t(std::numeric_limits<u16>::max()) + 1;
+static_assert(STREAK_VERTICES <= INDICES16_VERTEX_CAPACITY);
 // Match the engine's FVF::LIT texture coordinates. U runs along the drop.
-constexpr RainTexcoord StreakTexcoords[]{
+constexpr RainTexcoord STREAK_TEXCOORDS[]{
     { 0, 1 },
     { 0, 0 },
     { 1, 1 },
@@ -35,35 +35,35 @@ constexpr RainTexcoord StreakTexcoords[]{
 
 VulkanRainRender::~VulkanRainRender()
 {
-    device_.discard_rain(this);
-    R_ASSERT2(device_.wait_idle(), "Vulkan rain buffers require idle GPU frames on destruction");
-    if (material_)
-        device_.textures().release_material(material_, device_.deferred());
-    if (splash_material_)
-        device_.textures().release_material(splash_material_, device_.deferred());
+    m_device.discard_rain(this);
+    R_ASSERT2(m_device.wait_idle(), "Vulkan rain buffers require idle GPU frames on destruction");
+    if (m_material)
+        m_device.textures().release_material(m_material, m_device.deferred());
+    if (m_splash_material)
+        m_device.textures().release_material(m_splash_material, m_device.deferred());
 }
 
 void VulkanRainRender::Copy(IRainRender&)
 {
     // The rain simulation belongs to CEffect_Rain. Each renderer instance
     // keeps independent frame buffers and acquires its own texture lease.
-    vertices_.clear();
-    streak_count_ = impact_count_ = 0;
+    m_vertices.clear();
+    m_streak_count = m_impact_count = 0;
 }
 
 void VulkanRainRender::quad(const Fvector& a, const Fvector& b, const Fvector& right, float width)
 {
     const Fvector corners[4]{ Fvector().mad(a, right, -width), Fvector().mad(a, right, width), Fvector().mad(b, right, -width), Fvector().mad(b, right, width) };
     for (const auto& corner : corners)
-        vertices_.push_back({
+        m_vertices.push_back({
             { corner.x, corner.y, corner.z }
         });
-    ++streak_count_;
+    ++m_streak_count;
 }
 
 void VulkanRainRender::load_splash()
 {
-    splash_loaded_ = true;
+    m_splash_loaded = true;
     IReader* reader = FS.r_open("$game_meshes$", "dm" DELIMITER "rain.dm");
     DetailPrototype mesh;
     const bool decoded = reader && decode_detail_prototype({ static_cast<const u8*>(reader->pointer()), reader->length() }, mesh);
@@ -75,18 +75,18 @@ void VulkanRainRender::load_splash()
         return;
     }
     xr_string error;
-    if (!device_.textures().material(mesh.texture, device_.deferred(), splash_material_, error))
+    if (!m_device.textures().material(mesh.texture, m_device.deferred(), m_splash_material, error))
     {
         Msg("! [renderer-vulkan] rain impact texture: %s", error.c_str());
         return;
     }
-    device_.textures().pin_material(splash_material_);
+    m_device.textures().pin_material(m_splash_material);
     Fbox bounds;
     bounds.invalidate();
     for (const auto& vertex : mesh.vertices)
         bounds.modify(Fvector().set(vertex.position[0], vertex.position[1], vertex.position[2]));
-    bounds.getsphere(drop_bounds_.P, drop_bounds_.R);
-    splash_ = std::move(mesh);
+    bounds.getsphere(m_drop_bounds.P, m_drop_bounds.R);
+    m_splash = std::move(mesh);
 }
 
 void VulkanRainRender::Render(CEffect_Rain& owner)
@@ -95,26 +95,26 @@ void VulkanRainRender::Render(CEffect_Rain& owner)
         return;
     const auto& weather = g_pGamePersistent->Environment().CurrentEnv;
     const float density = weather.rain_density;
-    vertices_.clear();
-    streak_count_ = impact_count_ = 0;
+    m_vertices.clear();
+    m_streak_count = m_impact_count = 0;
     if (!(density > EPS_L))
         return;
     const u32 color = color_rgba_f(weather.rain_color.x, weather.rain_color.y, weather.rain_color.z, .5f * (1.f + density));
-    tint_[0] = color_get_R(color) / 255.f;
-    tint_[1] = color_get_G(color) / 255.f;
-    tint_[2] = color_get_B(color) / 255.f;
-    tint_[3] = color_get_A(color) / 255.f;
-    if (!material_)
+    m_tint[0] = color_get_R(color) / 255.f;
+    m_tint[1] = color_get_G(color) / 255.f;
+    m_tint[2] = color_get_B(color) / 255.f;
+    m_tint[3] = color_get_A(color) / 255.f;
+    if (!m_material)
     {
         xr_string error;
-        if (!device_.textures().material("fx\\fx_rain", device_.deferred(), material_, error))
+        if (!m_device.textures().material("fx\\fx_rain", m_device.deferred(), m_material, error))
         {
             Msg("! [renderer-vulkan] rain texture: %s", error.c_str());
             return;
         }
-        device_.textures().pin_material(material_);
+        m_device.textures().pin_material(m_material);
     }
-    if (!splash_loaded_)
+    if (!m_splash_loaded)
         load_splash();
 
     constexpr float radius = 12.5f;
@@ -122,10 +122,10 @@ void VulkanRainRender::Render(CEffect_Rain& owner)
     constexpr float streak_half_width = .3f;
     const float streak_length = 5.f * (.5f + .5f * density);
     const float half_streak_length = .5f * streak_length;
-    const size_t count = static_cast<size_t>(std::clamp(1250.f * (1.f + density), 0.f, float(MaximumStreaks)));
+    const size_t count = static_cast<size_t>(std::clamp(1250.f * (1.f + density), 0.f, float(MAXIMUM_STREAKS)));
     const Fvector birth_axis = CEffect_Rain::BirthAxis();
     if (owner.items.capacity() < count)
-        owner.items.reserve(MaximumStreaks);
+        owner.items.reserve(MAXIMUM_STREAKS);
     while (owner.items.size() < count)
     {
         CEffect_Rain::Item item{};
@@ -138,8 +138,8 @@ void VulkanRainRender::Render(CEffect_Rain& owner)
     const float rain_delta = Device.fTimeDelta > 0.f ? float(Device.dwTimeDelta) * .001f : 0.f;
     const u32 now = Device.dwTimeGlobal;
     const auto* previous_impacts = owner.particle_active;
-    std::memcpy(mvp_, &Device.mFullTransform, sizeof(mvp_));
-    const LevelSphereFrustum frustum(mvp_);
+    std::memcpy(m_mvp, &Device.mFullTransform, sizeof(m_mvp));
+    const LevelSphereFrustum frustum(m_mvp);
     for (size_t i = 0; i < count; ++i)
     {
         auto& item = owner.items[i];
@@ -147,8 +147,8 @@ void VulkanRainRender::Render(CEffect_Rain& owner)
         {
             if (item.dwTime_Life && item.dwTime_Hit == item.dwTime_Life)
             {
-                if (item.hit_water && device_.waves().enabled())
-                    device_.waves().contact(item.Phit.x, item.Phit.y, item.Phit.z, density * 0.08f);
+                if (item.hit_water && m_device.waves().enabled())
+                    m_device.waves().contact(item.Phit.x, item.Phit.y, item.Phit.z, density * 0.08f);
                 owner.Hit(item.Phit, float(now - item.dwTime_Hit) * .001f);
             }
             owner.Born(item, radius, birth_axis);
@@ -195,34 +195,34 @@ void VulkanRainRender::Render(CEffect_Rain& owner)
             particle->time -= rain_delta;
         if (particle->time <= 0.f)
             owner.p_free(particle);
-        else if (splash_material_)
+        else if (m_splash_material)
         {
             const float scale = particle->time / .3f;
-            Fvector center = drop_bounds_.P;
+            Fvector center = m_drop_bounds.P;
             center.mul(scale);
             particle->mXForm.transform_tiny(center);
-            if (frustum.visible(center.x, center.y, center.z, drop_bounds_.R * scale))
+            if (frustum.visible(center.x, center.y, center.z, m_drop_bounds.R * scale))
             {
                 Fmatrix transform = particle->mXForm;
                 transform.i.mul(scale);
                 transform.j.mul(scale);
                 transform.k.mul(scale);
-                for (const auto& vertex : splash_.vertices)
+                for (const auto& vertex : m_splash.vertices)
                 {
                     Fvector position;
                     transform.transform_tiny(position, Fvector().set(vertex.position[0], vertex.position[1], vertex.position[2]));
-                    vertices_.push_back({
+                    m_vertices.push_back({
                         { position.x, position.y, position.z }
                     });
                 }
-                ++impact_count_;
+                ++m_impact_count;
             }
         }
         particle = next;
     }
-    if (vertices_.empty())
+    if (m_vertices.empty())
         return;
-    device_.queue_rain(*this);
+    m_device.queue_rain(*this);
 }
 
 bool VulkanRainRender::ensure(BufferResource& resource, size_t bytes, VkBufferUsageFlags usage, xr_string& error)
@@ -230,30 +230,30 @@ bool VulkanRainRender::ensure(BufferResource& resource, size_t bytes, VkBufferUs
     if (resource.size() >= bytes)
         return true;
     const VkDeviceSize capacity = std::max<VkDeviceSize>(bytes, resource.size() ? resource.size() * 2 : 4096);
-    return resource.initialize(device_.window().device(), capacity, usage, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, device_.window().physical().memory,
-        device_.buffer_upload().buffer, error);
+    return resource.initialize(m_device.window().device(), capacity, usage, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, m_device.window().physical().memory,
+        m_device.buffer_upload().buffer, error);
 }
 
 bool VulkanRainRender::prepare_geometry(FrameBuffers& buffers, xr_string& error)
 {
-    if (buffers.indices.handle() && buffers.texcoords.handle() && buffers.impact_capacity >= impact_count_)
+    if (buffers.indices.handle() && buffers.texcoords.handle() && buffers.impact_capacity >= m_impact_count)
         return true;
 
     // Both draw ranges have fixed index and UV patterns. Build both before
     // replacing the cached buffers so a failed growth leaves the old pair usable.
-    const size_t impact_capacity = std::max<size_t>(impact_count_, buffers.impact_capacity * 2);
-    const auto impact_vertices = static_cast<u32>(splash_.vertices.size());
-    const bool wide = impact_vertices && impact_capacity > Indices16VertexCapacity / impact_vertices;
+    const size_t impact_capacity = std::max<size_t>(m_impact_count, buffers.impact_capacity * 2);
+    const auto impact_vertices = static_cast<u32>(m_splash.vertices.size());
+    const bool wide = impact_vertices && impact_capacity > INDICES16_VERTEX_CAPACITY / impact_vertices;
     BufferResource index_buffer;
     const auto upload = [&](auto index_sample)
     {
         using Index = decltype(index_sample);
         xr_vector<Index> indices;
-        indices.reserve(StreakIndices + impact_capacity * splash_.indices.size());
-        for (u32 base = 0; base < StreakVertices; base += 4)
+        indices.reserve(STREAK_INDICES + impact_capacity * m_splash.indices.size());
+        for (u32 base = 0; base < STREAK_VERTICES; base += 4)
             indices.insert(indices.end(), { Index(base), Index(base + 1), Index(base + 2), Index(base + 2), Index(base + 1), Index(base + 3) });
         for (size_t impact = 0; impact < impact_capacity; ++impact)
-            for (const u32 index : splash_.indices)
+            for (const u32 index : m_splash.indices)
                 indices.push_back(Index(impact * impact_vertices + index));
 
         const size_t bytes = indices.size() * sizeof(Index);
@@ -262,11 +262,11 @@ bool VulkanRainRender::prepare_geometry(FrameBuffers& buffers, xr_string& error)
     if (!(wide ? upload(u32{}) : upload(u16{})))
         return false;
     xr_vector<RainTexcoord> texcoords;
-    texcoords.reserve(StreakVertices + impact_capacity * impact_vertices);
-    for (u32 i = 0; i < MaximumStreaks; ++i)
-        texcoords.insert(texcoords.end(), std::begin(StreakTexcoords), std::end(StreakTexcoords));
+    texcoords.reserve(STREAK_VERTICES + impact_capacity * impact_vertices);
+    for (u32 i = 0; i < MAXIMUM_STREAKS; ++i)
+        texcoords.insert(texcoords.end(), std::begin(STREAK_TEXCOORDS), std::end(STREAK_TEXCOORDS));
     for (size_t impact = 0; impact < impact_capacity; ++impact)
-        for (const auto& vertex : splash_.vertices)
+        for (const auto& vertex : m_splash.vertices)
             texcoords.push_back({ vertex.uv[0], vertex.uv[1] });
     BufferResource texcoord_buffer;
     const size_t texcoord_bytes = texcoords.size() * sizeof(RainTexcoord);
@@ -281,28 +281,28 @@ bool VulkanRainRender::prepare_geometry(FrameBuffers& buffers, xr_string& error)
 
 bool VulkanRainRender::record(const FrameRecordingContext& frame, xr_string& error)
 {
-    if (vertices_.empty())
+    if (m_vertices.empty())
         return true;
-    auto& buffers = frames_[frame.frame_index % frames_.size()];
-    const VkDeviceSize vertex_bytes = vertices_.size() * sizeof(RainVertex);
+    auto& buffers = m_frames[frame.frame_index % m_frames.size()];
+    const VkDeviceSize vertex_bytes = m_vertices.size() * sizeof(RainVertex);
     if (!(ensure(buffers.vertices, vertex_bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, error) &&
             prepare_geometry(buffers, error) &&
-            buffers.vertices.write(0, vertices_.data(), vertex_bytes, error)))
+            buffers.vertices.write(0, m_vertices.data(), vertex_bytes, error)))
         return false;
 
     const auto vertices = buffers.vertices.handle();
     const auto texcoords = buffers.texcoords.handle();
     const IndexBufferBinding indices{ buffers.indices.handle(), buffers.index_type };
-    auto& pass = device_.deferred();
-    if (streak_count_ && !pass.record_rain(frame, vertices, tint_, texcoords, indices, streak_count_ * 6, mvp_, material_))
+    auto& pass = m_device.deferred();
+    if (m_streak_count && !pass.record_rain(frame, vertices, m_tint, texcoords, indices, m_streak_count * 6, m_mvp, m_material))
         return false;
-    const auto impact_indices = static_cast<u32>(impact_count_ * splash_.indices.size());
+    const auto impact_indices = static_cast<u32>(m_impact_count * m_splash.indices.size());
     // The dynamic buffer packs impacts after visible streaks. Offset the UV
     // binding to land after the fixed-capacity streak UV region with the same base vertex.
-    const u32 impact_base = streak_count_ * 4;
-    const VkDeviceSize impact_texcoord_offset = VkDeviceSize(StreakVertices - impact_base) * sizeof(RainTexcoord);
+    const u32 impact_base = m_streak_count * 4;
+    const VkDeviceSize impact_texcoord_offset = VkDeviceSize(STREAK_VERTICES - impact_base) * sizeof(RainTexcoord);
     return !impact_indices ||
-        pass.record_rain(frame, vertices, tint_, texcoords, indices, impact_indices, mvp_, splash_material_, StreakIndices, static_cast<s32>(impact_base),
+        pass.record_rain(frame, vertices, m_tint, texcoords, indices, impact_indices, m_mvp, m_splash_material, STREAK_INDICES, static_cast<s32>(impact_base),
             impact_texcoord_offset);
 }
 } // namespace xray::render::vulkan

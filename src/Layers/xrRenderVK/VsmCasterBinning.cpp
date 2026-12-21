@@ -17,11 +17,11 @@ bool VsmCasterBinning::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, 
         error = "VSM caster binning needs a Vulkan device";
         return false;
     }
-    fill_ = reinterpret_cast<PFN_vkCmdFillBuffer>(get(device, "vkCmdFillBuffer"));
-    barrier_ = reinterpret_cast<PFN_vkCmdPipelineBarrier>(get(device, "vkCmdPipelineBarrier"));
-    if (!fill_ ||
-        !barrier_ ||
-        !pass_.initialize(device, get, frame_slots, 4, 16, max_storage_range, cache, vsm_bin_shaders::Casters, sizeof(vsm_bin_shaders::Casters), error, rhi))
+    m_fill = reinterpret_cast<PFN_vkCmdFillBuffer>(get(device, "vkCmdFillBuffer"));
+    m_barrier = reinterpret_cast<PFN_vkCmdPipelineBarrier>(get(device, "vkCmdPipelineBarrier"));
+    if (!m_fill ||
+        !m_barrier ||
+        !m_pass.initialize(device, get, frame_slots, 4, 16, max_storage_range, cache, vsm_bin_shaders::Casters, sizeof(vsm_bin_shaders::Casters), error, rhi))
     {
         if (error.empty())
             error = "VSM caster binning procedures unavailable";
@@ -36,8 +36,8 @@ bool VsmCasterBinning::record(VkCommandBuffer command, uint32_t frame_slot, uint
     const BufferResource& pairs, xr_string& error) const
 {
     if (!command ||
-        !fill_ ||
-        !barrier_ ||
+        !m_fill ||
+        !m_barrier ||
         !params.axis ||
         params.axis > 32768 ||
         !params.levels ||
@@ -73,13 +73,13 @@ bool VsmCasterBinning::record(VkCommandBuffer command, uint32_t frame_slot, uint
     VkMemoryBarrier before_fill{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
     before_fill.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
     before_fill.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    rhi_commands::barriers(barrier_, command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &before_fill, 0, nullptr, 0, nullptr);
-    rhi_commands::clearBuffer(fill_, command, pairs.handle(), 16);
-    rhi_commands::resetCounter(fill_, command, jobs.handle(), 4);
+    rhi_commands::barriers(m_barrier, command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &before_fill, 0, nullptr, 0, nullptr);
+    rhi_commands::clearBuffer(m_fill, command, pairs.handle(), 16);
+    rhi_commands::resetCounter(m_fill, command, jobs.handle(), 4);
     VkMemoryBarrier barrier{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
     barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_HOST_WRITE_BIT;
     barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
-    rhi_commands::barriers(barrier_, command, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier,
+    rhi_commands::barriers(m_barrier, command, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier,
         0, nullptr, 0, nullptr);
     if (!caster_count || !job_budget)
     {
@@ -93,13 +93,13 @@ bool VsmCasterBinning::record(VkCommandBuffer command, uint32_t frame_slot, uint
         { params_buffer.handle(), 0, sizeof(params) },
         {         pairs.handle(), 0,   pairs.size() }
     };
-    return pass_.record(command, frame_slot, buffers, limits, (caster_count + 63) / 64, job_budget, error);
+    return m_pass.record(command, frame_slot, buffers, limits, (caster_count + 63) / 64, job_budget, error);
 }
 
 void VsmCasterBinning::destroy()
 {
-    pass_.destroy();
-    fill_ = nullptr;
-    barrier_ = nullptr;
+    m_pass.destroy();
+    m_fill = nullptr;
+    m_barrier = nullptr;
 }
 } // namespace xray::render::vulkan

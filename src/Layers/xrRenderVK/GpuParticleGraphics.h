@@ -22,7 +22,7 @@ public:
 
     VkDescriptorSetLayout particle_layout() const
     {
-        return bindings_.layout();
+        return m_bindings.layout();
     }
 
     bool begin_frame(uint32_t frame, xr_string& error);
@@ -63,19 +63,19 @@ private:
     };
 
     bool allocate_draw(uint32_t frame, const GpuParticleDrawParams& camera, const float* constants, Draw& draw, xr_string& error);
-    VkPhysicalDeviceMemoryProperties memory_{};
-    BufferResourceDispatch dispatch_{};
-    VkDevice device_{};
-    PFN_vkGetDeviceProcAddr get_{};
-    VkPhysicalDeviceLimits limits_{};
-    VkDescriptorSetLayout material_layout_{}, gbuffer_layout_{};
-    ScenePassDispatch api_{};
-    uint32_t draws_per_frame_{};
-    VkSampleCountFlagBits gbuffer_samples_{ VK_SAMPLE_COUNT_1_BIT };
-    GpuParticleCompute::Source source_;
-    GpuParticleDrawBindings bindings_;
-    xr_vector<xr_unique_ptr<Slot>> slots_;
-    xr_unordered_map<xr_string, xr_unique_ptr<GpuParticleDrawPass>> pipelines_;
-    GpuParticleDrawPass velocity_opaque_, velocity_transparent_;
+    VkPhysicalDeviceMemoryProperties m_memory{};
+    BufferResourceDispatch m_dispatch{};
+    VkDevice m_device{};
+    PFN_vkGetDeviceProcAddr m_get{};
+    VkPhysicalDeviceLimits m_limits{};
+    VkDescriptorSetLayout m_material_layout{}, m_gbuffer_layout{};
+    ScenePassDispatch m_api{};
+    uint32_t m_draws_per_frame{};
+    VkSampleCountFlagBits m_gbuffer_samples{ VK_SAMPLE_COUNT_1_BIT };
+    GpuParticleCompute::Source m_source;
+    GpuParticleDrawBindings m_bindings;
+    xr_vector<xr_unique_ptr<Slot>> m_slots;
+    xr_unordered_map<xr_string, xr_unique_ptr<GpuParticleDrawPass>> m_pipelines;
+    GpuParticleDrawPass m_velocity_opaque, m_velocity_transparent;
 };
 } // namespace xray::render::vulkan

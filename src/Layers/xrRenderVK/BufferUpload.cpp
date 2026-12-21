@@ -55,7 +55,7 @@ bool write_buffer(BufferResource& buffer, const void* data, size_t size, size_t 
     return buffer.write(0, data, size, error) && (size == padded_size || buffer.write(size, padding, padded_size - size, error));
 }
 
-constexpr VkMemoryPropertyFlags coherent_local = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+constexpr VkMemoryPropertyFlags COHERENT_LOCAL = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 
 bool has_coherent_unified_memory(const VkPhysicalDeviceMemoryProperties& memory)
 {
@@ -67,7 +67,7 @@ bool has_coherent_unified_memory(const VkPhysicalDeviceMemoryProperties& memory)
         if (type.propertyFlags & (VK_MEMORY_PROPERTY_PROTECTED_BIT | VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT))
             continue;
         ordinary_heaps |= 1u << type.heapIndex;
-        has_coherent_local_type |= (type.propertyFlags & coherent_local) == coherent_local;
+        has_coherent_local_type |= (type.propertyFlags & COHERENT_LOCAL) == COHERENT_LOCAL;
     }
     return has_coherent_local_type && (ordinary_heaps & (ordinary_heaps - 1)) == 0;
 }
@@ -96,7 +96,7 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool, const VkP
         // The consuming draw is submitted after these writes. Vulkan queue
         // submission makes coherent host writes visible to that draw.
         BufferResource direct;
-        if (direct.initialize(device, buffer_size, destination_usage, coherent_local, memory_properties, vk.buffer, error, pooled_destination) &&
+        if (direct.initialize(device, buffer_size, destination_usage, COHERENT_LOCAL, memory_properties, vk.buffer, error, pooled_destination) &&
             write_buffer(direct, data, size, padded_size, error))
         {
             result = std::move(direct);
@@ -109,9 +109,9 @@ bool upload_buffer(VkDevice device, VkQueue queue, VkCommandPool pool, const VkP
     for (const auto& entry : pending_uploads)
         pending_bytes += entry.staging.size();
     while (!pending_uploads.empty() &&
-        (pending_uploads.size() >= MaxPendingBufferUploads ||
-            buffer_size > MaxPendingBufferStagingBytes ||
-            pending_bytes > MaxPendingBufferStagingBytes - buffer_size))
+        (pending_uploads.size() >= MAX_PENDING_BUFFER_UPLOADS ||
+            buffer_size > MAX_PENDING_BUFFER_STAGING_BYTES ||
+            pending_bytes > MAX_PENDING_BUFFER_STAGING_BYTES - buffer_size))
     {
         PendingBufferUpload& oldest = pending_uploads.front();
         const VkResult waited = wait_upload(device, vk, oldest);

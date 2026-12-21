@@ -17,7 +17,7 @@ static_assert(sizeof(LevelVertex) == 64 && offsetof(LevelVertex, normal) == 12 &
 bool VisibilityPasses::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, const VkPhysicalDeviceLimits& limits, uint32_t slots, uint32_t batch_count,
     VkPipelineCache cache, const BindlessTextureTable& materials, const Source& source, xr_string& error, nvrhi::IDevice* rhi)
 {
-    slots_ = 0;
+    m_slots = 0;
     if (!device ||
         !get ||
         !slots ||
@@ -30,12 +30,12 @@ bool VisibilityPasses::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, 
         error = "invalid visibility compute limits";
         return false;
     }
-    clear_ = reinterpret_cast<PFN_vkCmdClearColorImage>(get(device, "vkCmdClearColorImage"));
-    barrier_ = reinterpret_cast<PFN_vkCmdPipelineBarrier>(get(device, "vkCmdPipelineBarrier"));
-    device_ = device;
-    create_view_ = reinterpret_cast<PFN_vkCreateImageView>(get(device, "vkCreateImageView"));
-    destroy_view_ = reinterpret_cast<PFN_vkDestroyImageView>(get(device, "vkDestroyImageView"));
-    if (!clear_ || !barrier_ || !create_view_ || !destroy_view_)
+    m_clear = reinterpret_cast<PFN_vkCmdClearColorImage>(get(device, "vkCmdClearColorImage"));
+    m_barrier = reinterpret_cast<PFN_vkCmdPipelineBarrier>(get(device, "vkCmdPipelineBarrier"));
+    m_device = device;
+    m_create_view = reinterpret_cast<PFN_vkCreateImageView>(get(device, "vkCreateImageView"));
+    m_destroy_view = reinterpret_cast<PFN_vkDestroyImageView>(get(device, "vkDestroyImageView"));
+    if (!m_clear || !m_barrier || !m_create_view || !m_destroy_view)
     {
         error = "visibility image commands unavailable";
         return false;
@@ -60,7 +60,7 @@ bool VisibilityPasses::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, 
     constexpr auto sampled = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     constexpr auto image = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     const uint32_t batch_slots = slots * batch_count;
-    if (!load(raster_, "vk/visibility_software_raster_alpha.cs.spv", batch_slots * 2, sizeof(visibility::SoftwareRasterParameters),
+    if (!load(m_raster, "vk/visibility_software_raster_alpha.cs.spv", batch_slots * 2, sizeof(visibility::SoftwareRasterParameters),
             {
                 { 0,                                   image },
                 { 1,                                  buffer },
@@ -71,20 +71,20 @@ bool VisibilityPasses::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, 
                 { 6, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER }
     },
             materials.layout()) ||
-        !load(filter_, "vk/visibility_forward.cs.spv", slots * 2, sizeof(uint32_t), { { 0, sampled }, { 1, buffer }, { 2, buffer } }, VK_NULL_HANDLE) ||
-        !load(resolve_, materials.cube_capacity() ? "vk/visibility_material_resolve_cube.cs.spv" : "vk/visibility_material_resolve.cs.spv", batch_slots,
+        !load(m_filter, "vk/visibility_forward.cs.spv", slots * 2, sizeof(uint32_t), { { 0, sampled }, { 1, buffer }, { 2, buffer } }, VK_NULL_HANDLE) ||
+        !load(m_resolve, materials.cube_capacity() ? "vk/visibility_material_resolve_cube.cs.spv" : "vk/visibility_material_resolve.cs.spv", batch_slots,
             sizeof(visibility::MaterialResolveParameters),
             { { 0, sampled }, { 1, buffer }, { 2, buffer }, { 3, buffer }, { 5, image }, { 6, image }, { 7, image } }, materials.layout()))
     {
-        raster_.destroy();
-        resolve_.destroy();
-        filter_.destroy();
+        m_raster.destroy();
+        m_resolve.destroy();
+        m_filter.destroy();
         return false;
     }
-    max_dispatch_ = { std::min(limits.maxComputeWorkGroupCount[0], 65535u), std::min(limits.maxComputeWorkGroupCount[1], 65535u) };
-    slots_ = slots;
-    batch_count_ = batch_count;
-    material_layout_ = materials.layout();
+    m_max_dispatch = { std::min(limits.maxComputeWorkGroupCount[0], 65535u), std::min(limits.maxComputeWorkGroupCount[1], 65535u) };
+    m_slots = slots;
+    m_batch_count = batch_count;
+    m_material_layout = materials.layout();
     return true;
 }
 
@@ -102,9 +102,9 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
     {
         return std::isfinite(value);
     };
-    if (frame.frame_index >= slots_ ||
+    if (frame.frame_index >= m_slots ||
         frame.frame_index >= 32 ||
-        batches.size() != batch_count_ ||
+        batches.size() != m_batch_count ||
         !entries.buffer ||
         !commands.buffer ||
         !targets.extent.width ||
@@ -112,7 +112,7 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
         targets.extent.width != frame.extent.width ||
         targets.extent.height != frame.extent.height ||
         !targets.id_sampler ||
-        materials.layout() != material_layout_ ||
+        materials.layout() != m_material_layout ||
         !std::all_of(camera.view_projection, camera.view_projection + 16, finite) ||
         !std::all_of(eye_and_steep, eye_and_steep + 4, finite) ||
         !finite(camera.viewport.origin[0]) ||
@@ -126,8 +126,8 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
         return false;
     }
     const auto draw_capacity = std::
-        min<VkDeviceSize>({ commands.range / sizeof(VkDrawIndexedIndirectCommand), entries.range / sizeof(visibility::DrawEntry), visibility::EntryCountLimit });
-    const auto dispatch_capacity = uint64_t(max_dispatch_.width) * max_dispatch_.height;
+        min<VkDeviceSize>({ commands.range / sizeof(VkDrawIndexedIndirectCommand), entries.range / sizeof(visibility::DrawEntry), visibility::ENTRY_COUNT_LIMIT });
+    const auto dispatch_capacity = uint64_t(m_max_dispatch.width) * m_max_dispatch.height;
     const auto mask_capacity = draw_mask.size() / sizeof(uint32_t);
     for (const auto& batch : batches)
     {
@@ -202,9 +202,9 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
     GraphBuffer filtered;
     if (direct &&
         (targets.filtered.range != commands.range ||
-            (commands.range / sizeof(VkDrawIndexedIndirectCommand) + 63) / 64 > max_dispatch_.width ||
-            (targets.extent.width + 7) / 8 > max_dispatch_.width ||
-            (targets.extent.height + 7) / 8 > max_dispatch_.height ||
+            (commands.range / sizeof(VkDrawIndexedIndirectCommand) + 63) / 64 > m_max_dispatch.width ||
+            (targets.extent.width + 7) / 8 > m_max_dispatch.width ||
+            (targets.extent.height + 7) / 8 > m_max_dispatch.height ||
             !import_buffer(targets.filtered, BufferUse::Undefined, filtered)))
         return false;
     // The full ID image is cleared before the first raster dispatch.
@@ -220,11 +220,11 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
             const VkClearColorValue zero{};
             VkClearColorValue far_depth{};
             far_depth.uint32[0] = 0x3f800000u;
-            clear_(command, graph.image_handle(ids), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &full_color);
+            m_clear(command, graph.image_handle(ids), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &full_color);
             for (const auto target : { targets.base_color, targets.normals, targets.surface })
                 if (target.image)
-                    clear_(command, target.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &full_color);
-            clear_(command, targets.depth.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &far_depth, 1, &full_color);
+                    m_clear(command, target.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &full_color);
+            m_clear(command, targets.depth.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &far_depth, 1, &full_color);
         });
     const auto clear_resource = [&](FrameImageGraph::Resource& resource)
     {
@@ -267,7 +267,7 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
                 {
                     const uint32_t initialize = 1 - phase;
                     const uint32_t count = static_cast<uint32_t>(commands.range / sizeof(VkDrawIndexedIndirectCommand));
-                    return filter_.record_mixed(cmd, frame.frame_index * 2 + phase,
+                    return m_filter.record_mixed(cmd, frame.frame_index * 2 + phase,
                         {
                             commands, targets.filtered
                     },
@@ -318,9 +318,9 @@ bool VisibilityPasses::record(const FrameRecordingContext& frame, const GpuLevel
             if (!graph.read(export_pass, resource, ImageUse::SampledGraphicsCompute, error))
                 return false;
     }
-    if (!graph.materialize_2d_image_views(pool, device_, create_view_, destroy_view_, error))
+    if (!graph.materialize_2d_image_views(pool, m_device, m_create_view, m_destroy_view, error))
         return false;
-    const bool recorded = graph.execute(frame.command_buffer, states, { barrier_ }, error, frame.command_queue_flags, frame.semaphore_handoff,
+    const bool recorded = graph.execute(frame.command_buffer, states, { m_barrier }, error, frame.command_queue_flags, frame.semaphore_handoff,
         FrameSubmissionGraph::Queue::Graphics);
     // A failed pass can still leave commands referencing the ID image.
     graph.retire_allocations(retirement, 1u << frame.frame_index);
@@ -332,10 +332,10 @@ bool VisibilityPasses::rasterize(VkCommandBuffer command, uint32_t slot, uint32_
     VkImageView ids, VkImageView depth, xr_string& error) const
 {
     const auto capacity = std::min<VkDeviceSize>({ draw_commands.range / sizeof(VkDrawIndexedIndirectCommand),
-        geometry.entries.range / sizeof(visibility::DrawEntry), visibility::EntryCountLimit });
-    if (slot >= slots_ ||
-        batch >= batch_count_ ||
-        materials.layout() != material_layout_ ||
+        geometry.entries.range / sizeof(visibility::DrawEntry), visibility::ENTRY_COUNT_LIMIT });
+    if (slot >= m_slots ||
+        batch >= m_batch_count ||
+        materials.layout() != m_material_layout ||
         !materials.set() ||
         parameters.material_count > materials.capacity() ||
         parameters.first_draw > capacity ||
@@ -350,9 +350,9 @@ bool VisibilityPasses::rasterize(VkCommandBuffer command, uint32_t slot, uint32_
         return true;
     }
     const uint32_t work_groups = parameters.draw_count;
-    const uint32_t groups_x = std::min(work_groups, max_dispatch_.width);
+    const uint32_t groups_x = std::min(work_groups, m_max_dispatch.width);
     const uint32_t groups_y = (work_groups - 1) / groups_x + 1;
-    if (groups_y > max_dispatch_.height)
+    if (groups_y > m_max_dispatch.height)
     {
         error = "visibility raster dispatch exceeds device limits";
         return false;
@@ -363,8 +363,8 @@ bool VisibilityPasses::rasterize(VkCommandBuffer command, uint32_t slot, uint32_
         { VK_NULL_HANDLE, depth, VK_IMAGE_LAYOUT_GENERAL }
     };
     parameters.write_ids = phase == RasterPhase::Id ? 1u : 0u;
-    const uint32_t descriptor_index = (slot * batch_count_ + batch) * 2 + parameters.write_ids;
-    return raster_.record_mixed(command, descriptor_index, buffers, images, &parameters, groups_x, groups_y, error, materials.binding(), draw_mask);
+    const uint32_t descriptor_index = (slot * m_batch_count + batch) * 2 + parameters.write_ids;
+    return m_raster.record_mixed(command, descriptor_index, buffers, images, &parameters, groups_x, groups_y, error, materials.binding(), draw_mask);
 }
 
 bool VisibilityPasses::resolve(VkCommandBuffer command, uint32_t slot, uint32_t batch, const Geometry& geometry, const VkDescriptorImageInfo& ids,
@@ -378,17 +378,17 @@ bool VisibilityPasses::resolve(VkCommandBuffer command, uint32_t slot, uint32_t 
     }
     const uint32_t groups_x = (extent.width - 1) / 8 + 1;
     const uint32_t groups_y = (extent.height - 1) / 8 + 1;
-    if (slot >= slots_ || batch >= batch_count_ || groups_x > max_dispatch_.width || groups_y > max_dispatch_.height)
+    if (slot >= m_slots || batch >= m_batch_count || groups_x > m_max_dispatch.width || groups_y > m_max_dispatch.height)
     {
         error = "visibility resolve dispatch exceeds device limits";
         return false;
     }
-    if (materials.layout() != material_layout_ || !materials.set() || parameters.material_count > materials.capacity())
+    if (materials.layout() != m_material_layout || !materials.set() || parameters.material_count > materials.capacity())
     {
         error = "invalid visibility material table";
         return false;
     }
-    return resolve_.record_mixed(command, slot * batch_count_ + batch,
+    return m_resolve.record_mixed(command, slot * m_batch_count + batch,
         {
             geometry.entries, geometry.indices, geometry.vertices
     },

@@ -43,11 +43,11 @@ bool VsmDemandPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkE
             error = "VSM demand input or output is unavailable";
             return false;
         }
-    device_ = device;
+    m_device = device;
 #define LOAD(field, type, name) field = proc<type>(device, get, name)
     auto update = proc<PFN_vkUpdateDescriptorSets>(device, get, "vkUpdateDescriptorSets");
-    LOAD(fill_, PFN_vkCmdFillBuffer, "vkCmdFillBuffer");
-    LOAD(barrier_, PFN_vkCmdPipelineBarrier, "vkCmdPipelineBarrier");
+    LOAD(m_fill, PFN_vkCmdFillBuffer, "vkCmdFillBuffer");
+    LOAD(m_barrier, PFN_vkCmdPipelineBarrier, "vkCmdPipelineBarrier");
 #undef LOAD
     const auto fail = [&](pcstr why)
     {
@@ -55,7 +55,7 @@ bool VsmDemandPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkE
         destroy();
         return false;
     };
-    if (!update || !fill_ || !barrier_)
+    if (!update || !m_fill || !m_barrier)
         return fail("VSM demand Vulkan procedures unavailable");
     const VkDescriptorSetLayoutBinding bindings[]{
         { 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
@@ -66,7 +66,7 @@ bool VsmDemandPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkE
     set_info.bindingCount = 3;
     set_info.pBindings = bindings;
     const uint32_t count = static_cast<uint32_t>(depths.size());
-    if (!sets_.initialize(rhi, device, get, set_info, count, 0))
+    if (!m_sets.initialize(rhi, device, get, set_info, count, 0))
         return fail("VSM demand descriptor allocation failed");
     for (uint32_t i = 0; i < count; ++i)
     {
@@ -75,32 +75,32 @@ bool VsmDemandPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkE
             { parameters[i]->handle(), 0, sizeof(VsmDemandParameters) },
             {     needed[i]->handle(), 0,           needed[i]->size() }
         };
-        sets_.write(update, i,
+        m_sets.write(update, i,
             {
                 { 0, image },
                 { 1, buffers[0], VK_DESCRIPTOR_TYPE_STORAGE_BUFFER },
                 { 2, buffers[1], VK_DESCRIPTOR_TYPE_STORAGE_BUFFER }
         });
     }
-    if (!kernel_.initialize(rhi, device, get, cache, sets_, 0, vsm_demand_shaders::Mark, sizeof(vsm_demand_shaders::Mark), error))
+    if (!m_kernel.initialize(rhi, device, get, cache, m_sets, 0, vsm_demand_shaders::Mark, sizeof(vsm_demand_shaders::Mark), error))
     {
         destroy();
         return false;
     }
-    extent_ = extent;
-    parameters_ = parameters;
-    needed_ = needed;
+    m_extent = extent;
+    m_parameters = parameters;
+    m_needed = needed;
     error.clear();
     return true;
 }
 
 bool VsmDemandPass::record(const FrameRecordingContext& frame, const VsmDemandParameters& params, xr_string& error) const
 {
-    if (!kernel_ ||
+    if (!m_kernel ||
         !frame.command_buffer ||
-        frame.image_index >= sets_.size() ||
-        frame.extent.width != extent_.width ||
-        frame.extent.height != extent_.height ||
+        frame.image_index >= m_sets.size() ||
+        frame.extent.width != m_extent.width ||
+        frame.extent.height != m_extent.height ||
         !params.axis ||
         params.axis > 65535 ||
         !params.levels ||
@@ -117,7 +117,7 @@ bool VsmDemandPass::record(const FrameRecordingContext& frame, const VsmDemandPa
     }
     const uint64_t pages = uint64_t(params.axis) * params.axis * params.levels;
     if (pages > UINT32_MAX ||
-        needed_[frame.image_index]->size() < pages * 4 ||
+        m_needed[frame.image_index]->size() < pages * 4 ||
         !std::all_of(params.inverse_view_projection, params.inverse_view_projection + 16,
             [](float value)
             {
@@ -138,21 +138,21 @@ bool VsmDemandPass::record(const FrameRecordingContext& frame, const VsmDemandPa
             error = "invalid VSM clipmap level";
             return false;
         }
-    if (!parameters_[frame.image_index]->write(0, &params, sizeof(params), error))
+    if (!m_parameters[frame.image_index]->write(0, &params, sizeof(params), error))
         return false;
-    rhi_commands::clearBuffer(fill_, frame.command_buffer, needed_[frame.image_index]->handle(), pages * 4);
+    rhi_commands::clearBuffer(m_fill, frame.command_buffer, m_needed[frame.image_index]->handle(), pages * 4);
     VkMemoryBarrier before{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
     before.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_HOST_WRITE_BIT;
     before.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
-    rhi_commands::barriers(barrier_, frame.command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
+    rhi_commands::barriers(m_barrier, frame.command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
         1, &before, 0, nullptr, 0, nullptr);
     const uint64_t stride = uint64_t(params.step) * 8;
-    kernel_.record(frame.command_buffer, sets_.binding(frame.image_index), nullptr, static_cast<uint32_t>((extent_.width + stride - 1) / stride),
-        static_cast<uint32_t>((extent_.height + stride - 1) / stride));
+    m_kernel.record(frame.command_buffer, m_sets.binding(frame.image_index), nullptr, static_cast<uint32_t>((m_extent.width + stride - 1) / stride),
+        static_cast<uint32_t>((m_extent.height + stride - 1) / stride));
     VkMemoryBarrier after{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
     after.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
     after.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT;
-    rhi_commands::barriers(barrier_, frame.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+    rhi_commands::barriers(m_barrier, frame.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &after, 0, nullptr, 0, nullptr);
     error.clear();
     return true;
@@ -160,11 +160,11 @@ bool VsmDemandPass::record(const FrameRecordingContext& frame, const VsmDemandPa
 
 void VsmDemandPass::destroy()
 {
-    kernel_.destroy();
-    device_ = VK_NULL_HANDLE;
-    extent_ = {};
-    sets_.clear();
-    parameters_.clear();
-    needed_.clear();
+    m_kernel.destroy();
+    m_device = VK_NULL_HANDLE;
+    m_extent = {};
+    m_sets.clear();
+    m_parameters.clear();
+    m_needed.clear();
 }
 } // namespace xray::render::vulkan

@@ -21,7 +21,7 @@ public:
 
     bool register_program(const ParticleEffectDef& definition, uint32_t& id, xr_string& error)
     {
-        return programs_.intern(definition, id, error);
+        return m_programs.intern(definition, id, error);
     }
 
     bool create(const ParticleEffectDef& definition, Handle& handle, xr_string& error);
@@ -38,7 +38,7 @@ public:
 
     void disable()
     {
-        enabled_ = false;
+        m_enabled = false;
     }
 
     bool visible_index(Handle handle, uint32_t& index) const;
@@ -57,10 +57,10 @@ private:
     Root* find(Handle handle);
     const Root* find(Handle handle) const;
     bool enqueue(Handle handle, fg::GpuPapiCommand command, bool lifecycle, xr_string& error);
-    GpuParticlePrograms& programs_;
-    GpuParticleCommands& commands_;
-    xr_vector<Root> roots_;
-    size_t first_free_{};
-    bool enabled_{ true };
+    GpuParticlePrograms& m_programs;
+    GpuParticleCommands& m_commands;
+    xr_vector<Root> m_roots;
+    size_t m_first_free{};
+    bool m_enabled{ true };
 };
 } // namespace xray::render::vulkan

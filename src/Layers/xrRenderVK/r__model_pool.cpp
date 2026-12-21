@@ -21,17 +21,17 @@ bool retirement_idle(VkDevice device, PFN_vkDeviceWaitIdle wait)
 
 IRenderVisual* VulkanLevelRender::model_Duplicate(IRenderVisual* visual)
 {
-    auto found = models_.find(visual);
-    const VulkanModelVisual* source = found == models_.end() ? nullptr : found->second.get();
+    auto found = m_models.find(visual);
+    const VulkanModelVisual* source = found == m_models.end() ? nullptr : found->second.get();
     if (!source)
-        for (const auto& entry : models_)
+        for (const auto& entry : m_models)
             if ((source = entry.second->find(visual)))
                 break;
     R_ASSERT2(source, "Vulkan duplication requires a live model instance");
     auto copy = xr_make_unique<VulkanModelVisual>(*source);
     IRenderVisual* result = copy.get();
-    models_.emplace(result, std::move(copy));
-    geometry_models_dirty_ = true;
+    m_models.emplace(result, std::move(copy));
+    m_geometry_models_dirty = true;
     return result;
 }
 
@@ -39,35 +39,35 @@ void VulkanLevelRender::model_Delete(IRenderVisual*& visual, bool discard)
 {
     if (!visual)
         return;
-    if (auto particle = particle_effects_.find(visual); particle != particle_effects_.end())
+    if (auto particle = m_particle_effects.find(visual); particle != m_particle_effects.end())
     {
-        if (game_device_)
-            game_device_->discard_model_draws(visual);
-        if (game_device_)
-            game_device_->retire(std::move(particle->second));
-        else if (device_ && wait_idle_)
-            R_ASSERT2(retirement_idle(device_, wait_idle_), "particle retirement requires a live device");
-        particle_effects_.erase(particle);
+        if (m_game_device)
+            m_game_device->discard_model_draws(visual);
+        if (m_game_device)
+            m_game_device->retire(std::move(particle->second));
+        else if (m_device && m_wait_idle)
+            R_ASSERT2(retirement_idle(m_device, m_wait_idle), "particle retirement requires a live device");
+        m_particle_effects.erase(particle);
         visual = nullptr;
         return;
     }
-    if (auto particle = particle_groups_.find(visual); particle != particle_groups_.end())
+    if (auto particle = m_particle_groups.find(visual); particle != m_particle_groups.end())
     {
-        if (game_device_)
-            game_device_->discard_model_draws(visual);
-        if (game_device_)
-            game_device_->retire(std::move(particle->second));
-        else if (device_ && wait_idle_)
-            R_ASSERT2(retirement_idle(device_, wait_idle_), "particle retirement requires a live device");
-        particle_groups_.erase(particle);
+        if (m_game_device)
+            m_game_device->discard_model_draws(visual);
+        if (m_game_device)
+            m_game_device->retire(std::move(particle->second));
+        else if (m_device && m_wait_idle)
+            R_ASSERT2(retirement_idle(m_device, m_wait_idle), "particle retirement requires a live device");
+        m_particle_groups.erase(particle);
         visual = nullptr;
         return;
     }
-    auto found = models_.find(visual);
-    R_ASSERT2(found != models_.end(), "Vulkan model deletion received an unknown visual");
-    model_visual_index_.clear();
-    if (game_device_)
-        game_device_->discard_model_draws(visual);
+    auto found = m_models.find(visual);
+    R_ASSERT2(found != m_models.end(), "Vulkan model deletion received an unknown visual");
+    m_model_visual_index.clear();
+    if (m_game_device)
+        m_game_device->discard_model_draws(visual);
     const bool pooled = !discard && !found->second->cache_name().empty();
     xr_vector<IKinematics*> doomed_skeletons;
     std::function<void(const VulkanModelVisual&)> collect_skeletons = [&](const VulkanModelVisual& node)
@@ -86,23 +86,23 @@ void VulkanLevelRender::model_Delete(IRenderVisual*& visual, bool discard)
     // Retain its per-frame pose buffers and descriptors; reuse waits on the
     // normal frame-slot fence before writing them. Attached marks still need
     // retirement because they are actually erased here.
-    for (auto it = wallmarks_.begin(); it != wallmarks_.end();)
+    for (auto it = m_wallmarks.begin(); it != m_wallmarks.end();)
         if (attached_mark(*it))
         {
-            if (game_device_)
-                game_device_->retire(std::move(it->model));
-            it = wallmarks_.erase(it);
+            if (m_game_device)
+                m_game_device->retire(std::move(it->model));
+            it = m_wallmarks.erase(it);
         }
         else
             ++it;
     if (pooled)
-        model_pool_.emplace(found->second->cache_name(), std::move(found->second));
-    else if (game_device_)
-        game_device_->retire(std::move(found->second));
-    else if (device_ && wait_idle_)
-        R_ASSERT2(retirement_idle(device_, wait_idle_), "model retirement requires idle frames");
-    models_.erase(found);
-    geometry_models_dirty_ = true;
+        m_model_pool.emplace(found->second->cache_name(), std::move(found->second));
+    else if (m_game_device)
+        m_game_device->retire(std::move(found->second));
+    else if (m_device && m_wait_idle)
+        R_ASSERT2(retirement_idle(m_device, m_wait_idle), "model retirement requires idle frames");
+    m_models.erase(found);
+    m_geometry_models_dirty = true;
     visual = nullptr;
 }
 
@@ -110,57 +110,57 @@ void VulkanLevelRender::models_Clear(bool)
 {
     // The engine calls models_Clear(false) while live objects still hold
     // visuals. As in CModelPool::ClearPool, only unused instances are evicted.
-    if (model_pool_.empty())
+    if (m_model_pool.empty())
         return;
-    if (game_device_)
-        for (auto& entry : model_pool_)
-            game_device_->retire(std::move(entry.second));
-    else if (device_ && wait_idle_)
-        R_ASSERT2(retirement_idle(device_, wait_idle_), "Vulkan model clear requires idle GPU frames");
-    model_pool_.clear();
-    geometry_models_dirty_ = true;
-    for (auto it = model_gpu_cache_.begin(); it != model_gpu_cache_.end();)
+    if (m_game_device)
+        for (auto& entry : m_model_pool)
+            m_game_device->retire(std::move(entry.second));
+    else if (m_device && m_wait_idle)
+        R_ASSERT2(retirement_idle(m_device, m_wait_idle), "Vulkan model clear requires idle GPU frames");
+    m_model_pool.clear();
+    m_geometry_models_dirty = true;
+    for (auto it = m_model_gpu_cache.begin(); it != m_model_gpu_cache.end();)
         if (it->second.expired())
-            it = model_gpu_cache_.erase(it);
+            it = m_model_gpu_cache.erase(it);
         else
             ++it;
 }
 
 void VulkanLevelRender::destroy_all_models()
 {
-    model_visual_index_.clear();
-    geometry_models_.clear();
-    geometry_models_dirty_ = true;
-    if (models_.empty() && model_pool_.empty() && model_bases_.empty() && particle_effects_.empty() && particle_groups_.empty())
+    m_model_visual_index.clear();
+    m_geometry_models.clear();
+    m_geometry_models_dirty = true;
+    if (m_models.empty() && m_model_pool.empty() && m_model_bases.empty() && m_particle_effects.empty() && m_particle_groups.empty())
     {
-        particle_catalog_.reset();
+        m_particle_catalog.reset();
         return;
     }
-    if (game_device_)
-        game_device_->discard_scene_draws();
-    if (game_device_)
-        R_ASSERT2(game_device_->wait_idle(), "Vulkan model teardown requires completed frames");
-    else if (device_ && wait_idle_)
-        R_ASSERT2(retirement_idle(device_, wait_idle_), "Vulkan model teardown requires idle GPU frames");
-    models_.clear();
-    particle_effects_.clear();
-    particle_groups_.clear();
-    particle_catalog_.reset();
-    model_pool_.clear();
-    model_bases_.clear();
-    model_gpu_cache_.clear();
+    if (m_game_device)
+        m_game_device->discard_scene_draws();
+    if (m_game_device)
+        R_ASSERT2(m_game_device->wait_idle(), "Vulkan model teardown requires completed frames");
+    else if (m_device && m_wait_idle)
+        R_ASSERT2(retirement_idle(m_device, m_wait_idle), "Vulkan model teardown requires idle GPU frames");
+    m_models.clear();
+    m_particle_effects.clear();
+    m_particle_groups.clear();
+    m_particle_catalog.reset();
+    m_model_pool.clear();
+    m_model_bases.clear();
+    m_model_gpu_cache.clear();
 }
 
 uint64_t VulkanLevelRender::model_geometry_bytes()
 {
-    if (geometry_models_dirty_)
+    if (m_geometry_models_dirty)
     {
-        geometry_models_.clear();
+        m_geometry_models.clear();
         xr_set<const GpuModel*> seen;
         const auto append = [&](const GpuModel* model)
         {
             if (model && seen.insert(model).second)
-                geometry_models_.push_back(model);
+                m_geometry_models.push_back(model);
         };
         const auto visit = [&](const auto& self, const VulkanModelVisual& visual) -> void
         {
@@ -173,19 +173,19 @@ uint64_t VulkanLevelRender::model_geometry_bytes()
             if (const auto* lod = visual.skeleton_lod())
                 self(self, *lod);
         };
-        for (const auto& entry : models_)
+        for (const auto& entry : m_models)
             visit(visit, *entry.second);
-        for (const auto& entry : model_bases_)
+        for (const auto& entry : m_model_bases)
             visit(visit, *entry.second);
-        for (const auto& entry : model_pool_)
+        for (const auto& entry : m_model_pool)
             visit(visit, *entry.second);
-        geometry_models_dirty_ = false;
+        m_geometry_models_dirty = false;
     }
 
     // Poses and other instance buffers can grow without changing the model
     // registry. Keep the per-frame byte count based on live allocations.
     uint64_t bytes = 0;
-    for (const auto* model : geometry_models_)
+    for (const auto* model : m_geometry_models)
         bytes += model->geometry_bytes();
     return bytes;
 }

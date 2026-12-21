@@ -51,7 +51,7 @@ public:
 
     void finish_draw()
     {
-        draw_ends_.push_back(packets_.size());
+        m_draw_ends.push_back(m_packets.size());
     }
 
     bool finish_upload(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, xr_string& error);
@@ -59,12 +59,12 @@ public:
 
     size_t motion_count() const
     {
-        return motion_count_;
+        return m_motion_count;
     }
 
     size_t pages_used() const
     {
-        return max_quads_ ? page_index_ + 1 : 0;
+        return m_max_quads ? m_page_index + 1 : 0;
     }
 
 private:
@@ -98,12 +98,12 @@ private:
         }
     };
 
-    xr_vector<VertexPage> pages_;
-    xr_vector<Packet> packets_;
-    xr_vector<size_t> draw_ends_;
-    BufferResource indices_;
-    size_t page_index_{}, motion_count_{};
-    u32 max_quads_{};
+    xr_vector<VertexPage> m_pages;
+    xr_vector<Packet> m_packets;
+    xr_vector<size_t> m_draw_ends;
+    BufferResource m_indices;
+    size_t m_page_index{}, m_motion_count{};
+    u32 m_max_quads{};
 };
 
 // particles_xadd.s replaces the serialized S_SET program with particle.ps.
@@ -142,7 +142,7 @@ public:
 
     u8 priority() const
     {
-        return priority_;
+        return m_priority;
     }
 
     bool has_active_distortion() const;
@@ -151,14 +151,14 @@ public:
 
     const ParticleEffectDef& definition() const
     {
-        return *def_;
+        return *m_def;
     }
 
     Fvector particle_world_position(const PAPI::Particle& particle) const;
 
     int particle_handle() const
     {
-        return effect_;
+        return m_effect;
     }
 
     // Attach before Play; CPU simulation remains active until GPU rendering
@@ -168,7 +168,7 @@ public:
 
     u64 gpu_emitter_handle() const
     {
-        return gpu_emitter_;
+        return m_gpu_emitter;
     }
 
     bool gpu_visible_index(u32& index) const;
@@ -177,12 +177,12 @@ public:
 
     bool gpu_water_contact() const
     {
-        return water_contact_;
+        return m_water_contact;
     }
 
     const Fmatrix& gpu_water_plane() const
     {
-        return water_plane_;
+        return m_water_plane;
     }
 
     void append_gpu_visible(xr_vector<u32>& roots) const;
@@ -194,7 +194,7 @@ public:
 
     vis_data& getVisData() override
     {
-        return visibility_;
+        return m_visibility;
     }
 
     IParticleCustom* dcast_ParticleCustom() override
@@ -212,8 +212,8 @@ public:
 
     void set_water_plane(const Fmatrix& plane)
     {
-        water_plane_.set(plane);
-        ++geometry_revision_;
+        m_water_plane.set(plane);
+        ++m_geometry_revision;
     }
 
     void UpdateParent(const Fmatrix& m, const Fvector& velocity, BOOL transform) override;
@@ -223,36 +223,36 @@ public:
 
     BOOL IsPlaying() override
     {
-        return playing_;
+        return m_playing;
     }
 
     bool simulation_active() const
     {
-        return playing_;
+        return m_playing;
     }
 
     u32 ParticlesCount() override;
 
     float GetTimeLimit() override
     {
-        return def_->time_limit;
+        return m_def->time_limit;
     }
 
     const shared_str Name() override
     {
-        return def_->name.c_str();
+        return m_def->name.c_str();
     }
 
     void SetHudMode(BOOL value) override;
 
     BOOL GetHudMode() override
     {
-        return hud_;
+        return m_hud;
     }
 #ifdef DEBUG
     shared_str getDebugName() override
     {
-        return def_->name.c_str();
+        return m_def->name.c_str();
     }
 #endif
 
@@ -260,45 +260,45 @@ private:
     friend class ParticleForwardUpload;
     static void on_birth(void* owner, u32, PAPI::Particle& particle, u32);
     static void on_dead(void* owner, u32, PAPI::Particle& particle, u32);
-    xr_shared_ptr<const ParticleCatalog> catalog_;
-    const ParticleEffectDef* def_{};
-    vis_data visibility_;
-    Fmatrix water_plane_;
-    bool water_contact_{};
+    xr_shared_ptr<const ParticleCatalog> m_catalog;
+    const ParticleEffectDef* m_def{};
+    vis_data m_visibility;
+    Fmatrix m_water_plane;
+    bool m_water_contact{};
     void project_water_center(Fvector& center) const;
-    Fvector initial_position_;
-    Fmatrix transform_;
-    Fmatrix gpu_parent_;
-    Fvector gpu_parent_velocity_{};
-    bool gpu_parent_valid_{}, gpu_parent_local_{};
-    GpuParticleEmitters* gpu_emitters_{};
-    u64 gpu_emitter_{};
+    Fvector m_initial_position;
+    Fmatrix m_transform;
+    Fmatrix m_gpu_parent;
+    Fvector m_gpu_parent_velocity{};
+    bool m_gpu_parent_valid{}, m_gpu_parent_local{};
+    GpuParticleEmitters* m_gpu_emitters{};
+    u64 m_gpu_emitter{};
     void gpu_emitter_failed(const xr_string& error);
-    bool playing_{}, deferred_{}, hud_{};
-    float elapsed_{};
-    u32 remainder_{};
-    int effect_{ -1 }, actions_{ -1 };
-    VkDevice device_{};
-    VkPhysicalDeviceMemoryProperties memory_{};
-    BufferResourceDispatch dispatch_{};
-    GameTextureFactory* textures_{};
-    DeferredPass* pass_{};
-    VkDescriptorSet material_{};
-    xr_string material_name_;
+    bool m_playing{}, m_deferred{}, m_hud{};
+    float m_elapsed{};
+    u32 m_remainder{};
+    int m_effect{ -1 }, m_actions{ -1 };
+    VkDevice m_device{};
+    VkPhysicalDeviceMemoryProperties m_memory{};
+    BufferResourceDispatch m_dispatch{};
+    GameTextureFactory* m_textures{};
+    DeferredPass* m_pass{};
+    VkDescriptorSet m_material{};
+    xr_string m_material_name;
 
     struct ShaderPair
     {
         xr_string vertex, fragment;
     };
 
-    std::array<ShaderPair, 2> shaders_;
-    mutable DeferredPass::GeometryPipelineRef transparent_pipeline_;
-    int blend_mode_{ -1 };
-    int alpha_ref_{ 128 };
-    bool screen_set_{}, distortion_{};
-    u8 priority_{ 1 };
-    TextureMatrixSet matrices_;
-    std::function<void(bool, PAPI::Particle&, u32)> events_;
+    std::array<ShaderPair, 2> m_shaders;
+    mutable DeferredPass::GeometryPipelineRef m_transparent_pipeline;
+    int m_blend_mode{ -1 };
+    int m_alpha_ref{ 128 };
+    bool m_screen_set{}, m_distortion{};
+    u8 m_priority{ 1 };
+    TextureMatrixSet m_matrices;
+    std::function<void(bool, PAPI::Particle&, u32)> m_events;
 
     struct Buffers
     {
@@ -332,10 +332,10 @@ private:
         GeometryPhase phase) const;
     bool record_forward(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], VkBuffer vertices, VkBuffer indices,
         u32 index_count, s32 vertex_base) const;
-    std::array<Buffers, FrameContext::FramesInFlight> buffers_;
-    u64 geometry_revision_{};
-    xr_vector<u64> particle_ids_;
-    u64 next_particle_id_{ 1 };
+    std::array<Buffers, FrameContext::FRAMES_IN_FLIGHT> m_buffers;
+    u64 m_geometry_revision{};
+    xr_vector<u64> m_particle_ids;
+    u64 m_next_particle_id{ 1 };
 };
 
 class VulkanParticleGroup final : public IRenderVisual,
@@ -352,7 +352,7 @@ public:
 
     const auto& effects() const
     {
-        return effects_;
+        return m_effects;
     }
 
     void visit_effects(const std::function<void(const VulkanParticleEffect&)>& visit) const;
@@ -361,12 +361,12 @@ public:
 
     size_t triggered_count() const
     {
-        return triggered_.size();
+        return m_triggered.size();
     }
 
     size_t related_count(size_t root) const
     {
-        return root < related_.size() ? related_[root].size() : 0;
+        return root < m_related.size() ? m_related[root].size() : 0;
     }
 
     bool record(const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], const Fvector& right, const Fvector& up, bool hud,
@@ -391,12 +391,12 @@ public:
 
     vis_data& getVisData() override
     {
-        return visibility_;
+        return m_visibility;
     }
 
     IRenderVisual* getSubModel(u8 index) override
     {
-        return index < effects_.size() ? effects_[index].get() : nullptr;
+        return index < m_effects.size() ? m_effects[index].get() : nullptr;
     }
 
     IParticleCustom* dcast_ParticleCustom() override
@@ -414,41 +414,41 @@ public:
 
     BOOL IsPlaying() override
     {
-        return playing_;
+        return m_playing;
     }
 
     u32 ParticlesCount() override;
 
     float GetTimeLimit() override
     {
-        return def_->time_limit;
+        return m_def->time_limit;
     }
 
     const shared_str Name() override
     {
-        return def_->name.c_str();
+        return m_def->name.c_str();
     }
 
     void SetHudMode(BOOL value) override;
 
     BOOL GetHudMode() override
     {
-        return hud_;
+        return m_hud;
     }
 #ifdef DEBUG
     shared_str getDebugName() override
     {
-        return def_->name.c_str();
+        return m_def->name.c_str();
     }
 #endif
 
 private:
     size_t spawn(const xr_string& name, const Fvector& position, const Fvector& velocity, bool related, size_t root);
     void on_particle(size_t index, bool birth, PAPI::Particle& particle, u32 particle_index);
-    xr_shared_ptr<const ParticleCatalog> catalog_;
-    const ParticleGroupDef* def_{};
-    xr_vector<xr_unique_ptr<VulkanParticleEffect>> effects_;
-    xr_vector<ParticleGroupEntryPhase> entry_phases_;
+    xr_shared_ptr<const ParticleCatalog> m_catalog;
+    const ParticleGroupDef* m_def{};
+    xr_vector<xr_unique_ptr<VulkanParticleEffect>> m_effects;
+    xr_vector<ParticleGroupEntryPhase> m_entry_phases;
 
     struct Triggered
     {
@@ -472,19 +472,19 @@ private:
         } kind{ Kind::Free };
     };
 
-    xr_vector<Triggered> triggered_;
-    xr_vector<Pending> pending_;
-    xr_vector<xr_vector<size_t>> related_;
-    Fmatrix parent_;
-    bool transform_parent_{};
-    VkDevice device_{};
-    VkPhysicalDeviceMemoryProperties memory_{};
-    BufferResourceDispatch dispatch_{};
-    GameTextureFactory* textures_{};
-    DeferredPass* pass_{};
-    vis_data visibility_;
-    Fvector initial_position_;
-    float time_{};
-    bool playing_{}, deferred_{}, hud_{};
+    xr_vector<Triggered> m_triggered;
+    xr_vector<Pending> m_pending;
+    xr_vector<xr_vector<size_t>> m_related;
+    Fmatrix m_parent;
+    bool m_transform_parent{};
+    VkDevice m_device{};
+    VkPhysicalDeviceMemoryProperties m_memory{};
+    BufferResourceDispatch m_dispatch{};
+    GameTextureFactory* m_textures{};
+    DeferredPass* m_pass{};
+    vis_data m_visibility;
+    Fvector m_initial_position;
+    float m_time{};
+    bool m_playing{}, m_deferred{}, m_hud{};
 };
 } // namespace xray::render::vulkan

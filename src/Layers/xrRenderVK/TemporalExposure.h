@@ -29,18 +29,18 @@ public:
 
     bool history_valid() const
     {
-        return history_valid_;
+        return m_history_valid;
     }
 
     void commit_frame()
     {
-        history_valid_ = recorded_;
-        recorded_ = false;
+        m_history_valid = m_recorded;
+        m_recorded = false;
     }
 
     void reset_history()
     {
-        history_valid_ = recorded_ = false;
+        m_history_valid = m_recorded = false;
     }
 
     bool record(const FrameRecordingContext& frame);
@@ -49,51 +49,51 @@ public:
 
     bool ready() const
     {
-        return bool(pipeline_) && bool(histogram_pipeline_);
+        return bool(m_pipeline) && bool(m_histogram_pipeline);
     }
 
     VkImage image() const
     {
-        return image_;
+        return m_image;
     }
 
     VkImageView view() const
     {
-        return view_;
+        return m_view;
     }
 
     VkSampler sampler() const
     {
-        return sampler_;
+        return m_sampler;
     }
 
     void destroy();
 
 private:
-    VkDevice device_{};
-    VkImage image_{};
-    VkDeviceMemory memory_{};
-    VkImageView view_{};
-    VkSampler sampler_{};
-    VkBuffer histogram_{};
-    VkDeviceMemory histogram_memory_{};
-    FrameBindings sets_;
-    FrameKernel pipeline_{};
-    xr_vector<VkImageView> bound_scene_views_;
-    FrameDispatch images_{};
-    FrameImagePool* image_pool_{};
-    FrameImageSharing sharing_{};
-    float middle_gray_{ 1.f };
-    float amount_{ 1.f };
-    float low_luminance_{ 0.1f };
-    float blend_{ 1.f };
-    bool history_valid_{};
-    bool recorded_{};
-    PFN_vkDestroySampler destroy_sampler_{};
-    PFN_vkDestroyBuffer destroy_buffer_{};
-    PFN_vkUpdateDescriptorSets update_sets_{};
-    PFN_vkCmdFillBuffer fill_buffer_{};
-    PFN_vkCmdPipelineBarrier barrier_{};
-    FrameKernel histogram_pipeline_{};
+    VkDevice m_device{};
+    VkImage m_image{};
+    VkDeviceMemory m_memory{};
+    VkImageView m_view{};
+    VkSampler m_sampler{};
+    VkBuffer m_histogram{};
+    VkDeviceMemory m_histogram_memory{};
+    FrameBindings m_sets;
+    FrameKernel m_pipeline{};
+    xr_vector<VkImageView> m_bound_scene_views;
+    FrameDispatch m_images{};
+    FrameImagePool* m_image_pool{};
+    FrameImageSharing m_sharing{};
+    float m_middle_gray{ 1.f };
+    float m_amount{ 1.f };
+    float m_low_luminance{ 0.1f };
+    float m_blend{ 1.f };
+    bool m_history_valid{};
+    bool m_recorded{};
+    PFN_vkDestroySampler m_destroy_sampler{};
+    PFN_vkDestroyBuffer m_destroy_buffer{};
+    PFN_vkUpdateDescriptorSets m_update_sets{};
+    PFN_vkCmdFillBuffer m_fill_buffer{};
+    PFN_vkCmdPipelineBarrier m_barrier{};
+    FrameKernel m_histogram_pipeline{};
 };
 } // namespace xray::render::vulkan

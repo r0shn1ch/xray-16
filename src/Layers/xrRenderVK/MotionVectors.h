@@ -37,17 +37,17 @@ public:
 
     bool current_view_valid() const
     {
-        return current_view_valid_;
+        return m_current_view_valid;
     }
 
     bool history_valid() const
     {
-        return history_valid_;
+        return m_history_valid;
     }
 
     const float* previous_view_projection() const
     {
-        return previous_vp_.data();
+        return m_previous_vp.data();
     }
 
     bool record(const FrameRecordingContext& frame, xr_string* error = nullptr) const;
@@ -57,17 +57,17 @@ public:
 
     bool ready() const
     {
-        return bool(pipeline_);
+        return bool(m_pipeline);
     }
 
     VkFormat format() const
     {
-        return format_;
+        return m_format;
     }
 
     bool color_attachment_ready() const
     {
-        return color_attachment_ready_;
+        return m_color_attachment_ready;
     }
 
     void destroy();
@@ -81,24 +81,24 @@ private:
     };
 
     bool create_target(Target& target, xr_string& error);
-    VkDevice device_{};
-    VkExtent2D extent_{};
-    VkFormat format_{ VK_FORMAT_UNDEFINED };
-    bool color_attachment_ready_{};
-    VkPhysicalDeviceMemoryProperties memory_{};
-    FrameDispatch images_{};
-    FrameImagePool* image_pool_{};
-    FrameImageSharing sharing_{};
-    xr_vector<Target> targets_;
-    xr_vector<VkImage> depth_images_;
-    std::array<float, 16> current_vp_{};
-    std::array<float, 16> current_inverse_{};
-    std::array<float, 16> previous_vp_{};
-    bool current_view_valid_{};
-    bool history_valid_{};
-    VkSampler sampler_{};
-    FrameBindings sets_;
-    FrameKernel pipeline_{};
-    PFN_vkDestroySampler destroy_sampler_{};
+    VkDevice m_device{};
+    VkExtent2D m_extent{};
+    VkFormat m_format{ VK_FORMAT_UNDEFINED };
+    bool m_color_attachment_ready{};
+    VkPhysicalDeviceMemoryProperties m_memory{};
+    FrameDispatch m_images{};
+    FrameImagePool* m_image_pool{};
+    FrameImageSharing m_sharing{};
+    xr_vector<Target> m_targets;
+    xr_vector<VkImage> m_depth_images;
+    std::array<float, 16> m_current_vp{};
+    std::array<float, 16> m_current_inverse{};
+    std::array<float, 16> m_previous_vp{};
+    bool m_current_view_valid{};
+    bool m_history_valid{};
+    VkSampler m_sampler{};
+    FrameBindings m_sets;
+    FrameKernel m_pipeline{};
+    PFN_vkDestroySampler m_destroy_sampler{};
 };
 } // namespace xray::render::vulkan

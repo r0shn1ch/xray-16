@@ -28,10 +28,10 @@ public:
 
     void destroy()
     {
-        pass_.destroy();
+        m_pass.destroy();
     }
 
 private:
-    StorageComputePass pass_;
+    StorageComputePass m_pass;
 };
 } // namespace xray::render::vulkan

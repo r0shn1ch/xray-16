@@ -71,18 +71,18 @@ bool GpuParticleCompute::initialize_from_source(VkDevice device, PFN_vkGetDevice
             desc.debugName = name;
             return nvrhi_device->createBuffer(desc);
         };
-        constants_ = uniform(32, "Particle parameters");
-        planes_ = uniform(96, "Particle visibility");
-        if (!constants_ || !planes_)
+        m_constants = uniform(32, "Particle parameters");
+        m_planes = uniform(96, "Particle visibility");
+        if (!m_constants || !m_planes)
         {
             error = "NVRHI particle constants unavailable";
             destroy();
             return false;
         }
-        for (size_t i = 0; i < kernels_.size(); ++i)
+        for (size_t i = 0; i < m_kernels.size(); ++i)
         {
             const auto pass = static_cast<Pass>(i);
-            auto& kernel = kernels_[i];
+            auto& kernel = m_kernels[i];
             nvrhi::ShaderDesc desc;
             desc.shaderType = nvrhi::ShaderType::Compute;
             desc.debugName = names[i];
@@ -110,8 +110,8 @@ bool GpuParticleCompute::initialize_from_source(VkDevice device, PFN_vkGetDevice
                 return false;
             }
         }
-        nvrhi_device_ = nvrhi_device;
-        max_groups_ = std::min(limits.maxComputeWorkGroupCount[0], 65535u);
+        m_nvrhi_device = nvrhi_device;
+        m_max_groups = std::min(limits.maxComputeWorkGroupCount[0], 65535u);
     }
     catch (const std::exception& exception)
     {
@@ -140,19 +140,19 @@ bool GpuParticleCompute::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
             bindings.push_back({ i, i < uniforms ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER });
         return bindings;
     };
-    if (!init_.initialize(device, get, slots, layout(5, 1), 0, limits.maxStorageBufferRange, limits.maxUniformBufferRange, cache, shaders[0].code,
+    if (!m_init.initialize(device, get, slots, layout(5, 1), 0, limits.maxStorageBufferRange, limits.maxUniformBufferRange, cache, shaders[0].code,
             shaders[0].bytes, error) ||
-        !simulate_.initialize(device, get, slots, layout(14, 1), 0, limits.maxStorageBufferRange, limits.maxUniformBufferRange, cache, shaders[1].code,
+        !m_simulate.initialize(device, get, slots, layout(14, 1), 0, limits.maxStorageBufferRange, limits.maxUniformBufferRange, cache, shaders[1].code,
             shaders[1].bytes, error) ||
-        !compact_.initialize(device, get, slots, layout(10, 2), 0, limits.maxStorageBufferRange, limits.maxUniformBufferRange, cache, shaders[2].code,
+        !m_compact.initialize(device, get, slots, layout(10, 2), 0, limits.maxStorageBufferRange, limits.maxUniformBufferRange, cache, shaders[2].code,
             shaders[2].bytes, error) ||
-        !capture_motion_.initialize(device, get, slots, layout(3, 1), 0, limits.maxStorageBufferRange, limits.maxUniformBufferRange, cache, shaders[3].code,
+        !m_capture_motion.initialize(device, get, slots, layout(3, 1), 0, limits.maxStorageBufferRange, limits.maxUniformBufferRange, cache, shaders[3].code,
             shaders[3].bytes, error))
     {
         destroy();
         return false;
     }
-    max_groups_ = std::min(limits.maxComputeWorkGroupCount[0], 65535u);
+    m_max_groups = std::min(limits.maxComputeWorkGroupCount[0], 65535u);
     error.clear();
     return true;
 }
@@ -160,17 +160,17 @@ bool GpuParticleCompute::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
 bool GpuParticleCompute::record(Pass pass, VkCommandBuffer command, uint32_t slot, const xr_vector<VkDescriptorBufferInfo>& buffers, uint32_t groups,
     xr_string& error) const
 {
-    if (!groups || groups > max_groups_)
+    if (!groups || groups > m_max_groups)
     {
         error = "invalid GPU particle compute group count";
         return false;
     }
     switch (pass)
     {
-    case Pass::Initialize:    return init_.record(command, slot, buffers, nullptr, groups, 1, error);
-    case Pass::Simulate:      return simulate_.record(command, slot, buffers, nullptr, groups, 1, error);
-    case Pass::Compact:       return compact_.record(command, slot, buffers, nullptr, groups, 1, error);
-    case Pass::CaptureMotion: return capture_motion_.record(command, slot, buffers, nullptr, groups, 1, error);
+    case Pass::Initialize:    return m_init.record(command, slot, buffers, nullptr, groups, 1, error);
+    case Pass::Simulate:      return m_simulate.record(command, slot, buffers, nullptr, groups, 1, error);
+    case Pass::Compact:       return m_compact.record(command, slot, buffers, nullptr, groups, 1, error);
+    case Pass::CaptureMotion: return m_capture_motion.record(command, slot, buffers, nullptr, groups, 1, error);
     }
     error = "invalid GPU particle compute pass";
     return false;
@@ -180,12 +180,12 @@ bool GpuParticleCompute::record_nvrhi(Pass pass, nvrhi::ICommandList& command, c
     const GpuParticleBuffers& buffers, uint32_t groups, xr_string& error)
 {
     const auto& items = GpuParticleBuffers::bindings(pass);
-    if (!uses_nvrhi() || items.empty() || !constants || constant_bytes != 32 || !groups || groups > max_groups_ || (pass == Pass::Compact && !planes))
+    if (!uses_nvrhi() || items.empty() || !constants || constant_bytes != 32 || !groups || groups > m_max_groups || (pass == Pass::Compact && !planes))
     {
         error = "invalid NVRHI particle dispatch";
         return false;
     }
-    auto& kernel = kernels_[static_cast<size_t>(pass)];
+    auto& kernel = m_kernels[static_cast<size_t>(pass)];
     std::array<nvrhi::IBuffer*, 13> handles{};
     try
     {
@@ -204,14 +204,14 @@ bool GpuParticleCompute::record_nvrhi(Pass pass, nvrhi::ICommandList& command, c
         if (!kernel.bindings || handles != kernel.bound)
         {
             nvrhi::BindingSetDesc descriptor;
-            descriptor.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, constants_));
+            descriptor.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, m_constants));
             uint32_t slot = 1;
             if (pass == Pass::Compact)
-                descriptor.addItem(nvrhi::BindingSetItem::ConstantBuffer(slot++, planes_));
+                descriptor.addItem(nvrhi::BindingSetItem::ConstantBuffer(slot++, m_planes));
             for (size_t i = 0; i < items.size(); ++i, ++slot)
                 descriptor.addItem(items[i].writable ? nvrhi::BindingSetItem::RawBuffer_UAV(slot, handles[i]) :
                                                        nvrhi::BindingSetItem::RawBuffer_SRV(slot, handles[i]));
-            kernel.bindings = nvrhi_device_->createBindingSet(descriptor, kernel.layout);
+            kernel.bindings = m_nvrhi_device->createBindingSet(descriptor, kernel.layout);
             if (!kernel.bindings)
             {
                 error = "NVRHI particle binding creation failed";
@@ -219,9 +219,9 @@ bool GpuParticleCompute::record_nvrhi(Pass pass, nvrhi::ICommandList& command, c
             }
             kernel.bound = handles;
         }
-        command.writeBuffer(constants_, constants, constant_bytes);
+        command.writeBuffer(m_constants, constants, constant_bytes);
         if (pass == Pass::Compact)
-            command.writeBuffer(planes_, planes, 96);
+            command.writeBuffer(m_planes, planes, 96);
         command.setComputeState(nvrhi::ComputeState().setPipeline(kernel.pipeline).addBindingSet(kernel.bindings));
         command.dispatch(groups);
     }
@@ -236,14 +236,14 @@ bool GpuParticleCompute::record_nvrhi(Pass pass, nvrhi::ICommandList& command, c
 
 void GpuParticleCompute::destroy()
 {
-    kernels_ = {};
-    constants_ = nullptr;
-    planes_ = nullptr;
-    nvrhi_device_ = nullptr;
-    capture_motion_.destroy();
-    compact_.destroy();
-    simulate_.destroy();
-    init_.destroy();
-    max_groups_ = 0;
+    m_kernels = {};
+    m_constants = nullptr;
+    m_planes = nullptr;
+    m_nvrhi_device = nullptr;
+    m_capture_motion.destroy();
+    m_compact.destroy();
+    m_simulate.destroy();
+    m_init.destroy();
+    m_max_groups = 0;
 }
 } // namespace xray::render::vulkan

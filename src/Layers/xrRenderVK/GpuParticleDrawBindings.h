@@ -37,25 +37,25 @@ public:
 
     VkDescriptorSet set(uint32_t slot) const
     {
-        return slot < sets_.size() ? sets_[slot] : VK_NULL_HANDLE;
+        return slot < m_sets.size() ? m_sets[slot] : VK_NULL_HANDLE;
     }
 
     VkDescriptorSetLayout layout() const
     {
-        return sets_.pipelineLayoutBinding();
+        return m_sets.pipelineLayoutBinding();
     }
 
     nvrhi::IBindingLayout* ownedLayout() const
     {
-        return sets_.ownedLayout();
+        return m_sets.ownedLayout();
     }
 
     void destroy();
 
 private:
-    VkDevice device_{};
-    StreamingBindings sets_;
-    VkDeviceSize max_storage_{}, max_uniform_{}, uniform_alignment_{};
-    PFN_vkCmdBindDescriptorSets bind_{};
+    VkDevice m_device{};
+    StreamingBindings m_sets;
+    VkDeviceSize m_max_storage{}, m_max_uniform{}, m_uniform_alignment{};
+    PFN_vkCmdBindDescriptorSets m_bind{};
 };
 } // namespace xray::render::vulkan

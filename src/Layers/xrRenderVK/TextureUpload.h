@@ -79,13 +79,13 @@ struct TextureStagingBuffer
 
 struct TextureStagingCache
 {
-    static constexpr std::array<VkDeviceSize, 4> capacities{
+    static constexpr std::array<VkDeviceSize, 4> CAPACITIES{
         256u * 1024u,
         1024u * 1024u,
         2u * 1024u * 1024u,
         8u * 1024u * 1024u,
     };
-    std::array<TextureStagingBuffer, capacities.size()> idle;
+    std::array<TextureStagingBuffer, CAPACITIES.size()> idle;
 };
 
 enum class TextureConsumer : uint32_t

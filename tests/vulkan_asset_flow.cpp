@@ -507,7 +507,7 @@ int main()
     assert(!textures.retain_ui(dynamic_ui, ui_pass));
     assert(!textures.update_ui_pixels(dynamic_ui, ui_pixel.data(), 1, 1, error));
 
-    std::array<xr_string, SurfaceMaterialTextureCount> surface_names;
+    std::array<xr_string, SURFACE_MATERIAL_TEXTURE_COUNT> surface_names;
     surface_names.fill("fixture");
     SurfaceParameters surface_parameters{};
     VkDescriptorSet surface_wrap{}, surface_clamp{};
@@ -523,7 +523,7 @@ int main()
     textures.release_terrain_material(surface_clamp, pass);
     // All surface slots retain their own DDS across a reload. The key must
     // also distinguish a changed slot and per-material surface factors.
-    std::array<xr_string, SurfaceMaterialTextureCount> distinct_names{};
+    std::array<xr_string, SURFACE_MATERIAL_TEXTURE_COUNT> distinct_names{};
     for (size_t role = 0; role < distinct_names.size(); ++role)
     {
         distinct_names[role] = "surface_role_" + xr_to_string(role);
@@ -537,7 +537,7 @@ int main()
         assert(gli::save_dds(packed, packed_dds));
         save(directory / "pbr_color_space.dds", Bytes(packed_dds.begin(), packed_dds.end()));
         FS.rescan_path(FS.get_path("$level$")->m_Path, false);
-        std::array<xr_string, SurfaceMaterialTextureCount> names;
+        std::array<xr_string, SURFACE_MATERIAL_TEXTURE_COUNT> names;
         names.fill("fixture");
         names[19] = "pbr_color_space";
         SurfaceParameters parameters;
@@ -1130,7 +1130,7 @@ int main()
                 assert(updated && updated_address == addresses[0] && model_ray_updates == updates_before + 1);
             }
             const auto before = draws;
-            for (unsigned slot = 0; slot < FrameContext::FramesInFlight; ++slot)
+            for (unsigned slot = 0; slot < FrameContext::FRAMES_IN_FLIGHT; ++slot)
             {
                 frame.frame_index = slot;
                 if (type >= 3)
@@ -1138,7 +1138,7 @@ int main()
                 else
                     assert(gpu->record(frame, pass, mvp, nullptr, 0, error));
             }
-            assert(draws == before + FrameContext::FramesInFlight);
+            assert(draws == before + FrameContext::FRAMES_IN_FLIGHT);
             auto copy = xr_make_unique<VulkanModelVisual>(*visual);
             if (type >= 3)
             {
@@ -1152,7 +1152,7 @@ int main()
                 const auto pool_frees = descriptor_frees;
                 const auto pool_destroys = buffers_destroyed;
                 visual->reset_instance_state(); // Return/reuse keeps GPU pose ownership.
-                for (unsigned slot = 0; slot < FrameContext::FramesInFlight; ++slot)
+                for (unsigned slot = 0; slot < FrameContext::FRAMES_IN_FLIGHT; ++slot)
                 {
                     frame.frame_index = slot;
                     assert(gpu->record_animated(frame, pass, mvp, *visual->skeleton(), error));

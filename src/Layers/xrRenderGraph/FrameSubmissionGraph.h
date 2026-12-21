@@ -25,8 +25,8 @@ public:
     };
     using QueueFamily = uint32_t;
     using Pass = uint32_t;
-    static constexpr Pass InvalidPass = UINT32_MAX;
-    static constexpr QueueFamily InvalidQueueFamily = UINT32_MAX;
+    static constexpr Pass INVALID_PASS = UINT32_MAX;
+    static constexpr QueueFamily INVALID_QUEUE_FAMILY = UINT32_MAX;
     using QueueWait = std::function<void(Queue destination, Queue source, uint64_t submission)>;
     using Execute = std::function<uint64_t(Queue queue)>;
 
@@ -35,10 +35,10 @@ public:
         return candidate == compute_submission || candidate == graphics_prepass;
     }
 
-    Pass add_pass(const char* name, Queue queue, QueueFamily queue_family = InvalidQueueFamily)
+    Pass add_pass(const char* name, Queue queue, QueueFamily queue_family = INVALID_QUEUE_FAMILY)
     {
-        const Pass pass = static_cast<Pass>(passes_.size());
-        passes_.push_back({ name ? name : "", queue, queue_family, {}, 0 });
+        const Pass pass = static_cast<Pass>(m_passes.size());
+        m_passes.push_back({ name ? name : "", queue, queue_family, {}, 0 });
         return pass;
     }
 
@@ -49,14 +49,14 @@ public:
             error = "Frame submission graph: invalid pass dependency";
             return false;
         }
-        auto& dependencies = passes_[consumer].dependencies;
+        auto& dependencies = m_passes[consumer].dependencies;
         for (const Dependency& dependency : dependencies)
             if (!dependency.external && dependency.producer == producer)
             {
                 error.clear();
                 return true;
             }
-        if (passes_[consumer].submission)
+        if (m_passes[consumer].submission)
         {
             error = "Frame submission graph: cannot add a dependency to a submitted pass";
             return false;
@@ -80,19 +80,19 @@ public:
         }
         if (submission)
         {
-            auto& dependencies = passes_[consumer].dependencies;
+            auto& dependencies = m_passes[consumer].dependencies;
             for (const Dependency& dependency : dependencies)
                 if (dependency.external && dependency.source_queue == source_queue && dependency.submission == submission)
                 {
                     error.clear();
                     return true;
                 }
-            if (passes_[consumer].submission)
+            if (m_passes[consumer].submission)
             {
                 error = "Frame submission graph: cannot add a dependency to a submitted pass";
                 return false;
             }
-            dependencies.push_back({ InvalidPass, source_queue, submission, true });
+            dependencies.push_back({ INVALID_PASS, source_queue, submission, true });
         }
         error.clear();
         return true;
@@ -108,14 +108,14 @@ public:
             error = "Frame submission graph: invalid external dependency removal";
             return false;
         }
-        if (passes_[consumer].submission)
+        if (m_passes[consumer].submission)
         {
             error = "Frame submission graph: cannot remove a dependency from a submitted pass";
             return false;
         }
-        auto& dependencies = passes_[consumer].dependencies;
+        auto& dependencies = m_passes[consumer].dependencies;
         const auto index = static_cast<size_t>(source_queue);
-        if (index >= passes_[consumer].queued_waits.size())
+        if (index >= m_passes[consumer].queued_waits.size())
         {
             error = "Frame submission graph: invalid dependency queue";
             return false;
@@ -125,7 +125,7 @@ public:
             {
                 return dependency.external && dependency.source_queue == source_queue && dependency.submission == submission;
             });
-        if (matching != dependencies.end() && passes_[consumer].queued_waits[index] >= submission)
+        if (matching != dependencies.end() && m_passes[consumer].queued_waits[index] >= submission)
         {
             error = "Frame submission graph: cannot remove a dependency after its queue wait was prepared";
             return false;
@@ -143,11 +143,11 @@ public:
     // Returns a stable topological order without submitting any command lists.
     bool execution_order(xr_vector<Pass>& order, xr_string& error) const
     {
-        xr_vector<xr_vector<Pass>> outgoing(passes_.size());
-        xr_vector<uint32_t> indegree(passes_.size());
-        for (Pass consumer = 0; consumer < passes_.size(); ++consumer)
+        xr_vector<xr_vector<Pass>> outgoing(m_passes.size());
+        xr_vector<uint32_t> indegree(m_passes.size());
+        for (Pass consumer = 0; consumer < m_passes.size(); ++consumer)
         {
-            for (const Dependency& dependency : passes_[consumer].dependencies)
+            for (const Dependency& dependency : m_passes[consumer].dependencies)
             {
                 if (dependency.external)
                     continue;
@@ -162,11 +162,11 @@ public:
         }
 
         xr_set<Pass> ready;
-        for (Pass pass = 0; pass < passes_.size(); ++pass)
+        for (Pass pass = 0; pass < m_passes.size(); ++pass)
             if (!indegree[pass])
                 ready.insert(pass);
         xr_vector<Pass> result;
-        result.reserve(passes_.size());
+        result.reserve(m_passes.size());
         while (!ready.empty())
         {
             const Pass pass = *ready.begin();
@@ -176,7 +176,7 @@ public:
                 if (!--indegree[consumer])
                     ready.insert(consumer);
         }
-        if (result.size() != passes_.size())
+        if (result.size() != m_passes.size())
         {
             error = "Frame submission graph: cyclic pass dependencies";
             return false;
@@ -193,11 +193,11 @@ public:
             error = "Frame submission graph: invalid consumer pass";
             return false;
         }
-        PassInfo& consumer_info = passes_[consumer];
+        PassInfo& consumer_info = m_passes[consumer];
         // Validate the whole pass before changing the destination queue.
         for (const Dependency& dependency : consumer_info.dependencies)
         {
-            if (!dependency.external && (!valid(dependency.producer) || !passes_[dependency.producer].submission))
+            if (!dependency.external && (!valid(dependency.producer) || !m_passes[dependency.producer].submission))
             {
                 error = "Frame submission graph: dependency submitted after its consumer: " + consumer_info.name;
                 return false;
@@ -210,8 +210,8 @@ public:
             uint64_t submission = dependency.submission;
             if (!dependency.external)
             {
-                source_queue = passes_[dependency.producer].queue;
-                submission = passes_[dependency.producer].submission;
+                source_queue = m_passes[dependency.producer].queue;
+                submission = m_passes[dependency.producer].submission;
             }
             if (source_queue != consumer_info.queue)
             {
@@ -258,7 +258,7 @@ public:
             error = "Frame submission graph: invalid pass submission";
             return false;
         }
-        PassInfo& info = passes_[pass];
+        PassInfo& info = m_passes[pass];
         if (info.submission)
         {
             error = "Frame submission graph: pass submitted more than once: " + info.name;
@@ -286,32 +286,32 @@ public:
 
     uint64_t submission(Pass pass) const
     {
-        return valid(pass) ? passes_[pass].submission : 0;
+        return valid(pass) ? m_passes[pass].submission : 0;
     }
 
     Queue queue(Pass pass) const
     {
-        return valid(pass) ? passes_[pass].queue : Queue::Graphics;
+        return valid(pass) ? m_passes[pass].queue : Queue::Graphics;
     }
 
     QueueFamily queue_family(Pass pass) const
     {
-        return valid(pass) ? passes_[pass].queue_family : InvalidQueueFamily;
+        return valid(pass) ? m_passes[pass].queue_family : INVALID_QUEUE_FAMILY;
     }
 
 private:
     bool has_path(Pass from, Pass to) const
     {
         xr_vector<Pass> pending{ from };
-        xr_vector<bool> visited(passes_.size());
+        xr_vector<bool> visited(m_passes.size());
         visited[from] = true;
         while (!pending.empty())
         {
             const Pass current = pending.back();
             pending.pop_back();
-            for (Pass consumer = 0; consumer < passes_.size(); ++consumer)
+            for (Pass consumer = 0; consumer < m_passes.size(); ++consumer)
             {
-                for (const Dependency& dependency : passes_[consumer].dependencies)
+                for (const Dependency& dependency : m_passes[consumer].dependencies)
                 {
                     if (dependency.external || dependency.producer != current)
                         continue;
@@ -330,7 +330,7 @@ private:
 
     struct Dependency
     {
-        Pass producer = InvalidPass;
+        Pass producer = INVALID_PASS;
         Queue source_queue = Queue::Graphics;
         uint64_t submission{};
         bool external{};
@@ -340,7 +340,7 @@ private:
     {
         xr_string name;
         Queue queue = Queue::Graphics;
-        QueueFamily queue_family = InvalidQueueFamily;
+        QueueFamily queue_family = INVALID_QUEUE_FAMILY;
         xr_vector<Dependency> dependencies;
         uint64_t submission{};
         std::array<uint64_t, 3> queued_waits{};
@@ -348,9 +348,9 @@ private:
 
     bool valid(Pass pass) const
     {
-        return pass < passes_.size();
+        return pass < m_passes.size();
     }
 
-    xr_vector<PassInfo> passes_;
+    xr_vector<PassInfo> m_passes;
 };
 } // namespace xray::render::framegraph

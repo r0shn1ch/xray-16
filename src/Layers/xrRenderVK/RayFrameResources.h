@@ -28,58 +28,58 @@ public:
 
     RayGeneratePass& generator()
     {
-        return generator_;
+        return m_generator;
     }
 
     RayVisibilityPass& visibility()
     {
-        return visibility_;
+        return m_visibility;
     }
 
     BufferResource& rays(uint32_t index)
     {
-        return rays_.at(index);
+        return m_rays.at(index);
     }
 
     BufferResource& hits(uint32_t index)
     {
-        return hits_.at(index);
+        return m_hits.at(index);
     }
 
     VkImageView view(uint32_t index) const
     {
-        return index < views_.size() ? views_[index] : VK_NULL_HANDLE;
+        return index < m_views.size() ? m_views[index] : VK_NULL_HANDLE;
     }
 
     VkImage image(uint32_t index) const
     {
-        return index < images_.size() ? images_[index] : VK_NULL_HANDLE;
+        return index < m_images.size() ? m_images[index] : VK_NULL_HANDLE;
     }
 
     uint32_t count() const
     {
-        return static_cast<uint32_t>(views_.size());
+        return static_cast<uint32_t>(m_views.size());
     }
 
     VkImageLayout layout(uint32_t index) const
     {
-        return layouts_.at(index);
+        return m_layouts.at(index);
     }
 
     void mark_recorded(uint32_t index)
     {
-        layouts_.at(index) = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        m_layouts.at(index) = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     }
 
 private:
-    VkDevice device_{};
-    FrameDispatch image_dispatch_{};
-    FrameImagePool* pool_{};
-    xr_vector<BufferResource> rays_, hits_;
-    xr_vector<VkImage> images_;
-    xr_vector<VkImageView> views_;
-    xr_vector<VkImageLayout> layouts_;
-    RayGeneratePass generator_;
-    RayVisibilityPass visibility_;
+    VkDevice m_device{};
+    FrameDispatch m_image_dispatch{};
+    FrameImagePool* m_pool{};
+    xr_vector<BufferResource> m_rays, m_hits;
+    xr_vector<VkImage> m_images;
+    xr_vector<VkImageView> m_views;
+    xr_vector<VkImageLayout> m_layouts;
+    RayGeneratePass m_generator;
+    RayVisibilityPass m_visibility;
 };
 } // namespace xray::render::vulkan

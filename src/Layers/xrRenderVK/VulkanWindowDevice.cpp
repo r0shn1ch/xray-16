@@ -40,7 +40,7 @@ bool requested_hdr10()
     pcstr override_value = SDL_getenv("XRAY_VK_HDR10");
     if (override_value && std::strcmp(override_value, "1") == 0)
         return true;
-    return hdr10_enabled != 0;
+    return g_hdr10_enabled != 0;
 }
 } // namespace
 #if defined(XRAY_HAS_NVRHI_VULKAN)
@@ -509,7 +509,7 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
         m_frame.presentation_extent().width, m_frame.presentation_extent().height, m_frame.extent().width, m_frame.extent().height, m_frame.image_count(),
         static_cast<int>(m_frame.format()), static_cast<int>(m_frame.scene_format()), int(m_frame.hdr10_active()), timestamp_bits,
         static_cast<int>(m_frame.present_mode()));
-    hdr10_output_available = m_frame.hdr10_surface_available() ? 1 : 0;
+    g_hdr10_output_available = m_frame.hdr10_surface_available() ? 1 : 0;
     error.clear();
     return true;
 }
@@ -528,7 +528,7 @@ bool VulkanWindowDevice::recreate_frame(VkExtent2D extent, VkSampleCountFlagBits
     }
     if (!m_frame.request_scene_samples(scene_samples, error) || !m_frame.recreate(m_physical.handle, m_surface, extent, error))
         return false;
-    hdr10_output_available = m_frame.hdr10_surface_available() ? 1 : 0;
+    g_hdr10_output_available = m_frame.hdr10_surface_available() ? 1 : 0;
     error.clear();
     return true;
 }
@@ -581,7 +581,7 @@ bool VulkanWindowDevice::recreate_surface(VkExtent2D extent, xr_string& error)
 
     if (!m_frame.recreate(m_physical.handle, replacement, extent, error))
         return false;
-    hdr10_output_available = m_frame.hdr10_surface_available() ? 1 : 0;
+    g_hdr10_output_available = m_frame.hdr10_surface_available() ? 1 : 0;
     error.clear();
     return true;
 }
@@ -609,16 +609,16 @@ void VulkanWindowDevice::log_device_loss_checkpoints() const
             return;
         xr_vector<VkCheckpointDataNV> checkpoints(count, { VK_STRUCTURE_TYPE_CHECKPOINT_DATA_NV });
         m_get_queue_checkpoints(queue, &count, checkpoints.data());
-        constexpr auto bits = FrameRecordingContext::CheckpointPassBits;
+        constexpr auto bits = FrameRecordingContext::CHECKPOINT_PASS_BITS;
         for (uint32_t i = 0; i < count; ++i)
         {
             const auto& checkpoint = checkpoints[i];
             const auto marker = reinterpret_cast<uintptr_t>(checkpoint.pCheckpointMarker);
             const auto pass = (marker & ((uintptr_t{ 1 } << bits) - 1)) / 2;
-            if (pass >= FrameRecordingContext::PassNames.size() || !marker)
+            if (pass >= FrameRecordingContext::PASS_NAMES.size() || !marker)
                 continue;
             Msg("[renderer-vulkan] device-loss.marker queue=%s stage=0x%x frame=%u pass=%s boundary=%s", name, static_cast<unsigned>(checkpoint.stage),
-                static_cast<unsigned>(marker >> bits), FrameRecordingContext::PassNames[pass], (marker & 1) ? "end" : "begin");
+                static_cast<unsigned>(marker >> bits), FrameRecordingContext::PASS_NAMES[pass], (marker & 1) ? "end" : "begin");
         }
     };
     read_queue("graphics", m_queue);
@@ -630,7 +630,7 @@ void VulkanWindowDevice::log_device_loss_checkpoints() const
 
 void VulkanWindowDevice::destroy()
 {
-    hdr10_output_available = 0;
+    g_hdr10_output_available = 0;
     if (m_device && m_wait_idle)
         m_wait_idle(m_device);
     m_frame.destroy();

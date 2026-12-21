@@ -134,7 +134,7 @@ void audit_frame_callback(const xray::render::vulkan::FrameRecordingContext& fra
         frame.framebuffer &&
         frame.extent.width &&
         frame.extent.height &&
-        frame.frame_index < xray::render::vulkan::FrameContext::FramesInFlight;
+        frame.frame_index < xray::render::vulkan::FrameContext::FRAMES_IN_FLIGHT;
     if (audit.screen_copy)
         audit.screen_copy->record(frame);
     else if (audit.triangle)
@@ -548,7 +548,7 @@ bool Run(xr_string& reason)
     clear.float32[1] = 0.18f;
     clear.float32[2] = 0.32f;
     clear.float32[3] = 1.0f;
-    for (uint32_t frame = 0; frame <= xray::render::vulkan::FrameContext::FramesInFlight; ++frame)
+    for (uint32_t frame = 0; frame <= xray::render::vulkan::FrameContext::FRAMES_IN_FLIGHT; ++frame)
     {
         xray::render::vulkan::FrameStatus frame_status{};
         if (!frame_context.render_frame(clear, frame_status, frame_error, audit_frame_callback, &callback_audit,

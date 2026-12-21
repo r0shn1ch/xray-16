@@ -21,7 +21,7 @@ public:
             error = "GPU detail interaction limits are insufficient";
             return false;
         }
-        return pass_.initialize(device, get, slots,
+        return m_pass.initialize(device, get, slots,
             {
                 { 0,         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER },
                 { 1,          VK_DESCRIPTOR_TYPE_STORAGE_IMAGE },
@@ -75,7 +75,7 @@ public:
                 error = "invalid GPU detail interaction window";
                 return false;
             }
-        return pass_.record_mixed(command, slot,
+        return m_pass.record_mixed(command, slot,
             {
                 { entities.handle(), 0, bytes }
         },
@@ -85,6 +85,6 @@ public:
     }
 
 private:
-    StorageComputePass pass_;
+    StorageComputePass m_pass;
 };
 } // namespace xray::render::vulkan

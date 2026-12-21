@@ -25,6 +25,6 @@ public:
     size_t passCount() const;
 
 private:
-    xr_shared_ptr<TargetStore> store_;
+    xr_shared_ptr<TargetStore> m_store;
 };
 } // namespace xray::render::vulkan::rhi_commands

@@ -52,14 +52,14 @@ int main()
     assert(camera.camera_position()[2] == 7.f);
 
     VulkanRenderContextState contexts;
-    assert(contexts.current() == VulkanRenderContextState::NoContext);
+    assert(contexts.current() == VulkanRenderContextState::NO_CONTEXT);
     contexts.device_created();
-    assert(contexts.current() == VulkanRenderContextState::PrimaryContext);
-    assert(contexts.make_current(VulkanRenderContextState::HelperContext));
-    assert(contexts.current() == VulkanRenderContextState::PrimaryContext);
-    assert(contexts.make_current(VulkanRenderContextState::NoContext));
-    assert(contexts.current() == VulkanRenderContextState::NoContext);
+    assert(contexts.current() == VulkanRenderContextState::PRIMARY_CONTEXT);
+    assert(contexts.make_current(VulkanRenderContextState::HELPER_CONTEXT));
+    assert(contexts.current() == VulkanRenderContextState::PRIMARY_CONTEXT);
+    assert(contexts.make_current(VulkanRenderContextState::NO_CONTEXT));
+    assert(contexts.current() == VulkanRenderContextState::NO_CONTEXT);
     assert(!contexts.make_current(42));
     contexts.device_destroyed();
-    assert(contexts.current() == VulkanRenderContextState::NoContext);
+    assert(contexts.current() == VulkanRenderContextState::NO_CONTEXT);
 }

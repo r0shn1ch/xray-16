@@ -53,11 +53,11 @@ public:
     LightScreenBounds bounds(const std::array<float, 3>& center, float radius, uint32_t width, uint32_t height) const;
 
 private:
-    std::array<std::array<double, 4>, 4> rows_{};
-    std::array<double, 6> clip_normal_lengths_{};
-    std::array<double, 3> axis_length_squared_{};
-    std::array<double, 2> axis_dot_w_{};
-    bool valid_{ true };
+    std::array<std::array<double, 4>, 4> m_rows{};
+    std::array<double, 6> m_clip_normal_lengths{};
+    std::array<double, 3> m_axis_length_squared{};
+    std::array<double, 2> m_axis_dot_w{};
+    bool m_valid{ true };
 };
 
 struct VulkanObjectLighting
@@ -69,7 +69,7 @@ struct VulkanObjectLighting
 };
 
 // Vertex shaders consume the positive faces as xyz, followed by negative xyz.
-constexpr std::array<unsigned, 6> VulkanShaderHemiFaceOrder{ 0, 1, 2, 3, 4, 5 };
+constexpr std::array<unsigned, 6> VULKAN_SHADER_HEMI_FACE_ORDER{ 0, 1, 2, 3, 4, 5 };
 
 enum VulkanObjectLightingMode : uint32_t
 {

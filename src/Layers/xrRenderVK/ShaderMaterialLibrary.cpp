@@ -570,7 +570,7 @@ bool ShaderMaterialLibrary::load(IReader& file, xr_string& error)
                 entry.terrain = terrain;
                 entry.emissive = shader_script_is_emissive(name);
                 entry.properties = std::move(properties);
-                return entries_.emplace(name, std::move(entry)).second;
+                return m_entries.emplace(name, std::move(entry)).second;
             }())
         {
             if (error.empty())
@@ -581,7 +581,7 @@ bool ShaderMaterialLibrary::load(IReader& file, xr_string& error)
             clear();
             return false;
         }
-        auto& definition = entries_.at(name);
+        auto& definition = m_entries.at(name);
         for (const BlenderProperty& property : definition.properties)
             if (property.scope == "General" && property.name == "Priority" && property.type == 4 && property.data.size() == 12)
                 definition.priority = static_cast<u8>(std::min(le32(property.data.data()), 255u));
@@ -855,7 +855,7 @@ bool ShaderMaterialLibrary::load(IReader& file, xr_string& error)
             // rejecting valid non-default selectors.
         }
     }
-    if (entries_.empty())
+    if (m_entries.empty())
     {
         error = "shaders.xr contains no blender definitions";
         return false;
@@ -868,8 +868,8 @@ bool ShaderMaterialLibrary::resolve(const xr_string& shader, SurfaceMode& mode, 
     bool screen_pipeline, bool level_pipeline, bool water_pipeline, u32* material_flags, TerrainMaterialTextures* terrain, MaterialDefinition* definition,
     bool model_pipeline) const
 {
-    const auto it = entries_.find(lower(shader));
-    if (it == entries_.end())
+    const auto it = m_entries.find(lower(shader));
+    if (it == m_entries.end())
     {
         error = "shaders.xr shader='" + shader + "' not found";
         return false;
@@ -1036,12 +1036,12 @@ bool ShaderMaterialLibrary::resolve(const xr_string& shader, SurfaceMode& mode, 
 
 bool ShaderMaterialLibrary::contains(const xr_string& shader) const
 {
-    return entries_.find(lower(shader)) != entries_.end();
+    return m_entries.find(lower(shader)) != m_entries.end();
 }
 
 const MaterialDefinition* ShaderMaterialLibrary::find(const xr_string& shader) const
 {
-    const auto it = entries_.find(lower(shader));
-    return it == entries_.end() ? nullptr : &it->second;
+    const auto it = m_entries.find(lower(shader));
+    return it == m_entries.end() ? nullptr : &it->second;
 }
 } // namespace xray::render::vulkan

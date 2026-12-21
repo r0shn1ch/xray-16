@@ -11,7 +11,7 @@ namespace xray::render::vulkan
 {
 namespace
 {
-constexpr uint32_t PreparePhases = 5;
+constexpr uint32_t PREPARE_PHASES = 5;
 }
 
 bool VsmStaticCache::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t frame_slots, VkDeviceSize max_storage_range, VkPipelineCache cache,
@@ -23,14 +23,14 @@ bool VsmStaticCache::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, ui
         error = "VSM static cache needs a Vulkan device";
         return false;
     }
-    fill_ = reinterpret_cast<PFN_vkCmdFillBuffer>(get(device, "vkCmdFillBuffer"));
-    barrier_ = reinterpret_cast<PFN_vkCmdPipelineBarrier>(get(device, "vkCmdPipelineBarrier"));
-    if (!fill_ ||
-        !barrier_ ||
-        frame_slots > UINT32_MAX / PreparePhases ||
-        !prepare_.initialize(device, get, frame_slots * PreparePhases, 4, sizeof(VsmStaticCacheParameters), max_storage_range, cache,
+    m_fill = reinterpret_cast<PFN_vkCmdFillBuffer>(get(device, "vkCmdFillBuffer"));
+    m_barrier = reinterpret_cast<PFN_vkCmdPipelineBarrier>(get(device, "vkCmdPipelineBarrier"));
+    if (!m_fill ||
+        !m_barrier ||
+        frame_slots > UINT32_MAX / PREPARE_PHASES ||
+        !m_prepare.initialize(device, get, frame_slots * PREPARE_PHASES, 4, sizeof(VsmStaticCacheParameters), max_storage_range, cache,
             vsm_cache_shaders::Prepare, sizeof(vsm_cache_shaders::Prepare), error, rhi) ||
-        !publish_.initialize(device, get, frame_slots, 4, sizeof(VsmStaticCacheParameters), max_storage_range, cache, vsm_cache_shaders::Publish,
+        !m_publish.initialize(device, get, frame_slots, 4, sizeof(VsmStaticCacheParameters), max_storage_range, cache, vsm_cache_shaders::Publish,
             sizeof(vsm_cache_shaders::Publish), error, rhi))
     {
         if (error.empty())
@@ -43,16 +43,16 @@ bool VsmStaticCache::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, ui
 
 bool VsmStaticCache::reset(VkCommandBuffer command, const BufferResource& slots, xr_string& error) const
 {
-    if (!command || !fill_ || !barrier_ || !slots.handle() || !slots.size() || slots.size() % 16)
+    if (!command || !m_fill || !m_barrier || !slots.handle() || !slots.size() || slots.size() % 16)
     {
         error = "invalid VSM static cache reset";
         return false;
     }
-    rhi_commands::clearBuffer(fill_, command, slots.handle(), slots.size());
+    rhi_commands::clearBuffer(m_fill, command, slots.handle(), slots.size());
     VkMemoryBarrier barrier{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
     barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
-    rhi_commands::barriers(barrier_, command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+    rhi_commands::barriers(m_barrier, command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
     error.clear();
     return true;
 }
@@ -89,9 +89,9 @@ bool VsmStaticCache::record(bool publication, VkCommandBuffer command, uint32_t 
     const BufferResource& table, const BufferResource& slots, const BufferResource& work, xr_string& error) const
 {
     if (!command ||
-        !fill_ ||
-        !barrier_ ||
-        frame_slot >= UINT32_MAX / PreparePhases ||
+        !m_fill ||
+        !m_barrier ||
+        frame_slot >= UINT32_MAX / PREPARE_PHASES ||
         !params.axis ||
         params.axis > 32768 ||
         (params.axis & (params.axis - 1)) ||
@@ -125,11 +125,11 @@ bool VsmStaticCache::record(bool publication, VkCommandBuffer command, uint32_t 
             }
     if (!publication)
     {
-        rhi_commands::clearBuffer(fill_, command, work.handle(), 16);
+        rhi_commands::clearBuffer(m_fill, command, work.handle(), 16);
         VkMemoryBarrier barrier{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
         barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
-        rhi_commands::barriers(barrier_, command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+        rhi_commands::barriers(m_barrier, command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
     }
     const uint64_t items = publication ? std::max<uint64_t>(1, params.budget) : count;
     const uint32_t groups = static_cast<uint32_t>((items + 63) / 64);
@@ -142,12 +142,12 @@ bool VsmStaticCache::record(bool publication, VkCommandBuffer command, uint32_t 
     };
     const uint32_t groups_y = (groups + params.groups_x - 1) / params.groups_x;
     if (publication)
-        return publish_.record(command, frame_slot, buffers, &params, params.groups_x, groups_y, error);
+        return m_publish.record(command, frame_slot, buffers, &params, params.groups_x, groups_y, error);
     // Each request class fills missing pages before spending budget on refresh.
-    for (uint32_t phase = 0; phase < PreparePhases; ++phase)
+    for (uint32_t phase = 0; phase < PREPARE_PHASES; ++phase)
     {
         params.reserved = phase;
-        if (!prepare_.record(command, frame_slot * PreparePhases + phase, buffers, &params, params.groups_x, groups_y, error))
+        if (!m_prepare.record(command, frame_slot * PREPARE_PHASES + phase, buffers, &params, params.groups_x, groups_y, error))
             return false;
     }
     return true;
@@ -155,9 +155,9 @@ bool VsmStaticCache::record(bool publication, VkCommandBuffer command, uint32_t 
 
 void VsmStaticCache::destroy()
 {
-    prepare_.destroy();
-    publish_.destroy();
-    fill_ = nullptr;
-    barrier_ = nullptr;
+    m_prepare.destroy();
+    m_publish.destroy();
+    m_fill = nullptr;
+    m_barrier = nullptr;
 }
 } // namespace xray::render::vulkan

@@ -32,9 +32,9 @@ public:
             error = "GPU detail heightmap push constants unavailable";
             return false;
         }
-        max_groups_x_ = limits.maxComputeWorkGroupCount[0];
-        max_groups_y_ = limits.maxComputeWorkGroupCount[1];
-        return pass_.initialize(device, get, slots,
+        m_max_groups_x = limits.maxComputeWorkGroupCount[0];
+        m_max_groups_y = limits.maxComputeWorkGroupCount[1];
+        return m_pass.initialize(device, get, slots,
             {
                 { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER },
                 { 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER },
@@ -50,8 +50,8 @@ public:
         const uint32_t groups = (params.size + 7) / 8;
         if (!params.size ||
             params.size > 16384 ||
-            groups > max_groups_x_ ||
-            groups > max_groups_y_ ||
+            groups > m_max_groups_x ||
+            groups > m_max_groups_y ||
             !params.level_size[0] ||
             !params.level_size[1] ||
             params.level_size[0] > INT32_MAX ||
@@ -72,7 +72,7 @@ public:
             error = "invalid GPU detail heightmap inputs";
             return false;
         }
-        return pass_.record_mixed(command, slot,
+        return m_pass.record_mixed(command, slot,
             {
                 {     cells.handle(), 0,     cells.size() },
                 { triangles.handle(), 0, triangles.size() }
@@ -81,7 +81,7 @@ public:
     }
 
 private:
-    StorageComputePass pass_;
-    uint32_t max_groups_x_{}, max_groups_y_{};
+    StorageComputePass m_pass;
+    uint32_t m_max_groups_x{}, m_max_groups_y{};
 };
 } // namespace xray::render::vulkan

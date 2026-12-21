@@ -7,8 +7,8 @@
 
 namespace xray::render::vulkan
 {
-constexpr size_t MaxPendingBufferUploads = 16;
-constexpr VkDeviceSize MaxPendingBufferStagingBytes = 64u * 1024u * 1024u;
+constexpr size_t MAX_PENDING_BUFFER_UPLOADS = 16;
+constexpr VkDeviceSize MAX_PENDING_BUFFER_STAGING_BYTES = 64u * 1024u * 1024u;
 
 struct BufferUploadDispatch
 {

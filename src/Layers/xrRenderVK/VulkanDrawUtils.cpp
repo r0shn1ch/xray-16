@@ -11,45 +11,45 @@ namespace xray::render::vulkan
 {
 namespace
 {
-constexpr float Tau = 6.28318530718f;
+constexpr float TAU = 6.28318530718f;
 Fvector point(float x, float y, float z) { Fvector p; p.set(x, y, z); return p; }
 Fvector moved(const Fvector& origin, const Fvector& direction, float distance)
 { Fvector p; p.mad(origin, direction, distance); return p; }
 }
 
-VulkanDrawUtils::VulkanDrawUtils(VulkanGameDevice& device) : device_(device) {}
+VulkanDrawUtils::VulkanDrawUtils(VulkanGameDevice& device) : m_device(device) {}
 VulkanDrawUtils::~VulkanDrawUtils() { OnDeviceDestroy(); }
 
 void VulkanDrawUtils::OnDeviceCreate()
 {
-    if (white_) return;
+    if (m_white) return;
     const uint8_t pixel[4]{255, 255, 255, 255};
     xr_string error;
-    R_ASSERT2(device_.textures().ui_pixels(pixel, 1, 1, device_.ui_pass(), white_, error),
+    R_ASSERT2(m_device.textures().ui_pixels(pixel, 1, 1, m_device.ui_pass(), m_white, error),
         error.c_str());
-    font_ = xr_new<CGameFont>("stat_font");
+    m_font = xr_new<CGameFont>("stat_font");
     Device.seqRender.Add(this, REG_PRIORITY_LOW - 100);
 }
 
 void VulkanDrawUtils::OnDeviceDestroy()
 {
-    if (font_)
+    if (m_font)
     {
         Device.seqRender.Remove(this);
-        xr_delete(font_);
+        xr_delete(m_font);
     }
-    if (white_)
-        device_.textures().release_ui(white_, device_.ui_pass());
-    white_ = VK_NULL_HANDLE;
+    if (m_white)
+        m_device.textures().release_ui(m_white, m_device.ui_pass());
+    m_white = VK_NULL_HANDLE;
 }
 
-void VulkanDrawUtils::OnRender() { if (font_) font_->OnRender(); }
+void VulkanDrawUtils::OnRender() { if (m_font) m_font->OnRender(); }
 
 void VulkanDrawUtils::line(const Fvector& a, const Fvector& b, u32 color)
 {
-    if (!white_) return;
-    auto& ui = device_.ui();
-    ui.SetTextureDescriptor(white_);
+    if (!m_white) return;
+    auto& ui = m_device.ui();
+    ui.SetTextureDescriptor(m_white);
     ui.CacheSetXformWorld(Fidentity);
     ui.CacheSetCullMode(IUIRender::cmNONE);
     ui.StartPrimitive(2, IUIRender::ptLineList, IUIRender::pttLIT);
@@ -60,9 +60,9 @@ void VulkanDrawUtils::line(const Fvector& a, const Fvector& b, u32 color)
 
 void VulkanDrawUtils::face(const Fvector& a, const Fvector& b, const Fvector& c, u32 color)
 {
-    if (!white_) return;
-    auto& ui = device_.ui();
-    ui.SetTextureDescriptor(white_);
+    if (!m_white) return;
+    auto& ui = m_device.ui();
+    ui.SetTextureDescriptor(m_white);
     ui.CacheSetXformWorld(Fidentity);
     ui.CacheSetCullMode(IUIRender::cmNONE);
     ui.StartPrimitive(3, IUIRender::ptTriList, IUIRender::pttLIT);
@@ -78,7 +78,7 @@ void VulkanDrawUtils::circle(const Fvector& center, float radius, int plane, u32
     Fvector previous{};
     for (int i = 0; i <= 32; ++i)
     {
-        const float angle = Tau * float(i) / 32.f;
+        const float angle = TAU * float(i) / 32.f;
         Fvector current = center;
         const float x = std::cos(angle) * radius, y = std::sin(angle) * radius;
         if (plane == 0) { current.y += x; current.z += y; }
@@ -287,7 +287,7 @@ void VulkanDrawUtils::DrawSphere(const Fmatrix& parent, const Fvector& center,
     {
         const auto vertex = [&](int s, int t)
         {
-            const float longitude = Tau * float(s) / slices;
+            const float longitude = TAU * float(s) / slices;
             const float latitude = 3.14159265f * float(t) / stacks;
             const Fvector local = point(center.x + radius * std::sin(latitude) * std::cos(longitude),
                 center.y + radius * std::cos(latitude),
@@ -320,7 +320,7 @@ void VulkanDrawUtils::DrawCylinder(const Fmatrix& parent, const Fvector& center,
     {
         const auto ring = [&](const Fvector& origin, int segment)
         {
-            const float a = Tau * segment / 24.f;
+            const float a = TAU * segment / 24.f;
             Fvector local = moved(moved(origin, basis, radius * std::cos(a)),
                 side, radius * std::sin(a));
             Fvector world; parent.transform_tiny(world, local); return world;
@@ -347,7 +347,7 @@ void VulkanDrawUtils::DrawCone(const Fmatrix& parent, const Fvector& apex,
     {
         const auto ring = [&](int segment)
         {
-            const float a = Tau * segment / 24.f;
+            const float a = TAU * segment / 24.f;
             Fvector local = moved(moved(center, basis, radius * std::cos(a)),
                 side, radius * std::sin(a));
             Fvector world; parent.transform_tiny(world, local); return world;
@@ -413,12 +413,12 @@ void VulkanDrawUtils::DrawObjectAxis(const Fmatrix& transform, float size, BOOL 
 }
 void VulkanDrawUtils::DrawSelectionRect(const Ivector2& start, const Ivector2& end)
 {
-    if (!white_) return;
-    auto& ui = device_.ui();
+    if (!m_white) return;
+    auto& ui = m_device.ui();
     const Fvector screen[4]{point(float(start.x), float(start.y), 0),
         point(float(end.x), float(start.y), 0), point(float(end.x), float(end.y), 0),
         point(float(start.x), float(end.y), 0)};
-    ui.SetTextureDescriptor(white_);
+    ui.SetTextureDescriptor(m_white);
     ui.CacheSetCullMode(IUIRender::cmNONE);
     ui.StartPrimitive(5, IUIRender::ptLineStrip, IUIRender::pttTL);
     for (int i = 0; i < 5; ++i)
@@ -455,7 +455,7 @@ void VulkanDrawUtils::DrawIndexedPrimitive(int primitive, u32 count,
 void VulkanDrawUtils::OutText(const Fvector& position, LPCSTR text,
     u32 color, u32 shadow_color)
 {
-    if (!font_ || !text || !*text) return;
+    if (!m_font || !text || !*text) return;
     const float w = position.x * Device.mFullTransform._14 +
         position.y * Device.mFullTransform._24 +
         position.z * Device.mFullTransform._34 + Device.mFullTransform._44;
@@ -464,9 +464,9 @@ void VulkanDrawUtils::OutText(const Fvector& position, LPCSTR text,
     Device.mFullTransform.transform(projected, position);
     const float x = (projected.x + 1.f) * .5f * Device.dwWidth;
     const float y = (1.f - projected.y) * .5f * Device.dwHeight;
-    font_->SetColor(shadow_color);
-    font_->Out(x + 1.f, y + 1.f, "%s", text);
-    font_->SetColor(color);
-    font_->Out(x, y, "%s", text);
+    m_font->SetColor(shadow_color);
+    m_font->Out(x + 1.f, y + 1.f, "%s", text);
+    m_font->SetColor(color);
+    m_font->Out(x, y, "%s", text);
 }
 }

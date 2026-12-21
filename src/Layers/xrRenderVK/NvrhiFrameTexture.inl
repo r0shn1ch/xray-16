@@ -1,7 +1,7 @@
 // Included at the start of the pinned Vulkan Device::createTexture.
 // The backend owns both handles. The pool supplies its checked allocation
 // policy and can reclaim idle allocations before retrying under pressure.
-const auto* request = FrameTextureRequest::current;
+const auto* request = FrameTextureRequest::s_current;
 if (request && &request->desc == &desc)
 {
     struct FrameTexture final : Texture

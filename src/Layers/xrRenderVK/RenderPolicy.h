@@ -16,13 +16,13 @@ struct RenderQuality
     float sun_span;
 };
 
-inline constexpr std::array<RenderQuality, 5> RenderQualities{
+inline constexpr std::array<RenderQuality, 5> RENDER_QUALITIES{
     { { 512, 0, 8, 0, 1, 64 }, { 512, 20, 12, 0, 1, 96 }, { 1024, 40, 16, 1, 1, 120 }, { 0, 60, 24, 1, 2, 160 }, { 0, 80, 32, 2, 2, 180 } }
 };
 
 inline const RenderQuality& render_quality(unsigned preset)
 {
-    return RenderQualities[std::min<unsigned>(preset, RenderQualities.size() - 1)];
+    return RENDER_QUALITIES[std::min<unsigned>(preset, RENDER_QUALITIES.size() - 1)];
 }
 
 inline unsigned detail_grid_size(float spacing)

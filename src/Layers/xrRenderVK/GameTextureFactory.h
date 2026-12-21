@@ -85,7 +85,7 @@ public:
         xr_string& error);
     bool environment_material(const xr_string& diffuse, const xr_string& lightmap, const xr_string& environment, bool cube, DeferredPass& pass,
         VkDescriptorSet& result, xr_string& error);
-    bool surface_material(const std::array<xr_string, SurfaceMaterialTextureCount>& names, const SurfaceParameters& parameters, DeferredPass& pass,
+    bool surface_material(const std::array<xr_string, SURFACE_MATERIAL_TEXTURE_COUNT>& names, const SurfaceParameters& parameters, DeferredPass& pass,
         VkDescriptorSet& result, xr_string& error, bool cube_environment = false, bool clamp = false);
     void release_terrain_material(VkDescriptorSet set, DeferredPass& pass);
     float terrain_detail_scale(const xr_string& diffuse) const;
@@ -93,7 +93,7 @@ public:
 
     void invalidate_metadata()
     {
-        detail_metadata_cache_.clear();
+        m_detail_metadata_cache.clear();
     }
 
     bool height_field(const xr_string& bump_aux, const HeightField*& result, xr_string& error);
@@ -118,12 +118,12 @@ public:
 
     uint64_t asset_generation() const
     {
-        return asset_generation_;
+        return m_asset_generation;
     }
 
     float sampler_mip_bias() const
     {
-        return active_mip_bias_;
+        return m_active_mip_bias;
     }
 
     bool environment(const xr_string& name, VkImageView& view, xr_string& error);
@@ -134,17 +134,17 @@ public:
 
     VkSampler sampler() const
     {
-        return sampler_;
+        return m_sampler;
     }
 
     VkSampler lightmap_sampler() const
     {
-        return lightmap_sampler_;
+        return m_lightmap_sampler;
     }
 
     VkSampler clamp_sampler() const
     {
-        return ui_sampler_;
+        return m_ui_sampler;
     }
 
     // Release only after the consumer has stopped recording the descriptor.
@@ -156,24 +156,24 @@ public:
 
     VkResult prepare_reads(VkQueue compute)
     {
-        return prepare_texture_reads(device_, pool_, dispatch_, pending_, queue_, compute);
+        return prepare_texture_reads(m_device, m_pool, m_dispatch, m_pending, m_queue, compute);
     }
 
     void track_material_reads(DeferredPass& pass)
     {
-        pass.track_uploads(&pending_);
+        pass.track_uploads(&m_pending);
     }
 
     size_t pending_upload_count() const
     {
-        return pending_.size();
+        return m_pending.size();
     }
 
     void retire_completed_uploads();
 
     void set_retirement_safe(bool value)
     {
-        retirement_safe_ = value;
+        m_retirement_safe = value;
     }
 
     void retire_unused();
@@ -187,30 +187,30 @@ public:
 
     size_t resident_count() const
     {
-        return assets_.size();
+        return m_assets.size();
     }
 
     bool load_blender_library(IReader& file, xr_string& error)
     {
-        return materials_.load(file, error);
+        return m_materials.load(file, error);
     }
 
     size_t blender_count() const
     {
-        return materials_.size();
+        return m_materials.size();
     }
 
     bool has_blender(const xr_string& shader) const
     {
-        return materials_.contains(shader);
+        return m_materials.contains(shader);
     }
 
     bool surface_mode(const xr_string& shader, const xr_string& texture, SurfaceMode& mode, xr_string& error, int* alpha_ref = nullptr,
         int* blend_mode = nullptr, bool particle_pipeline = false, bool screen_pipeline = false, bool level_pipeline = false, bool water_pipeline = false,
         uint32_t* material_flags = nullptr, TerrainMaterialTextures* terrain = nullptr, MaterialDefinition* definition = nullptr, bool model_pipeline = false) const
     {
-        if (materials_.size())
-            return materials_.resolve(shader, mode, error, alpha_ref, blend_mode, particle_pipeline, screen_pipeline, level_pipeline, water_pipeline,
+        if (m_materials.size())
+            return m_materials.resolve(shader, mode, error, alpha_ref, blend_mode, particle_pipeline, screen_pipeline, level_pipeline, water_pipeline,
                 material_flags, terrain, definition, model_pipeline);
         mode = SurfaceMode::Unresolved;
         error = "shaders.xr material library is not loaded for shader='" + shader + "' texture='" + texture + "'";
@@ -220,10 +220,10 @@ public:
     void destroy();
 
 private:
-    bool retirement_safe_{};
+    bool m_retirement_safe{};
     bool retirement_idle() const;
     void rebind_surface_materials();
-    xr_unordered_map<xr_string, HeightField> height_fields_;
+    xr_unordered_map<xr_string, HeightField> m_height_fields;
 
     struct CachedMetadata
     {
@@ -232,7 +232,7 @@ private:
         int bytes{};
     };
 
-    mutable xr_unordered_map<xr_string, CachedMetadata> detail_metadata_cache_;
+    mutable xr_unordered_map<xr_string, CachedMetadata> m_detail_metadata_cache;
 
     struct Asset
     {
@@ -278,10 +278,10 @@ private:
         bool ready{};
     };
 
-    MipTransfer mip_transfer_;
-    xr_unique_ptr<DdsDecodeWorker> mip_decoder_;
-    Asset* mip_wanted_{};
-    uint32_t mip_frame_{};
+    MipTransfer m_mip_transfer;
+    xr_unique_ptr<DdsDecodeWorker> m_mip_decoder;
+    Asset* m_mip_wanted{};
+    uint32_t m_mip_frame{};
     Asset* trim_candidate(uint32_t frame, const PhysicalDevice& physical);
     void discard_mip_transfer();
 
@@ -298,8 +298,8 @@ private:
     struct TerrainMaterial
     {
         VkDescriptorSet set{};
-        std::array<Asset*, SurfaceMaterialTextureCount> assets{};
-        std::array<xr_string, SurfaceMaterialTextureCount> paths{};
+        std::array<Asset*, SURFACE_MATERIAL_TEXTURE_COUNT> assets{};
+        std::array<xr_string, SURFACE_MATERIAL_TEXTURE_COUNT> paths{};
         size_t count{ 7 };
         bool clamp{};
         DeferredPass* pass{};
@@ -309,35 +309,35 @@ private:
     bool load(const xr_string& name, Asset*& asset, xr_string& error, bool preserve_resolution = false, bool force_linear = false);
     void request(const UploadedTexture& texture, TextureConsumer consumer, VkPipelineStageFlags stages, bool required = true);
     void evict_if_unused(const xr_string& name);
-    VkDevice device_{};
-    VkQueue queue_{};
-    VkCommandPool pool_{};
-    VkPhysicalDeviceMemoryProperties memory_{};
-    bool bc_supported_{};
-    bool sampler_anisotropy_supported_{};
-    float max_sampler_anisotropy_{ 1.f };
-    float max_sampler_lod_bias_{};
-    float active_anisotropy_{ 1.f };
-    float active_mip_bias_{};
-    uint64_t asset_generation_{};
-    int active_texture_lod_{};
-    unsigned active_quality_preset_{};
+    VkDevice m_device{};
+    VkQueue m_queue{};
+    VkCommandPool m_pool{};
+    VkPhysicalDeviceMemoryProperties m_memory{};
+    bool m_bc_supported{};
+    bool m_sampler_anisotropy_supported{};
+    float m_max_sampler_anisotropy{ 1.f };
+    float m_max_sampler_lod_bias{};
+    float m_active_anisotropy{ 1.f };
+    float m_active_mip_bias{};
+    uint64_t m_asset_generation{};
+    int m_active_texture_lod{};
+    unsigned m_active_quality_preset{};
     void prefetch_next();
-    LevelTextureSources level_sources_;
-    xr_unique_ptr<DdsDecodeWorker> decoder_;
-    size_t next_source_{};
-    int planned_lod_{};
-    unsigned planned_quality_{};
-    TextureUploadDispatch dispatch_{};
-    PFN_vkCreateSampler create_sampler_{};
-    PFN_vkDestroySampler destroy_sampler_{};
-    PFN_vkDeviceWaitIdle wait_idle_{};
-    VkSampler sampler_{};
-    VkSampler ui_sampler_{};
-    VkSampler lightmap_sampler_{};
-    ImageStateTracker states_;
-    xr_vector<PendingTextureUpload> pending_;
-    TextureStagingCache staging_cache_;
+    LevelTextureSources m_level_sources;
+    xr_unique_ptr<DdsDecodeWorker> m_decoder;
+    size_t m_next_source{};
+    int m_planned_lod{};
+    unsigned m_planned_quality{};
+    TextureUploadDispatch m_dispatch{};
+    PFN_vkCreateSampler m_create_sampler{};
+    PFN_vkDestroySampler m_destroy_sampler{};
+    PFN_vkDeviceWaitIdle m_wait_idle{};
+    VkSampler m_sampler{};
+    VkSampler m_ui_sampler{};
+    VkSampler m_lightmap_sampler{};
+    ImageStateTracker m_states;
+    xr_vector<PendingTextureUpload> m_pending;
+    TextureStagingCache m_staging_cache;
 
     struct MipBinding
     {
@@ -345,15 +345,15 @@ private:
         MipRole role;
     };
 
-    xr_unordered_map<VkDescriptorSet, xr_vector<MipBinding>> mip_bindings_;
+    xr_unordered_map<VkDescriptorSet, xr_vector<MipBinding>> m_mip_bindings;
     void track_material(const TerrainMaterial& material);
-    xr_unordered_map<xr_string, Asset> assets_;
-    xr_unordered_map<VkDescriptorSet, Asset*> ui_assets_;
-    xr_unordered_map<VkDescriptorSet, Asset*> dynamic_ui_assets_;
+    xr_unordered_map<xr_string, Asset> m_assets;
+    xr_unordered_map<VkDescriptorSet, Asset*> m_ui_assets;
+    xr_unordered_map<VkDescriptorSet, Asset*> m_dynamic_ui_assets;
     Asset* find_ui_asset(VkDescriptorSet set);
-    xr_unordered_map<xr_string, LightmappedMaterial> lightmapped_;
-    xr_unordered_map<xr_string, TerrainMaterial> terrain_;
-    uint64_t transient_id_{};
-    ShaderMaterialLibrary materials_;
+    xr_unordered_map<xr_string, LightmappedMaterial> m_lightmapped;
+    xr_unordered_map<xr_string, TerrainMaterial> m_terrain;
+    uint64_t m_transient_id{};
+    ShaderMaterialLibrary m_materials;
 };
 } // namespace xray::render::vulkan

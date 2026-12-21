@@ -1,4 +1,5 @@
 #pragma once
+#include "GameDrawConstants.hpp"
 
 #include "FrameContext.h"
 #include "FrameBindings.h"
@@ -80,17 +81,17 @@ struct SurfaceParameters
     float material_weight{}, bump_height{ .05f }, emissive{}, terrain_bump{};
 };
 
-inline constexpr uint32_t SurfaceMapExternalNormal = 1u << 0;
-inline constexpr uint32_t SurfaceMapPackedPbr = 1u << 1;
-inline constexpr uint32_t SurfaceMapMetallic = 1u << 2;
-inline constexpr uint32_t SurfaceMapRoughness = 1u << 3;
-inline constexpr uint32_t SurfaceMapAo = 1u << 4;
-inline constexpr uint32_t SurfaceMapParallax = 1u << 5;
-inline constexpr uint32_t SurfaceMapSteepParallax = 1u << 6;
-inline constexpr uint32_t SurfaceMapPbrMask = SurfaceMapPackedPbr | SurfaceMapMetallic | SurfaceMapRoughness | SurfaceMapAo;
-inline constexpr uint32_t SurfaceMaterialBaseTextureCount = 7;
-inline constexpr uint32_t SurfaceMaterialTextureCount = 41;
-inline constexpr uint32_t SurfaceMaterialExtraTextureCount = SurfaceMaterialTextureCount - SurfaceMaterialBaseTextureCount;
+inline constexpr uint32_t SURFACE_MAP_EXTERNAL_NORMAL = 1u << 0;
+inline constexpr uint32_t SURFACE_MAP_PACKED_PBR = 1u << 1;
+inline constexpr uint32_t SURFACE_MAP_METALLIC = 1u << 2;
+inline constexpr uint32_t SURFACE_MAP_ROUGHNESS = 1u << 3;
+inline constexpr uint32_t SURFACE_MAP_AO = 1u << 4;
+inline constexpr uint32_t SURFACE_MAP_PARALLAX = 1u << 5;
+inline constexpr uint32_t SURFACE_MAP_STEEP_PARALLAX = 1u << 6;
+inline constexpr uint32_t SURFACE_MAP_PBR_MASK = SURFACE_MAP_PACKED_PBR | SURFACE_MAP_METALLIC | SURFACE_MAP_ROUGHNESS | SURFACE_MAP_AO;
+inline constexpr uint32_t SURFACE_MATERIAL_BASE_TEXTURE_COUNT = 7;
+inline constexpr uint32_t SURFACE_MATERIAL_TEXTURE_COUNT = 41;
+inline constexpr uint32_t SURFACE_MATERIAL_EXTRA_TEXTURE_COUNT = SURFACE_MATERIAL_TEXTURE_COUNT - SURFACE_MATERIAL_BASE_TEXTURE_COUNT;
 
 enum class GeometryPhase
 {
@@ -148,7 +149,7 @@ public:
         bool alpha_test;
     };
 
-    static const std::array<LevelBindlessVariant, 16> level_bindless_variants;
+    static const std::array<LevelBindlessVariant, 16> LEVEL_BINDLESS_VARIANTS;
 
     struct LevelBindlessSlot
     {
@@ -203,9 +204,9 @@ public:
     class LevelBindlessScope
     {
     public:
-        LevelBindlessScope(DeferredPass& pass, LevelBindlessFrame* frame) : pass_(pass)
+        LevelBindlessScope(DeferredPass& pass, LevelBindlessFrame* frame) : m_pass(pass)
         {
-            pass_.level_bindless_frame_ = frame;
+            m_pass.m_level_bindless_frame = frame;
         }
 
         ~LevelBindlessScope()
@@ -218,7 +219,7 @@ public:
         LevelBindlessScope& operator=(const LevelBindlessScope&) = delete;
 
     private:
-        DeferredPass& pass_;
+        DeferredPass& m_pass;
     };
 
     struct LevelVertices
@@ -237,7 +238,7 @@ public:
 
     bool needs_direct_level() const
     {
-        return level_pipeline_key_.depth_only && !direct_level_.attempted;
+        return m_level_pipeline_key.depth_only && !m_direct_level.attempted;
     }
 
     bool initialize_direct_level(VkDescriptorSetLayout textures, const std::array<VkShaderModule, 16>& fragments, xr_string& error,
@@ -246,7 +247,7 @@ public:
 
     uint64_t level_material_change() const
     {
-        return level_material_change_;
+        return m_level_material_change;
     }
 
     bool level_bindless_slots_changed(const LevelBindlessSlots& slots) const;
@@ -256,15 +257,15 @@ public:
     class GeometryPipelineRef
     {
         friend class DeferredPass;
-        uint64_t generation_{};
-        const GamePipeline* pipeline_{};
-        uint64_t material_generation_{};
-        VkDescriptorSet material_{}, draw_material_{};
+        uint64_t m_generation{};
+        const GamePipeline* m_pipeline{};
+        uint64_t m_material_generation{};
+        VkDescriptorSet m_material{}, m_draw_material{};
     };
 
     const float* model_hemi_negative() const
     {
-        return model_hemi_negative_;
+        return m_model_hemi_negative;
     }
 
     ~DeferredPass()
@@ -278,17 +279,17 @@ public:
 
     GeometryCommandCache::Batch geometry_batch() const
     {
-        return GeometryCommandCache::Batch(command_cache_);
+        return GeometryCommandCache::Batch(m_command_cache);
     }
 
     GeometryCommandCache::Batch geometry_batch(GeometryCommandCache::IndirectBuffer indirect) const
     {
-        return GeometryCommandCache::Batch(command_cache_, indirect);
+        return GeometryCommandCache::Batch(m_command_cache, indirect);
     }
 
     void invalidate_geometry_cache() const
     {
-        command_cache_.invalidate();
+        m_command_cache.invalidate();
     }
 
     bool initialize(VkDevice device, VkRenderPass geometry_pass, VkRenderPass light_pass, VkShaderModule geometry_vertex, VkShaderModule geometry_fragment,
@@ -309,45 +310,45 @@ public:
     bool material(VkImageView albedo, VkSampler sampler, VkDescriptorSet& set, xr_string& error);
     bool lightmapped_material(VkImageView albedo, VkImageView lightmap, VkSampler sampler, VkDescriptorSet& set, xr_string& error,
         VkSampler lightmap_sampler = VK_NULL_HANDLE);
-    bool terrain_material(const std::array<VkImageView, SurfaceMaterialBaseTextureCount>& views, VkSampler sampler, VkDescriptorSet& set, xr_string& error,
+    bool terrain_material(const std::array<VkImageView, SURFACE_MATERIAL_BASE_TEXTURE_COUNT>& views, VkSampler sampler, VkDescriptorSet& set, xr_string& error,
         VkSampler lightmap_sampler = VK_NULL_HANDLE);
-    bool surface_material(const std::array<VkImageView, SurfaceMaterialTextureCount>& views, VkSampler sampler, VkDescriptorSet& set, xr_string& error,
+    bool surface_material(const std::array<VkImageView, SURFACE_MATERIAL_TEXTURE_COUNT>& views, VkSampler sampler, VkDescriptorSet& set, xr_string& error,
         VkSampler lightmap_sampler = VK_NULL_HANDLE);
-    void set_material_image_shapes(VkDescriptorSet set, const std::array<ShaderImageShape, SurfaceMaterialTextureCount>& shapes);
+    void set_material_image_shapes(VkDescriptorSet set, const std::array<ShaderImageShape, SURFACE_MATERIAL_TEXTURE_COUNT>& shapes);
 
     void set_surface_parameters(VkDescriptorSet set, const SurfaceParameters& parameters)
     {
-        surface_parameters_[set] = parameters;
+        m_surface_parameters[set] = parameters;
     }
 
     VkDescriptorSetLayout forward_environment_layout() const
     {
-        return direct_set_layout_;
+        return m_direct_set_layout;
     }
 
     VkDescriptorSet forward_environment() const
     {
-        return direct_environment_;
+        return m_direct_environment;
     }
 
     void set_light_panels(bool enabled)
     {
-        light_panels_ = forward_only_ && enabled;
+        m_light_panels = m_forward_only && enabled;
     }
 
     bool forward_only() const
     {
-        return forward_only_;
+        return m_forward_only;
     }
 
     bool direct_color_pass(const FrameRecordingContext& frame) const
     {
-        return forward_only_ && lighting_compatible(frame);
+        return m_forward_only && lighting_compatible(frame);
     }
 
     void set_forward_only(bool enabled)
     {
-        forward_only_ = enabled;
+        m_forward_only = enabled;
     }
 
     struct GamePipelineStages
@@ -358,10 +359,10 @@ public:
         uint32_t vertex_locations{ UINT32_MAX };
         const VkSpecializationInfo *vertex_specialization{}, *hull_specialization{}, *domain_specialization{}, *geometry_specialization{},
             *fragment_specialization{};
-        std::array<ShaderImageShape, SurfaceMaterialTextureCount> material_image_shapes{};
-        std::array<uint32_t, SurfaceMaterialTextureCount> material_descriptor_counts = []
+        std::array<ShaderImageShape, SURFACE_MATERIAL_TEXTURE_COUNT> material_image_shapes{};
+        std::array<uint32_t, SURFACE_MATERIAL_TEXTURE_COUNT> material_descriptor_counts = []
         {
-            std::array<uint32_t, SurfaceMaterialTextureCount> counts{};
+            std::array<uint32_t, SURFACE_MATERIAL_TEXTURE_COUNT> counts{};
             counts.fill(1);
             return counts;
         }();
@@ -389,12 +390,12 @@ public:
 
     void set_game_pipeline_request(GamePipelineRequest request)
     {
-        game_pipeline_request_ = std::move(request);
+        m_game_pipeline_request = std::move(request);
     }
 
     void set_game_pipeline_request(LegacyGamePipelineRequest request)
     {
-        game_pipeline_request_ = [request = std::move(request)](const xr_string& vertex, const xr_string& fragment, SurfaceMode mode, bool hud,
+        m_game_pipeline_request = [request = std::move(request)](const xr_string& vertex, const xr_string& fragment, SurfaceMode mode, bool hud,
                                      bool skinned, const xr_vector<xr_string>& defines, const VkSpecializationInfo* vertex_specialization,
                                      const VkSpecializationInfo* hull_specialization, const VkSpecializationInfo* domain_specialization,
                                      const VkSpecializationInfo* geometry_specialization, const VkSpecializationInfo* pixel_specialization,
@@ -427,8 +428,8 @@ public:
         uint64_t local_variant_hash{};
         uint64_t& resolved_variant_hash = variant_hash ? *variant_hash : local_variant_hash;
         resolved_variant_hash = 0;
-        if (game_pipeline_request_)
-            return game_pipeline_request_(vertex_name, fragment_name, mode, hud, skinned, defines, vertex_specialization, hull_specialization,
+        if (m_game_pipeline_request)
+            return m_game_pipeline_request(vertex_name, fragment_name, mode, hud, skinned, defines, vertex_specialization, hull_specialization,
                 domain_specialization, geometry_specialization, pixel_specialization, resolved_variant_hash, error);
         if ((vertex_specialization && vertex_specialization->mapEntryCount) ||
             (hull_specialization && hull_specialization->mapEntryCount) ||
@@ -468,7 +469,7 @@ public:
     void update_material(VkDescriptorSet set, VkImageView view, VkSampler sampler);
     void update_lightmapped_material(VkDescriptorSet set, VkImageView albedo, VkImageView lightmap, VkSampler sampler,
         VkSampler lightmap_sampler = VK_NULL_HANDLE);
-    void update_surface_material(VkDescriptorSet set, const std::array<VkImageView, SurfaceMaterialTextureCount>& views, VkSampler sampler,
+    void update_surface_material(VkDescriptorSet set, const std::array<VkImageView, SURFACE_MATERIAL_TEXTURE_COUNT>& views, VkSampler sampler,
         VkSampler lightmap_sampler, VkSampler extra_sampler);
     bool gbuffer(VkImageView albedo, VkImageView normal, VkImageView depth, VkImageView surface, VkSampler sampler, VkDescriptorSet& set, xr_string& error);
     bool gbuffer_multisampled(VkImageView albedo, VkImageView normal, VkImageView depth, VkImageView surface, VkImageView resolved_depth,
@@ -481,22 +482,22 @@ public:
 
     void track_uploads(xr_vector<PendingTextureUpload>* uploads)
     {
-        uploads_ = uploads;
+        m_uploads = uploads;
     }
 
     void require_material(VkDescriptorSet material, bool bindless = false) const;
 
     void set_frame_ready(std::function<void(uint32_t)> callback)
     {
-        frame_ready_ = std::move(callback);
+        m_frame_ready = std::move(callback);
     }
 
     void notify_frame_ready(uint32_t slot, uint32_t image) const
     {
-        if (image < draw_images_.size())
-            draw_images_[image].used = 0;
-        if (frame_ready_)
-            frame_ready_(slot);
+        if (image < m_draw_images.size())
+            m_draw_images[image].used = 0;
+        if (m_frame_ready)
+            m_frame_ready(slot);
     }
 
     bool local_light_set(VkImageView shadow_array, VkImageView static_shadow_array, VkSampler sampler, VkBuffer uniform, VkDeviceSize offset,
@@ -512,25 +513,25 @@ public:
 
     void set_forward_weather(VkDescriptorSet set)
     {
-        forward_weather_ = set;
+        m_forward_weather = set;
     }
 
     void set_model_hemi_negative(const float* faces)
     {
         for (unsigned i = 0; i < 3; ++i)
-            model_hemi_negative_[i] = faces ? faces[i] : 0.f;
+            m_model_hemi_negative[i] = faces ? faces[i] : 0.f;
     }
 
     void release_forward_sets();
 
     VkDescriptorSetLayout gbuffer_layout() const
     {
-        return gbuffer_layout_;
+        return m_gbuffer_layout;
     }
 
     const DrawUniformBinding* draw_uniforms() const
     {
-        return vk_.buffered_draws ? &draw_binding_ : nullptr;
+        return m_vk.buffered_draws ? &m_draw_binding : nullptr;
     }
 
     void configure_draw_uniforms(const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers);
@@ -538,86 +539,86 @@ public:
     uint32_t shared_material_descriptors() const
     {
         uint32_t count = 0;
-        for (auto n : base_material_counts_)
+        for (auto n : m_base_material_counts)
             count += n;
         return count;
     }
 
     bool compact_materials() const
     {
-        return base_material_counts_.back() == 0;
+        return m_base_material_counts.back() == 0;
     }
 
-    inline static constexpr uint32_t ParticleGbufferBindings[]{ 0, 2, 7, 8, 9, 10, 15, 16, 17, 18, 19, 36 };
+    inline static constexpr uint32_t PARTICLE_GBUFFER_BINDINGS[]{ 0, 2, 7, 8, 9, 10, 15, 16, 17, 18, 19, 36 };
     bool prepare_particle_gbuffer();
 
     VkDescriptorSetLayout particle_gbuffer_layout() const
     {
-        return particle_gbuffer_.material_layout;
+        return m_particle_gbuffer.material_layout;
     }
 
     VkDescriptorSet particle_gbuffer_set(VkDescriptorSet material) const;
 
     const ScenePassDispatch& scene_dispatch() const
     {
-        return vk_;
+        return m_vk;
     }
 
     VkDescriptorSetLayout material_layout() const
     {
-        return material_layout_;
+        return m_material_layout;
     }
 
     void set_particle_projection(float scale, float offset)
     {
-        particle_projection_ = { scale, offset };
+        m_particle_projection = { scale, offset };
     }
 
     const std::array<float, 2>& particle_projection() const
     {
-        return particle_projection_;
+        return m_particle_projection;
     }
 
     VkDescriptorSetLayout water_scene_layout() const
     {
-        return water_set_layout_;
+        return m_water_set_layout;
     }
 
     VkDescriptorSet water_scene_set(uint32_t image) const
     {
-        return image < water_sets_.size() ? water_sets_[image] : VK_NULL_HANDLE;
+        return image < m_water_sets.size() ? m_water_sets[image] : VK_NULL_HANDLE;
     }
 
     SurfaceParameters material_surface(VkDescriptorSet material) const
     {
-        const auto found = surface_parameters_.find(material);
-        return found == surface_parameters_.end() ? SurfaceParameters{} : found->second;
+        const auto found = m_surface_parameters.find(material);
+        return found == m_surface_parameters.end() ? SurfaceParameters{} : found->second;
     }
 
     // One read-only storage buffer shared by skinning and indexed level materials.
     VkDescriptorSetLayout storage_layout() const
     {
-        return storage_layout_;
+        return m_storage_layout;
     }
 
     void account_light_grid_draw() const
     {
-        ++draw_calls_;
-        ++triangles_;
+        ++m_draw_calls;
+        ++m_triangles;
     }
 
     void rebind_compatible_render_passes(VkRenderPass geometry_pass, VkRenderPass light_pass, VkRenderPass shadow_pass = VK_NULL_HANDLE,
         VkRenderPass local_shadow_pass = VK_NULL_HANDLE, VkRenderPass overlay_pass = VK_NULL_HANDLE, VkRenderPass rain_shadow_pass = VK_NULL_HANDLE)
     {
-        geometry_pass_ = geometry_pass;
-        light_pass_ = light_pass;
-        overlay_pass_ = overlay_pass;
+        m_geometry_pass = geometry_pass;
+        m_light_pass = light_pass;
+        m_overlay_pass = overlay_pass;
         if (shadow_pass)
-            shadow_pass_ = shadow_pass;
+            m_shadow_pass = shadow_pass;
         if (local_shadow_pass)
-            local_shadow_pass_ = local_shadow_pass;
+            m_local_shadow_pass = local_shadow_pass;
         if (rain_shadow_pass)
-            rain_shadow_pass_ = rain_shadow_pass;
+            m_rain_shadow_pass = rain_shadow_pass;
     }
 
     bool prepare_hud_shadow(VkRenderPass depth_pass, VkSampler sampler, const xr_vector<VkImageView>& views, VkShaderModule rigid, VkShaderModule skin,
@@ -626,7 +627,7 @@ public:
 
     void set_hud_receiver(const float* matrix)
     {
-        hud_receiver_ = matrix;
+        m_hud_receiver = matrix;
     }
 
     void shade_hud_receiver(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer indices, uint32_t count, uint32_t first, const float* mvp,
@@ -634,43 +635,43 @@ public:
 
     void set_rain_shadow_pass(VkRenderPass pass)
     {
-        rain_shadow_pass_ = pass;
+        m_rain_shadow_pass = pass;
     }
 
     void set_local_shadow_graph_pass(VkRenderPass pass, VkRenderPass cache_pass = VK_NULL_HANDLE)
     {
-        local_shadow_graph_pass_ = pass;
-        local_shadow_cache_pass_ = cache_pass;
+        m_local_shadow_graph_pass = pass;
+        m_local_shadow_cache_pass = cache_pass;
     }
 
     // Caller guarantees compatibility with the depth-only shadow render pass
     // (same depth format and sample count) and clears this before destroying it.
     void set_vsm_shadow_pass(VkRenderPass pass, VkRenderPass dynamic_pass = VK_NULL_HANDLE)
     {
-        vsm_shadow_pass_ = pass;
-        vsm_dynamic_shadow_pass_ = dynamic_pass;
+        m_vsm_shadow_pass = pass;
+        m_vsm_dynamic_shadow_pass = dynamic_pass;
     }
 
     void set_tree_wind(const TreeWindParameters& wind)
     {
-        tree_wind_ = wind;
-        tree_wind_amplitude_ = std::hypot(wind.direction[0], wind.direction[1]);
+        m_tree_wind = wind;
+        m_tree_wind_amplitude = std::hypot(wind.direction[0], wind.direction[1]);
     }
 
     void set_detail_wind(const DetailWindParameters& wind)
     {
-        detail_wind_ = wind;
-        detail_wind_amplitude_ = wind.amplitude();
+        m_detail_wind = wind;
+        m_detail_wind_amplitude = wind.amplitude();
     }
 
     float detail_wind_amplitude() const
     {
-        return detail_wind_amplitude_;
+        return m_detail_wind_amplitude;
     }
 
     float tree_wind_amplitude() const
     {
-        return tree_wind_amplitude_;
+        return m_tree_wind_amplitude;
     }
 
     bool record_geometry(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices, uint32_t index_count, const float (&mvp)[16],
@@ -689,27 +690,27 @@ public:
 
     bool supports_multi_draw_indirect() const
     {
-        return vk_.multi_draw_indirect;
+        return m_vk.multi_draw_indirect;
     }
 
     bool is_rain_shadow_pass(VkRenderPass render_pass) const
     {
-        return render_pass && render_pass == rain_shadow_pass_;
+        return render_pass && render_pass == m_rain_shadow_pass;
     }
 
     bool is_sun_shadow_pass(VkRenderPass render_pass) const
     {
-        return render_pass && render_pass == shadow_pass_;
+        return render_pass && render_pass == m_shadow_pass;
     }
 
     nvrhi::IDevice* scene_device() const
     {
-        return vk_.scene_device;
+        return m_vk.scene_device;
     }
 
     VkPipelineCache pipeline_cache() const
     {
-        return vk_.pipeline_cache;
+        return m_vk.pipeline_cache;
     }
 
     bool create_visibility_gbuffer_pipeline(VkRenderPass render_pass, VkPipelineLayout layout, VkShaderModule vertex, VkShaderModule fragment,
@@ -743,8 +744,8 @@ public:
 
     bool enable_forward_points(bool enabled)
     {
-        forward_points_.active = enabled && forward_points_.scene;
-        return forward_points_.active;
+        m_forward_points.active = enabled && m_forward_points.scene;
+        return m_forward_points.active;
     }
 
     bool record_lighting(const FrameRecordingContext& frame, VkDescriptorSet gbuffer_set, const DeferredLight& light,
@@ -754,7 +755,7 @@ public:
 
     bool volume_pipeline_ready() const
     {
-        return volume_pipeline_ != VK_NULL_HANDLE;
+        return m_volume_pipeline != VK_NULL_HANDLE;
     }
 
     bool initialize_volume_pipeline(VkShaderModule vertex, VkShaderModule fragment, xr_string& error);
@@ -773,40 +774,40 @@ public:
 
     void reset_draw_statistics()
     {
-        draw_calls_ = triangles_ = 0;
-        skinned_lod_saved_triangles_ = 0;
+        m_draw_calls = m_triangles = 0;
+        m_skinned_lod_saved_triangles = 0;
     }
 
     uint32_t opaque_split() const
     {
-        return opaque_policy_.split();
+        return m_opaque_policy.split();
     }
 
     uint32_t draw_calls() const
     {
-        return draw_calls_;
+        return m_draw_calls;
     }
 
     uint64_t skinned_lod_saved_triangles() const
     {
-        return skinned_lod_saved_triangles_;
+        return m_skinned_lod_saved_triangles;
     }
 
     void count_skinned_lod_savings(uint32_t triangles) const
     {
-        skinned_lod_saved_triangles_ += triangles;
+        m_skinned_lod_saved_triangles += triangles;
     }
 
     uint32_t triangles() const
     {
-        return triangles_;
+        return m_triangles;
     }
 
 private:
     bool try_level_bindless(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices, uint32_t index_count, uint32_t first_index,
         int32_t vertex_base, const float (&mvp)[16], pcstr vertex_name, pcstr fragment_name, VkDescriptorSet material, float alpha_ref, float scale,
         const TextureMatrixSet* matrices, bool retry = true) const;
-    LevelBindlessFrame* level_bindless_frame_{};
+    LevelBindlessFrame* m_level_bindless_frame{};
 
     // Texture sets are recreated per page with identical bindings. Their
     // handles can differ while the pipeline layout remains compatible.
@@ -824,29 +825,29 @@ private:
         bool depth_only{};
     };
 
-    LevelPipelineKey level_pipeline_key_{};
-    VkPipelineLayout level_bindless_layout_{};
-    std::array<VkPipeline, 16> level_bindless_pipelines_{};
-    std::array<VkPipeline, 16> level_wind_pipelines_{};
+    LevelPipelineKey m_level_pipeline_key{};
+    VkPipelineLayout m_level_bindless_layout{};
+    std::array<VkPipeline, 16> m_level_bindless_pipelines{};
+    std::array<VkPipeline, 16> m_level_wind_pipelines{};
 
     struct PackedLevel
     {
         VkPipelineLayout layout{};
         VkDescriptorSetLayout lighting_layout{};
-        std::array<VkDescriptorSet, FrameContext::FramesInFlight> lighting{};
+        std::array<VkDescriptorSet, FrameContext::FRAMES_IN_FLIGHT> lighting{};
         std::array<VkPipeline, 16> rigid{}, wind{};
         bool attempted{};
-    } direct_level_;
+    } m_direct_level;
 
-    uint64_t level_material_change_{};
-    xr_unordered_map<VkDescriptorSet, uint64_t> level_material_revisions_;
-    std::function<void(uint32_t)> frame_ready_;
-    mutable GeometryCommandCache command_cache_;
+    uint64_t m_level_material_change{};
+    xr_unordered_map<VkDescriptorSet, uint64_t> m_level_material_revisions;
+    std::function<void(uint32_t)> m_frame_ready;
+    mutable GeometryCommandCache m_command_cache;
     void push_texture_matrices(const FrameRecordingContext& frame, VkPipelineLayout layout, const TextureMatrixSet* matrices,
         const float* normal_rows = nullptr, bool tree_wave = false, bool detail_wave = false) const;
-    TreeWindParameters tree_wind_{};
-    DetailWindParameters detail_wind_{};
-    float tree_wind_amplitude_{}, detail_wind_amplitude_{};
+    TreeWindParameters m_tree_wind{};
+    DetailWindParameters m_detail_wind{};
+    float m_tree_wind_amplitude{}, m_detail_wind_amplitude{};
 
     struct GamePipeline
     {
@@ -868,17 +869,17 @@ private:
         uint64_t specialization_hash{}, shader_fingerprint{}, shader_variant_hash{};
         xr_vector<MaterialImageRequirement> material_images;
         bool material_image_layout_valid{ true };
-        std::array<uint32_t, SurfaceMaterialTextureCount> material_descriptor_counts{};
+        std::array<uint32_t, SURFACE_MATERIAL_TEXTURE_COUNT> material_descriptor_counts{};
         std::array<ShaderImageShape, 6> weather_image_shapes{};
         std::array<uint32_t, 6> weather_descriptor_counts{};
         VkDescriptorSetLayout weather_layout{};
         bool omit_weather{}, level_table_compatible{};
     };
 
-    GamePipeline particle_gbuffer_{};
-    mutable ShaderPairCache<GamePipeline> pipeline_lookup_cache_;
-    uint64_t pipeline_generation_{};
-    uint64_t material_generation_{};
+    GamePipeline m_particle_gbuffer{};
+    mutable ShaderPairCache<GamePipeline> m_pipeline_lookup_cache;
+    uint64_t m_pipeline_generation{};
+    uint64_t m_material_generation{};
     void invalidate_game_pipeline_refs();
     const GamePipeline* game_pipeline(pcstr vertex_name, pcstr fragment_name, uint64_t variant_hash = 0) const;
     const GamePipeline* geometry_pipeline(pcstr vertex_name, pcstr fragment_name, uint64_t variant_hash, GeometryPipelineRef* pipeline_ref) const;
@@ -889,23 +890,23 @@ private:
     VkDescriptorSet material_descriptor_set(VkDescriptorSet set, const GamePipeline* pipeline) const;
     bool weather_image_shapes_match(VkDescriptorSet set, const std::array<ShaderImageShape, 6>& expected, const std::array<uint32_t, 6>& counts) const;
     VkDescriptorSet weather_descriptor_set(VkDescriptorSet set, const GamePipeline* pipeline) const;
-    bool write_material_descriptor_set(VkDescriptorSet target, const std::array<uint32_t, SurfaceMaterialTextureCount>& counts,
-        const std::array<VkDescriptorImageInfo, SurfaceMaterialTextureCount>& images) const;
+    bool write_material_descriptor_set(VkDescriptorSet target, const std::array<uint32_t, SURFACE_MATERIAL_TEXTURE_COUNT>& counts,
+        const std::array<VkDescriptorImageInfo, SURFACE_MATERIAL_TEXTURE_COUNT>& images) const;
     bool write_weather_descriptor_set(VkDescriptorSet target, const std::array<uint32_t, 6>& counts, const std::array<VkDescriptorImageInfo, 6>& images) const;
     void refresh_material_descriptor_sets(VkDescriptorSet set);
     void release_material_descriptor_sets(VkDescriptorSet set);
     void release_all_material_descriptor_sets();
     void destroy_game_pipeline(GamePipeline& pipeline);
     void push_surface(const FrameRecordingContext& frame, VkPipelineLayout layout, VkDescriptorSet material, uint32_t offset = 80) const;
-    VkDevice device_{};
-    bool forward_only_{};
-    bool light_panels_{};
-    VkRenderPass geometry_pass_{}, light_pass_{}, shadow_pass_{}, local_shadow_pass_{}, local_shadow_graph_pass_{}, local_shadow_cache_pass_{},
-        vsm_shadow_pass_{}, vsm_dynamic_shadow_pass_{}, rain_shadow_pass_{}, overlay_pass_{};
+    VkDevice m_device{};
+    bool m_forward_only{};
+    bool m_light_panels{};
+    VkRenderPass m_geometry_pass{}, m_light_pass{}, m_shadow_pass{}, m_local_shadow_pass{}, m_local_shadow_graph_pass{}, m_local_shadow_cache_pass{},
+        m_vsm_shadow_pass{}, m_vsm_dynamic_shadow_pass{}, m_rain_shadow_pass{}, m_overlay_pass{};
 
     bool lighting_compatible(const FrameRecordingContext& frame) const
     {
-        return frame.render_pass == light_pass_ || (overlay_pass_ && frame.render_pass == overlay_pass_);
+        return frame.render_pass == m_light_pass || (m_overlay_pass && frame.render_pass == m_overlay_pass);
     }
 
     struct ShadowPipelines
@@ -913,7 +914,7 @@ private:
         VkPipeline opaque{}, cutout{}, wind_opaque{}, wind_cutout{}, detail_cutout{}, skin_opaque{}, skin_cutout{};
     };
 
-    ShadowPipelines shadow_pipelines_, auxiliary_shadow_pipelines_;
+    ShadowPipelines m_shadow_pipelines, m_auxiliary_shadow_pipelines;
 
     struct HudShadowState
     {
@@ -921,24 +922,24 @@ private:
         xr_unique_ptr<FrameBindings> sets;
         VkPipelineLayout layout{};
         VkPipeline rigid{}, skin{};
-    } hud_shadow_;
+    } m_hud_shadow;
 
-    const float* hud_receiver_{};
-    VkPipeline geometry_{}, alpha_test_{}, transparent_{}, hud_{}, lighting_{}, weather_pipeline_{}, sunless_weather_pipeline_{}, local_light_pipeline_{},
-        water_pipeline_{}, water_environment_pipeline_{}, rain_pipeline_{}, volume_pipeline_{}, distortion_pipeline_{}, distortion_composite_{},
-        multisampled_lighting_{}, multisampled_weather_pipeline_{}, multisampled_local_light_pipeline_{};
+    const float* m_hud_receiver{};
+    VkPipeline m_geometry{}, m_alpha_test{}, m_transparent{}, m_hud{}, m_lighting{}, m_weather_pipeline{}, m_sunless_weather_pipeline{}, m_local_light_pipeline{},
+        m_water_pipeline{}, m_water_environment_pipeline{}, m_rain_pipeline{}, m_volume_pipeline{}, m_distortion_pipeline{}, m_distortion_composite{},
+        m_multisampled_lighting{}, m_multisampled_weather_pipeline{}, m_multisampled_local_light_pipeline{};
 
     struct ColorLightingPipelines
     {
         VkPipeline combine{}, weather{}, sunless_weather{}, local_light{};
-    } color_lighting_;
+    } m_color_lighting;
 
     struct ForwardPoints
     {
         VkPipelineLayout layout{};
         VkPipeline scene{}, color{};
         bool active{}, multisampled{};
-    } forward_points_;
+    } m_forward_points;
 
     void release_forward_points();
 
@@ -951,33 +952,33 @@ private:
         VkPipeline pipelines[2]{};
         VkPipeline geometry[2]{};
         bool materials_ready{};
-    } input_lighting_;
+    } m_input_lighting;
 
-    xr_unordered_set<VkDescriptorSet> multisampled_gbuffer_sets_;
-    xr_unordered_map<VkDescriptorSet, VkDescriptorSet> gbuffer_msaa_pairs_;
-    xr_unordered_map<xr_string, GamePipeline> game_pipelines_;
-    xr_unordered_map<VkDescriptorSet, SurfaceParameters> surface_parameters_;
-    xr_unordered_map<xr_string, GamePipeline> pending_game_pipelines_;
-    bool reloading_game_pipelines_{};
-    xr_unordered_map<VkDescriptorSet, std::array<ShaderImageShape, SurfaceMaterialTextureCount>> material_image_shapes_;
-    xr_unordered_map<VkDescriptorSet, std::array<VkDescriptorImageInfo, SurfaceMaterialTextureCount>> material_image_descriptors_;
+    xr_unordered_set<VkDescriptorSet> m_multisampled_gbuffer_sets;
+    xr_unordered_map<VkDescriptorSet, VkDescriptorSet> m_gbuffer_msaa_pairs;
+    xr_unordered_map<xr_string, GamePipeline> m_game_pipelines;
+    xr_unordered_map<VkDescriptorSet, SurfaceParameters> m_surface_parameters;
+    xr_unordered_map<xr_string, GamePipeline> m_pending_game_pipelines;
+    bool m_reloading_game_pipelines{};
+    xr_unordered_map<VkDescriptorSet, std::array<ShaderImageShape, SURFACE_MATERIAL_TEXTURE_COUNT>> m_material_image_shapes;
+    xr_unordered_map<VkDescriptorSet, std::array<VkDescriptorImageInfo, SURFACE_MATERIAL_TEXTURE_COUNT>> m_material_image_descriptors;
 
     struct MaterialDescriptorVariant
     {
         VkDescriptorSet set{};
-        std::array<uint32_t, SurfaceMaterialTextureCount> counts{};
+        std::array<uint32_t, SURFACE_MATERIAL_TEXTURE_COUNT> counts{};
     };
 
-    mutable xr_unordered_map<VkDescriptorSet, xr_unordered_map<VkDescriptorSetLayout, MaterialDescriptorVariant>> material_descriptor_variants_;
-    xr_unordered_map<VkDescriptorSet, std::array<VkDescriptorImageInfo, 6>> weather_image_descriptors_;
-    xr_unordered_map<VkDescriptorSet, std::array<ShaderImageShape, 6>> weather_image_shapes_;
-    mutable xr_unordered_map<VkDescriptorSet, xr_unordered_map<VkDescriptorSetLayout, VkDescriptorSet>> weather_descriptor_variants_;
-    VkPipelineLayout geometry_layout_{}, skinned_layout_{}, light_layout_{}, weather_layout_{}, local_light_layout_{}, forward_volume_layout_{}, water_layout_{};
-    std::array<uint32_t, SurfaceMaterialTextureCount> base_material_counts_{};
-    VkDescriptorSetLayout material_layout_{}, storage_layout_{}, gbuffer_layout_{}, weather_set_layout_{}, direct_set_layout_{}, local_set_layout_{},
-        water_set_layout_{}, forward_layout_{};
-    xr_vector<VkDescriptorSet> water_sets_;
-    xr_vector<VkDescriptorSet> forward_sets_;
+    mutable xr_unordered_map<VkDescriptorSet, xr_unordered_map<VkDescriptorSetLayout, MaterialDescriptorVariant>> m_material_descriptor_variants;
+    xr_unordered_map<VkDescriptorSet, std::array<VkDescriptorImageInfo, 6>> m_weather_image_descriptors;
+    xr_unordered_map<VkDescriptorSet, std::array<ShaderImageShape, 6>> m_weather_image_shapes;
+    mutable xr_unordered_map<VkDescriptorSet, xr_unordered_map<VkDescriptorSetLayout, VkDescriptorSet>> m_weather_descriptor_variants;
+    VkPipelineLayout m_geometry_layout{}, m_skinned_layout{}, m_light_layout{}, m_weather_layout{}, m_local_light_layout{}, m_forward_volume_layout{}, m_water_layout{};
+    std::array<uint32_t, SURFACE_MATERIAL_TEXTURE_COUNT> m_base_material_counts{};
+    VkDescriptorSetLayout m_material_layout{}, m_storage_layout{}, m_gbuffer_layout{}, m_weather_set_layout{}, m_direct_set_layout{}, m_local_set_layout{},
+        m_water_set_layout{}, m_forward_layout{};
+    xr_vector<VkDescriptorSet> m_water_sets;
+    xr_vector<VkDescriptorSet> m_forward_sets;
 
     struct DrawPage
     {
@@ -992,16 +993,16 @@ private:
         size_t used{};
     };
 
-    static constexpr size_t DrawStride = 256; // Multiple of every legal minUniformBufferOffsetAlignment.
-    static constexpr size_t DrawsPerPage = 2048;
-    DrawUniformBinding draw_binding_;
-    VkPhysicalDeviceMemoryProperties draw_memory_{};
-    BufferResourceDispatch draw_buffers_{};
-    mutable xr_vector<DrawImage> draw_images_;
+    static constexpr size_t DRAW_STRIDE = sizeof(GameDrawConstants); // Multiple of every legal minUniformBufferOffsetAlignment.
+    static constexpr size_t DRAWS_PER_PAGE = 2048;
+    DrawUniformBinding m_draw_binding;
+    VkPhysicalDeviceMemoryProperties m_draw_memory{};
+    BufferResourceDispatch m_draw_buffers{};
+    mutable xr_vector<DrawImage> m_draw_images;
     bool add_draw_page(DrawImage& image, xr_string& error);
-    std::array<float, 2> particle_projection_{};
-    VkDescriptorSet forward_weather_{};
-    std::array<VkDescriptorSet, FrameContext::FramesInFlight> direct_weather_{};
+    std::array<float, 2> m_particle_projection{};
+    VkDescriptorSet m_forward_weather{};
+    std::array<VkDescriptorSet, FrameContext::FRAMES_IN_FLIGHT> m_direct_weather{};
 
     struct DirectResources
     {
@@ -1009,26 +1010,26 @@ private:
         VkDescriptorImageInfo static_atlas{}, projection{}, visibility{}, indirect{};
     };
 
-    std::array<DirectResources, FrameContext::FramesInFlight> direct_resources_{};
-    VkDescriptorSet direct_environment_{};
-    float model_hemi_negative_[3]{};
-    VkDescriptorPool pool_{};
+    std::array<DirectResources, FrameContext::FRAMES_IN_FLIGHT> m_direct_resources{};
+    VkDescriptorSet m_direct_environment{};
+    float m_model_hemi_negative[3]{};
+    VkDescriptorPool m_pool{};
 
     bool has_descriptor_pool() const
     {
-        return vk_.deferred_pipelines || pool_;
+        return m_vk.deferred_pipelines || m_pool;
     }
 
     bool try_allocate_set(VkDescriptorSetLayout layout, VkDescriptorSet& set) const;
-    mutable MaterialDescriptorPools material_pools_;
-    bool allocate_material_set(VkDescriptorSetLayout layout, const std::array<uint32_t, SurfaceMaterialTextureCount>& counts, VkDescriptorSet& set) const;
+    mutable MaterialDescriptorPools m_material_pools;
+    bool allocate_material_set(VkDescriptorSetLayout layout, const std::array<uint32_t, SURFACE_MATERIAL_TEXTURE_COUNT>& counts, VkDescriptorSet& set) const;
     void free_set(VkDescriptorSet set) const;
-    ScenePassDispatch vk_{};
-    xr_vector<PendingTextureUpload>* uploads_{};
-    VkShaderStageFlags game_stage_flags_{ VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT };
-    GamePipelineRequest game_pipeline_request_;
-    OpaquePolicy opaque_policy_{};
-    mutable uint32_t draw_calls_{}, triangles_{};
-    mutable uint64_t skinned_lod_saved_triangles_{};
+    ScenePassDispatch m_vk{};
+    xr_vector<PendingTextureUpload>* m_uploads{};
+    VkShaderStageFlags m_game_stage_flags{ VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT };
+    GamePipelineRequest m_game_pipeline_request;
+    OpaquePolicy m_opaque_policy{};
+    mutable uint32_t m_draw_calls{}, m_triangles{};
+    mutable uint64_t m_skinned_lod_saved_triangles{};
 };
 } // namespace xray::render::vulkan

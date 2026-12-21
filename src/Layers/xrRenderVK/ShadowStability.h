@@ -107,7 +107,7 @@ public:
         if (!std::isfinite(direction_length) || !(direction_length > 0.f) || !std::isfinite(scale) || !(scale > 0.f))
             return;
         // Three texels cover the diagonal footprint of the 4x4 tent filter.
-        margin_ = 6.f / (float(size) * scale) + .05f;
+        m_margin = 6.f / (float(size) * scale) + .05f;
 
         // Use the camera side planes and near plane. Extend the receiver
         // volume upstream so an offscreen caster can still shadow the view.
@@ -136,7 +136,7 @@ public:
             const float slope = plane[0] * direction[0] + plane[1] * direction[1] + plane[2] * direction[2];
             camera_planes[i] = { plane, slope };
             if (slope < -min_slope || slope == 0.f)
-                planes_[count_++] = plane;
+                m_planes[m_count++] = plane;
         }
         for (const auto& exit : camera_planes)
         {
@@ -157,7 +157,7 @@ public:
                     continue;
                 for (float& component : plane)
                     component /= length;
-                planes_[count_++] = plane;
+                m_planes[m_count++] = plane;
             }
         }
     }
@@ -167,7 +167,7 @@ public:
     // still blocks rain, but the corners of its enclosing scissor cannot.
     void limit_vertical_rain(const float (&inverse_camera)[16], const float (&rain)[16], uint32_t size, float far_distance, float normal_offset)
     {
-        rain_radius_ = 0.f;
+        m_rain_radius = 0.f;
         if (!size ||
             !(far_distance > 0.f) ||
             !std::isfinite(normal_offset) ||
@@ -189,25 +189,25 @@ public:
             return;
         for (size_t i = 0; i < 3; ++i)
         {
-            rain_eye_[i] = eye[i] / eye[3];
-            if (!std::isfinite(rain_eye_[i]))
+            m_rain_eye[i] = eye[i] / eye[3];
+            if (!std::isfinite(m_rain_eye[i]))
                 return;
         }
         // Two texels include the diagonal bilinear footprint and rounding.
-        rain_radius_ = far_distance + std::abs(normal_offset) + 4.f / (size * scale) + .05f;
+        m_rain_radius = far_distance + std::abs(normal_offset) + 4.f / (size * scale) + .05f;
     }
 
     bool visible(float x, float y, float z, float radius) const
     {
         if (!(radius > 0.f) || !std::isfinite(radius))
             return true;
-        if (rain_radius_ > 0.f && outside_rain(x, y, z, 0.f, 0.f, 0.f, rain_radius_ + radius))
+        if (m_rain_radius > 0.f && outside_rain(x, y, z, 0.f, 0.f, 0.f, m_rain_radius + radius))
             return false;
-        for (size_t i = 0; i < count_; ++i)
+        for (size_t i = 0; i < m_count; ++i)
         {
-            const auto& plane = planes_[i];
+            const auto& plane = m_planes[i];
             const float distance = plane[0] * x + plane[1] * y + plane[2] * z + plane[3];
-            if (distance < -radius - margin_)
+            if (distance < -radius - m_margin)
                 return false;
         }
         return true;
@@ -215,14 +215,14 @@ public:
 
     bool visible_box(const std::array<float, 3>& center, const std::array<float, 3>& half_extent) const
     {
-        if (rain_radius_ > 0.f && outside_rain(center[0], center[1], center[2], half_extent[0], half_extent[1], half_extent[2], rain_radius_))
+        if (m_rain_radius > 0.f && outside_rain(center[0], center[1], center[2], half_extent[0], half_extent[1], half_extent[2], m_rain_radius))
             return false;
-        for (size_t i = 0; i < count_; ++i)
+        for (size_t i = 0; i < m_count; ++i)
         {
-            const auto& p = planes_[i];
+            const auto& p = m_planes[i];
             const float distance = p[0] * center[0] + p[1] * center[1] + p[2] * center[2] + p[3];
             const float radius = std::abs(p[0]) * half_extent[0] + std::abs(p[1]) * half_extent[1] + std::abs(p[2]) * half_extent[2];
-            if (distance < -radius - margin_)
+            if (distance < -radius - m_margin)
                 return false;
         }
         return true;
@@ -233,7 +233,7 @@ public:
     std::array<uint32_t, 4> raster_bounds(const float (&sun)[16], uint32_t size) const
     {
         const std::array<uint32_t, 4> full{ 0, 0, size, size };
-        if (!count_ || sun[3] != 0.f || sun[7] != 0.f || sun[11] != 0.f || sun[15] != 1.f)
+        if (!m_count || sun[3] != 0.f || sun[7] != 0.f || sun[11] != 0.f || sun[15] != 1.f)
             return full;
         using Vector = std::array<double, 3>;
         const Vector x{ sun[0], sun[4], sun[8] }, y{ sun[1], sun[5], sun[9] }, z{ sun[2], sun[6], sun[10] };
@@ -254,12 +254,12 @@ public:
             { { -1., -1. }, { 1., -1. }, { 1., 1. }, { -1., 1. } }
         };
         size_t vertices = 4;
-        for (size_t i = 0; i < count_; ++i)
+        for (size_t i = 0; i < m_count; ++i)
         {
-            const auto& plane = planes_[i];
+            const auto& plane = m_planes[i];
             const double a = dot(plane, u) / determinant, b = dot(plane, v) / determinant;
             const double c = dot(plane, depth) / determinant;
-            const double offset = plane[3] + double(margin_) - a * sun[12] - b * sun[13] - c * sun[14] + std::max(0., c);
+            const double offset = plane[3] + double(m_margin) - a * sun[12] - b * sun[13] - c * sun[14] + std::max(0., c);
             if (!std::isfinite(offset))
                 return full;
             const auto distance = [&](const Point& point)
@@ -315,16 +315,16 @@ public:
     {
         if (!(radius > 0.f) || !std::isfinite(radius) || world[3] != 0.f || world[7] != 0.f || world[11] != 0.f || world[15] != 1.f)
             return true;
-        for (size_t i = 0; i < count_; ++i)
+        for (size_t i = 0; i < m_count; ++i)
         {
-            const auto& p = planes_[i];
+            const auto& p = m_planes[i];
             const float nx = p[0] * world[0] + p[1] * world[1] + p[2] * world[2];
             const float ny = p[0] * world[4] + p[1] * world[5] + p[2] * world[6];
             const float nz = p[0] * world[8] + p[1] * world[9] + p[2] * world[10];
             const float distance = nx * x + ny * y + nz * z + p[0] * world[12] + p[1] * world[13] + p[2] * world[14] + p[3];
             // In model space the plane normal's length gives the exact
             // reach of a transformed sphere along the world plane normal.
-            const float separation = -distance - margin_;
+            const float separation = -distance - m_margin;
             if (separation > 0.f && std::isfinite(separation) && separation > radius * std::sqrt(nx * nx + ny * ny + nz * nz))
                 return false;
         }
@@ -334,17 +334,17 @@ public:
 private:
     bool outside_rain(float x, float y, float z, float ex, float ey, float ez, float reach) const
     {
-        const float dx = std::max(std::abs(x - rain_eye_[0]) - ex, 0.f);
-        const float dy = std::max(rain_eye_[1] - y - ey, 0.f);
-        const float dz = std::max(std::abs(z - rain_eye_[2]) - ez, 0.f);
+        const float dx = std::max(std::abs(x - m_rain_eye[0]) - ex, 0.f);
+        const float dy = std::max(m_rain_eye[1] - y - ey, 0.f);
+        const float dz = std::max(std::abs(z - m_rain_eye[2]) - ez, 0.f);
         return dx * dx + dy * dy + dz * dz > reach * reach;
     }
 
-    std::array<float, 3> rain_eye_{};
-    float rain_radius_{};
+    std::array<float, 3> m_rain_eye{};
+    float m_rain_radius{};
     // Five source planes and at most six entry/exit pairs.
-    std::array<std::array<float, 4>, 11> planes_{};
-    size_t count_{};
-    float margin_{};
+    std::array<std::array<float, 4>, 11> m_planes{};
+    size_t m_count{};
+    float m_margin{};
 };
 } // namespace xray::render::vulkan

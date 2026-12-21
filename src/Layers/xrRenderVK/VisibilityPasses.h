@@ -68,15 +68,15 @@ public:
         visibility::MaterialResolveParameters parameters, xr_string& error) const;
 
 private:
-    StorageComputePass raster_, resolve_, filter_;
-    uint32_t slots_{};
-    uint32_t batch_count_{};
-    VkDescriptorSetLayout material_layout_{};
-    VkExtent2D max_dispatch_{};
-    VkDevice device_{};
-    PFN_vkCreateImageView create_view_{};
-    PFN_vkDestroyImageView destroy_view_{};
-    PFN_vkCmdClearColorImage clear_{};
-    PFN_vkCmdPipelineBarrier barrier_{};
+    StorageComputePass m_raster, m_resolve, m_filter;
+    uint32_t m_slots{};
+    uint32_t m_batch_count{};
+    VkDescriptorSetLayout m_material_layout{};
+    VkExtent2D m_max_dispatch{};
+    VkDevice m_device{};
+    PFN_vkCreateImageView m_create_view{};
+    PFN_vkDestroyImageView m_destroy_view{};
+    PFN_vkCmdClearColorImage m_clear{};
+    PFN_vkCmdPipelineBarrier m_barrier{};
 };
 } // namespace xray::render::vulkan

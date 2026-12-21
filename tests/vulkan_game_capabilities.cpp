@@ -143,7 +143,7 @@ VkFormatFeatureFlags mask_features{};
 VkResult VKAPI_PTR mask_image(VkPhysicalDevice, VkFormat format, VkImageType type, VkImageTiling tiling, VkImageUsageFlags usage, VkImageCreateFlags flags,
     VkImageFormatProperties* properties)
 {
-    assert(format == VK_FORMAT_R8_UNORM && type == VK_IMAGE_TYPE_2D && tiling == VK_IMAGE_TILING_OPTIMAL && usage == FsrMaskUsage && flags == 0);
+    assert(format == VK_FORMAT_R8_UNORM && type == VK_IMAGE_TYPE_2D && tiling == VK_IMAGE_TILING_OPTIMAL && usage == FSR_MASK_USAGE && flags == 0);
     properties->maxExtent = { 1280, 720, 1 };
     properties->maxResourceSize = 1280 * 720;
     properties->sampleCounts = VK_SAMPLE_COUNT_1_BIT;

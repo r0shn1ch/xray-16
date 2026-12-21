@@ -11,11 +11,11 @@ class GpuParticleLevelCollision
 public:
     bool update(bool& changed, xr_string& error);
     bool update_dynamic(bool enabled, bool& changed, xr_string& error);
-    const GpuParticleCollisionInput& data() const { return data_; }
+    const GpuParticleCollisionInput& data() const { return m_data; }
     void clear();
 private:
-    const void *level_{}, *model_{}, *triangles_{}, *vertices_{};
-    uint32_t triangle_count_{}, vertex_count_{};
-    GpuParticleCollisionInput data_;
+    const void *m_level{}, *m_model{}, *m_triangles{}, *m_vertices{};
+    uint32_t m_triangle_count{}, m_vertex_count{};
+    GpuParticleCollisionInput m_data;
 };
 }

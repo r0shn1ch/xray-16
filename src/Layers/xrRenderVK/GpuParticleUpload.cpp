@@ -17,9 +17,9 @@ bool GpuParticleUpload::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
         error = "invalid GPU particle staging configuration";
         return false;
     }
-    copy_ = reinterpret_cast<PFN_vkCmdCopyBuffer>(get(device, "vkCmdCopyBuffer"));
-    barrier_ = reinterpret_cast<PFN_vkCmdPipelineBarrier>(get(device, "vkCmdPipelineBarrier"));
-    if (!copy_ || !barrier_)
+    m_copy = reinterpret_cast<PFN_vkCmdCopyBuffer>(get(device, "vkCmdCopyBuffer"));
+    m_barrier = reinterpret_cast<PFN_vkCmdPipelineBarrier>(get(device, "vkCmdPipelineBarrier"));
+    if (!m_copy || !m_barrier)
     {
         error = "GPU particle upload procedures unavailable";
         destroy();
@@ -28,12 +28,12 @@ bool GpuParticleUpload::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
     const auto host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     const bool address = dispatch.nvrhi_device && dispatch.buffer_device_address_enabled;
     bool can_wrap = dispatch.nvrhi_device != nullptr;
-    if (!staging_.initialize(device, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | (address ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT : 0), host, memory,
+    if (!m_staging.initialize(device, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | (address ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT : 0), host, memory,
             dispatch, error))
     {
         // Keep uploads available if a host-visible device-address allocation fails.
         can_wrap = false;
-        if (!address || !staging_.initialize(device, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host, memory, dispatch, error))
+        if (!address || !m_staging.initialize(device, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host, memory, dispatch, error))
         {
             destroy();
             return false;
@@ -45,12 +45,12 @@ bool GpuParticleUpload::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
         descriptor.byteSize = bytes;
         descriptor.debugName = "GPU particle upload staging";
         uint64_t native{};
-        const VkBuffer handle = staging_.handle();
+        const VkBuffer handle = m_staging.handle();
         static_assert(sizeof(handle) <= sizeof(native));
         std::memcpy(&native, &handle, sizeof(handle));
         try
         {
-            nvrhi_staging_ = dispatch.nvrhi_device->createHandleForNativeBuffer(nvrhi::ObjectTypes::VK_Buffer, nvrhi::Object(native), descriptor);
+            m_nvrhi_staging = dispatch.nvrhi_device->createHandleForNativeBuffer(nvrhi::ObjectTypes::VK_Buffer, nvrhi::Object(native), descriptor);
         }
         catch (const std::exception&)
         {
@@ -63,7 +63,7 @@ bool GpuParticleUpload::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
 
 bool GpuParticleUpload::prepare(const xr_vector<Update>& updates, xr_string& error)
 {
-    if (!staging_.handle() || !copy_ || !barrier_ || updates.empty())
+    if (!m_staging.handle() || !m_copy || !m_barrier || updates.empty())
     {
         error = "invalid GPU particle upload";
         return false;
@@ -80,8 +80,8 @@ bool GpuParticleUpload::prepare(const xr_vector<Update>& updates, xr_string& err
             item.size % 4 ||
             item.offset > item.destination->size() ||
             item.size > item.destination->size() - item.offset ||
-            total > staging_.size() ||
-            item.size > staging_.size() - total)
+            total > m_staging.size() ||
+            item.size > m_staging.size() - total)
         {
             error = "invalid GPU particle upload range";
             return false;
@@ -99,7 +99,7 @@ bool GpuParticleUpload::prepare(const xr_vector<Update>& updates, xr_string& err
     total = 0;
     for (const auto& item : updates)
     {
-        if (!staging_.write(total, item.data, item.size, error))
+        if (!m_staging.write(total, item.data, item.size, error))
             return false;
         total += item.size;
     }
@@ -109,7 +109,7 @@ bool GpuParticleUpload::prepare(const xr_vector<Update>& updates, xr_string& err
 
 bool GpuParticleUpload::record_copy(VkCommandBuffer command, const xr_vector<Update>& updates, xr_string& error, nvrhi::ICommandList* nvrhi_command) const
 {
-    if (!command || !staging_.handle() || !copy_ || updates.empty())
+    if (!command || !m_staging.handle() || !m_copy || updates.empty())
     {
         error = "invalid GPU particle copy recording";
         return false;
@@ -122,20 +122,20 @@ bool GpuParticleUpload::record_copy(VkCommandBuffer command, const xr_vector<Upd
             !item.size ||
             item.offset > item.destination->size() ||
             item.size > item.destination->size() - item.offset ||
-            total > staging_.size() ||
-            item.size > staging_.size() - total)
+            total > m_staging.size() ||
+            item.size > m_staging.size() - total)
         {
             error = "invalid GPU particle upload range during copy recording";
             return false;
         }
-        if (nvrhi_command && nvrhi_staging_ && item.destination->nvrhi_buffer())
+        if (nvrhi_command && m_nvrhi_staging && item.destination->nvrhi_buffer())
         {
             try
             {
                 // Native graph barriers have already established these states.
-                nvrhi_command->beginTrackingBufferState(nvrhi_staging_, nvrhi::ResourceStates::CopySource);
+                nvrhi_command->beginTrackingBufferState(m_nvrhi_staging, nvrhi::ResourceStates::CopySource);
                 nvrhi_command->beginTrackingBufferState(item.destination->nvrhi_buffer(), nvrhi::ResourceStates::CopyDest);
-                nvrhi_command->copyBuffer(item.destination->nvrhi_buffer(), item.offset, nvrhi_staging_, total, item.size);
+                nvrhi_command->copyBuffer(item.destination->nvrhi_buffer(), item.offset, m_nvrhi_staging, total, item.size);
             }
             catch (const std::exception& exception)
             {
@@ -145,7 +145,7 @@ bool GpuParticleUpload::record_copy(VkCommandBuffer command, const xr_vector<Upd
         }
         else
         {
-            rhi_commands::copyBuffer(copy_, command, staging_.handle(), item.destination->handle(), item.size, total, item.offset);
+            rhi_commands::copyBuffer(m_copy, command, m_staging.handle(), item.destination->handle(), item.size, total, item.offset);
         }
         total += item.size;
     }
@@ -156,14 +156,14 @@ bool GpuParticleUpload::record_copy(VkCommandBuffer command, const xr_vector<Upd
 bool GpuParticleUpload::record(VkCommandBuffer command, const xr_vector<Update>& updates, VkQueueFlags queue_flags, xr_string& error,
     FrameSubmissionGraph::Queue recording_queue)
 {
-    if (!command || !barrier_ || !prepare(updates, error))
+    if (!command || !m_barrier || !prepare(updates, error))
         return false;
     VkDeviceSize total = 0;
     for (const auto& item : updates)
         total += item.size;
     FrameImageGraph graph(recording_queue);
     FrameImageGraph::BufferResource staging_resource;
-    if (!graph.import_buffer(staging_.handle(), 0, total, BufferUse::HostWrite, staging_resource, error))
+    if (!graph.import_buffer(m_staging.handle(), 0, total, BufferUse::HostWrite, staging_resource, error))
         return false;
     xr_vector<FrameImageGraph::BufferResource> destinations(updates.size());
     xr_vector<FrameImageGraph::BufferResource> uploaded(updates.size());
@@ -184,7 +184,7 @@ bool GpuParticleUpload::record(VkCommandBuffer command, const xr_vector<Update>&
         if (!graph.write_buffer(upload, destinations[i], BufferUse::TransferDestination, uploaded[i], error))
             return false;
     ImageStateTracker image_states;
-    const ImageStateDispatch state_dispatch{ barrier_ };
+    const ImageStateDispatch state_dispatch{ m_barrier };
     if (!graph.execute(command, image_states, state_dispatch, error, queue_flags, false, recording_queue))
         return false;
     error.clear();
@@ -193,9 +193,9 @@ bool GpuParticleUpload::record(VkCommandBuffer command, const xr_vector<Update>&
 
 void GpuParticleUpload::destroy()
 {
-    nvrhi_staging_ = nullptr;
-    staging_.destroy();
-    copy_ = nullptr;
-    barrier_ = nullptr;
+    m_nvrhi_staging = nullptr;
+    m_staging.destroy();
+    m_copy = nullptr;
+    m_barrier = nullptr;
 }
 } // namespace xray::render::vulkan

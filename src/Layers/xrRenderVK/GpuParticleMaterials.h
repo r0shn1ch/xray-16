@@ -1,4 +1,5 @@
 #pragma once
+#include "GameDrawConstants.hpp"
 #include "GpuParticlePrograms.h"
 #include "xrCommon/xr_string.h"
 #include "ShaderMaterialLibrary.h"
@@ -30,14 +31,14 @@ public:
 
     const Entry* get(uint32_t program) const
     {
-        return program < entries_.size() ? &entries_[program] : nullptr;
+        return program < m_entries.size() ? &m_entries[program] : nullptr;
     }
 
     bool fragment(uint32_t program, bool hud, xr_string& name, bool& gbuffer, xr_string& error, bool particle_depth = false) const;
-    bool constants(uint32_t program, float time, const float* view, const DeferredPass& pass, std::array<float, 64>& output, xr_string& error) const;
+    bool constants(uint32_t program, float time, const float* view, const DeferredPass& pass, GameDrawConstants& output, xr_string& error) const;
     void clear(GameTextureFactory& textures, DeferredPass& pass);
 
 private:
-    xr_vector<Entry> entries_;
+    xr_vector<Entry> m_entries;
 };
 } // namespace xray::render::vulkan

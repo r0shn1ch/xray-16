@@ -13,13 +13,13 @@ extern ENGINE_API Fvector2 g_current_font_scale;
 namespace xray::render::vulkan
 {
 VulkanFontRender::VulkanFontRender(VulkanGameDevice& device)
-    : device_(device), shader_(device.textures(), device.ui_pass())
+    : m_device(device), m_shader(device.textures(), device.ui_pass())
 {}
 
 void VulkanFontRender::Initialize(cpcstr shader, cpcstr texture)
 {
-    shader_.create(shader, texture);
-    R_ASSERT2(shader_.inited(), "Vulkan font atlas could not be loaded");
+    m_shader.create(shader, texture);
+    R_ASSERT2(m_shader.inited(), "Vulkan font atlas could not be loaded");
 }
 
 void VulkanFontRender::glyph(CGameFont& owner, u16 codepoint, float& x,
@@ -33,7 +33,7 @@ void VulkanFontRender::glyph(CGameFont& owner, u16 codepoint, float& x,
         const float v = cell.y / owner.vTS.y;
         const float u2 = u + cell.z / owner.vTS.x;
         const float v2 = v + owner.fTCHeight;
-        auto& ui = device_.ui();
+        auto& ui = m_device.ui();
         ui.PushPoint(x, y + height, 0, bottom, u, v2);
         ui.PushPoint(x, y, 0, top, u, v);
         ui.PushPoint(x + width, y + height, 0, bottom, u2, v2);
@@ -46,17 +46,17 @@ void VulkanFontRender::glyph(CGameFont& owner, u16 codepoint, float& x,
 
 void VulkanFontRender::OnRender(CGameFont& owner)
 {
-    if (!shader_.inited()) return;
+    if (!m_shader.inited()) return;
     if (!(owner.uFlags & CGameFont::fsValid))
     {
         Fvector2 size;
-        R_ASSERT2(shader_.GetBaseTextureResolution(size), "Vulkan font atlas has no size");
+        R_ASSERT2(m_shader.GetBaseTextureResolution(size), "Vulkan font atlas has no size");
         owner.vTS.set(static_cast<int>(size.x), static_cast<int>(size.y));
         owner.fTCHeight = owner.fHeight / size.y;
         owner.uFlags |= CGameFont::fsValid;
     }
-    auto& ui = device_.ui();
-    ui.SetShader(shader_);
+    auto& ui = m_device.ui();
+    ui.SetShader(m_shader);
     ui.CacheSetCullMode(IUIRender::cmNONE);
     for (const auto& line : owner.strings)
     {

@@ -382,37 +382,37 @@ struct AndroidMediaVideoDecoder::Impl
     }
 };
 
-AndroidMediaVideoDecoder::AndroidMediaVideoDecoder() : impl_(xr_make_unique<Impl>()) {}
+AndroidMediaVideoDecoder::AndroidMediaVideoDecoder() : m_impl(xr_make_unique<Impl>()) {}
 
 AndroidMediaVideoDecoder::~AndroidMediaVideoDecoder() = default;
 
 bool AndroidMediaVideoDecoder::load(pcstr path, uint32_t& width, uint32_t& height, xr_string& error)
 {
-    if (!path || !impl_->load(path, error))
+    if (!path || !m_impl->load(path, error))
         return false;
-    width = impl_->width;
-    height = impl_->height;
+    width = m_impl->width;
+    height = m_impl->height;
     return true;
 }
 
 void AndroidMediaVideoDecoder::play(bool looped, uint32_t time)
 {
-    impl_->play(looped, time);
+    m_impl->play(looped, time);
 }
 
 void AndroidMediaVideoDecoder::stop()
 {
-    impl_->stop();
+    m_impl->stop();
 }
 
 bool AndroidMediaVideoDecoder::playing() const
 {
-    return const_cast<Impl&>(*impl_).playing();
+    return const_cast<Impl&>(*m_impl).playing();
 }
 
 bool AndroidMediaVideoDecoder::update(uint32_t time, xr_vector<uint32_t>& pixels)
 {
-    return impl_->update(time, pixels);
+    return m_impl->update(time, pixels);
 }
 } // namespace xray::render::vulkan
 

@@ -15,8 +15,8 @@ namespace xray::render::vulkan
 {
 VulkanThunderboltRender::~VulkanThunderboltRender()
 {
-    device_.discard_thunderbolt(this);
-    R_ASSERT2(device_.wait_idle(), "Vulkan lightning buffers require idle GPU frames on destruction");
+    m_device.discard_thunderbolt(this);
+    R_ASSERT2(m_device.wait_idle(), "Vulkan lightning buffers require idle GPU frames on destruction");
 }
 
 void VulkanThunderboltRender::Copy(IThunderboltRender& source)
@@ -24,12 +24,12 @@ void VulkanThunderboltRender::Copy(IThunderboltRender& source)
     if (&source == this)
         return;
     const auto& other = static_cast<VulkanThunderboltRender&>(source);
-    R_ASSERT2(&other.device_ == &device_, "thunderbolt renderer belongs to another Vulkan device");
+    R_ASSERT2(&other.m_device == &m_device, "thunderbolt renderer belongs to another Vulkan device");
     // Geometry and its descriptor come from the current CEffect_Thunderbolt
     // each Render call. Never copy another instance's in-flight buffers.
-    vertices_.clear();
-    indices_.clear();
-    material_ = VK_NULL_HANDLE;
+    m_vertices.clear();
+    m_indices.clear();
+    m_material = VK_NULL_HANDLE;
 }
 
 namespace
@@ -98,7 +98,7 @@ void VulkanThunderboltDescRender::Copy(IThunderboltDescRender& source)
     if (&source == this)
         return;
     const auto& other = static_cast<VulkanThunderboltDescRender&>(source);
-    const xr_string name = other.name_;
+    const xr_string name = other.m_name;
     DestroyModel();
     if (!name.empty())
         CreateModel(name.c_str());
@@ -160,25 +160,25 @@ void VulkanThunderboltDescRender::CreateModel(LPCSTR name)
         return;
     }
     xr_string error;
-    if (!device_.textures().material(texture, device_.deferred(), material_, error))
+    if (!m_device.textures().material(texture, m_device.deferred(), m_material, error))
     {
         Msg("! [renderer-vulkan] lightning texture '%s': %s", texture.c_str(), error.c_str());
         return;
     }
-    device_.textures().pin_material(material_);
-    name_ = name;
-    vertices_ = std::move(vertices);
-    indices_ = std::move(indices);
+    m_device.textures().pin_material(m_material);
+    m_name = name;
+    m_vertices = std::move(vertices);
+    m_indices = std::move(indices);
 }
 
 void VulkanThunderboltDescRender::DestroyModel()
 {
-    if (material_)
-        device_.textures().release_material(material_, device_.deferred());
-    material_ = VK_NULL_HANDLE;
-    name_.clear();
-    vertices_.clear();
-    indices_.clear();
+    if (m_material)
+        m_device.textures().release_material(m_material, m_device.deferred());
+    m_material = VK_NULL_HANDLE;
+    m_name.clear();
+    m_vertices.clear();
+    m_indices.clear();
 }
 
 void VulkanThunderboltRender::Render(CEffect_Thunderbolt& owner)
@@ -188,11 +188,11 @@ void VulkanThunderboltRender::Render(CEffect_Thunderbolt& owner)
     auto* model = dynamic_cast<VulkanThunderboltDescRender*>(&*owner.current->m_pRender);
     if (!model || !model->material())
         return;
-    vertices_ = model->vertices();
-    indices_ = model->indices();
-    material_ = model->material();
+    m_vertices = model->vertices();
+    m_indices = model->indices();
+    m_material = model->material();
     const float dv = owner.lightning_phase > .5f ? float(Random.randI(2)) * .5f : owner.lightning_phase * .5f;
-    for (auto& vertex : vertices_)
+    for (auto& vertex : m_vertices)
     {
         Fvector position, transformed;
         position.set(vertex.position[0], vertex.position[1], vertex.position[2]);
@@ -202,29 +202,29 @@ void VulkanThunderboltRender::Render(CEffect_Thunderbolt& owner)
         vertex.position[2] = transformed.z;
         vertex.uv[1] += dv;
     }
-    std::memcpy(mvp_, &Device.mFullTransform, sizeof(mvp_));
-    device_.queue_thunderbolt(*this);
-    gradient(device_, owner.current_xform.c, owner.current->m_GradientTop, owner.lightning_size, owner.lightning_phase);
-    gradient(device_, owner.lightning_center, owner.current->m_GradientCenter, owner.lightning_size, owner.lightning_phase);
+    std::memcpy(m_mvp, &Device.mFullTransform, sizeof(m_mvp));
+    m_device.queue_thunderbolt(*this);
+    gradient(m_device, owner.current_xform.c, owner.current->m_GradientTop, owner.lightning_size, owner.lightning_phase);
+    gradient(m_device, owner.lightning_center, owner.current->m_GradientCenter, owner.lightning_size, owner.lightning_phase);
 }
 
 bool VulkanThunderboltRender::ensure(BufferResource& resource, size_t bytes, VkBufferUsageFlags usage, xr_string& error)
 {
     if (resource.size() >= bytes)
         return true;
-    return resource.initialize(device_.window().device(), std::max(bytes, size_t(4096)), usage, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
-        device_.window().physical().memory, device_.buffer_upload().buffer, error);
+    return resource.initialize(m_device.window().device(), std::max(bytes, size_t(4096)), usage, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
+        m_device.window().physical().memory, m_device.buffer_upload().buffer, error);
 }
 
 bool VulkanThunderboltRender::record(const FrameRecordingContext& frame, xr_string& error)
 {
-    if (indices_.empty())
+    if (m_indices.empty())
         return true;
-    auto& buffers = frames_[frame.frame_index % frames_.size()];
-    return ensure(buffers.vertices, vertices_.size() * sizeof(LevelVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, error) &&
-        ensure(buffers.indices, indices_.size() * sizeof(u32), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, error) &&
-        buffers.vertices.write(0, vertices_.data(), vertices_.size() * sizeof(LevelVertex), error) &&
-        buffers.indices.write(0, indices_.data(), indices_.size() * sizeof(u32), error) &&
-        device_.deferred().record_transparent(frame, buffers.vertices.handle(), buffers.indices.handle(), static_cast<u32>(indices_.size()), mvp_, material_);
+    auto& buffers = m_frames[frame.frame_index % m_frames.size()];
+    return ensure(buffers.vertices, m_vertices.size() * sizeof(LevelVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, error) &&
+        ensure(buffers.indices, m_indices.size() * sizeof(u32), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, error) &&
+        buffers.vertices.write(0, m_vertices.data(), m_vertices.size() * sizeof(LevelVertex), error) &&
+        buffers.indices.write(0, m_indices.data(), m_indices.size() * sizeof(u32), error) &&
+        m_device.deferred().record_transparent(frame, buffers.vertices.handle(), buffers.indices.handle(), static_cast<u32>(m_indices.size()), m_mvp, m_material);
 }
 } // namespace xray::render::vulkan

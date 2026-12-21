@@ -27,10 +27,10 @@ bool GpuParticleBuffers::initialize(VkDevice device, const VkPhysicalDeviceLimit
         error = "invalid GPU particle buffer capacity";
         return false;
     }
-    device_ = device;
-    memory_ = memory;
-    dispatch_ = dispatch;
-    pool_ = pool;
+    m_device = device;
+    m_memory = memory;
+    m_dispatch = dispatch;
+    m_pool = pool;
     using namespace xray::render::fg;
     const VkDeviceSize sizes[Count]{ VkDeviceSize(capacity.particles) * sizeof(GpuPapiParticle), VkDeviceSize(capacity.emitters) * sizeof(GpuPapiEmitter),
         VkDeviceSize(std::max(capacity.action_states, 1u)) * 16, VkDeviceSize(capacity.programs) * sizeof(GpuPapiProgram),
@@ -57,10 +57,10 @@ bool GpuParticleBuffers::initialize(VkDevice device, const VkPhysicalDeviceLimit
             destroy();
             return false;
         }
-        buffers_[i] = buffer;
-        owned_buffers_[i] = std::move(owned);
+        m_buffers[i] = buffer;
+        m_owned_buffers[i] = std::move(owned);
     }
-    root_slots_ = capacity.roots;
+    m_root_slots = capacity.roots;
     error.clear();
     return true;
 }
@@ -71,12 +71,12 @@ bool GpuParticleBuffers::create_buffer(VkDeviceSize size, VkBufferUsageFlags usa
     result = nullptr;
     // Prefer NVRHI for compatible particle buffers. Preserve shared Vulkan
     // pooling on direct-Vulkan devices; BufferResource handles NVRHI failures.
-    const bool use_vulkan_memory_pool = pooled_memory && !dispatch_.nvrhi_device;
-    if (pool_)
-        return pool_->acquire(size, usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, use_vulkan_memory_pool, result, error,
+    const bool use_vulkan_memory_pool = pooled_memory && !m_dispatch.nvrhi_device;
+    if (m_pool)
+        return m_pool->acquire(size, usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, use_vulkan_memory_pool, result, error,
             VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT);
     auto resource = xr_make_unique<BufferResource>();
-    if (!resource->initialize(device_, size, usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory_, dispatch_, error, use_vulkan_memory_pool,
+    if (!resource->initialize(m_device, size, usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, m_memory, m_dispatch, error, use_vulkan_memory_pool,
             VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT))
         return false;
     result = resource.get();
@@ -87,27 +87,27 @@ bool GpuParticleBuffers::create_buffer(VkDeviceSize size, VkBufferUsageFlags usa
 
 void GpuParticleBuffers::replace_buffer(Resource resource, xr_unique_ptr<BufferResource> owned, BufferResource* buffer)
 {
-    if (pool_ && buffers_[resource] && !owned_buffers_[resource])
-        pool_->release(buffers_[resource]);
-    owned_buffers_[resource].reset();
-    owned_buffers_[resource] = std::move(owned);
-    buffers_[resource] = buffer;
+    if (m_pool && m_buffers[resource] && !m_owned_buffers[resource])
+        m_pool->release(m_buffers[resource]);
+    m_owned_buffers[resource].reset();
+    m_owned_buffers[resource] = std::move(owned);
+    m_buffers[resource] = buffer;
 }
 
 void GpuParticleBuffers::destroy()
 {
     for (size_t i = 0; i < Count; ++i)
     {
-        if (pool_ && buffers_[i] && !owned_buffers_[i])
-            pool_->release(buffers_[i]);
-        owned_buffers_[i].reset();
-        buffers_[i] = nullptr;
+        if (m_pool && m_buffers[i] && !m_owned_buffers[i])
+            m_pool->release(m_buffers[i]);
+        m_owned_buffers[i].reset();
+        m_buffers[i] = nullptr;
     }
-    pool_ = nullptr;
-    root_slots_ = 0;
-    device_ = VK_NULL_HANDLE;
-    memory_ = {};
-    dispatch_ = {};
+    m_pool = nullptr;
+    m_root_slots = 0;
+    m_device = VK_NULL_HANDLE;
+    m_memory = {};
+    m_dispatch = {};
 }
 
 bool GpuParticleBuffers::resize_collision(VkDevice device, VkDeviceSize bytes, VkDeviceSize max_range, const VkPhysicalDeviceMemoryProperties& memory,
@@ -123,9 +123,9 @@ bool GpuParticleBuffers::resize_collision(VkDevice device, VkDeviceSize bytes, V
         error.clear();
         return true;
     }
-    device_ = device;
-    memory_ = memory;
-    dispatch_ = dispatch;
+    m_device = device;
+    m_memory = memory;
+    m_dispatch = dispatch;
     xr_unique_ptr<BufferResource> owned;
     BufferResource* replacement = nullptr;
     const VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
@@ -150,9 +150,9 @@ bool GpuParticleBuffers::resize_draw_buckets(VkDevice device, uint32_t buckets, 
         error.clear();
         return true;
     }
-    device_ = device;
-    memory_ = memory;
-    dispatch_ = dispatch;
+    m_device = device;
+    m_memory = memory;
+    m_dispatch = dispatch;
     xr_unique_ptr<BufferResource> arguments_owned, offsets_owned, cursors_owned;
     BufferResource* arguments = nullptr;
     BufferResource* offsets = nullptr;
@@ -160,8 +160,8 @@ bool GpuParticleBuffers::resize_draw_buckets(VkDevice device, uint32_t buckets, 
     const auto usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     const auto discard = [&](BufferResource*& buffer, xr_unique_ptr<BufferResource>& owned)
     {
-        if (pool_ && buffer && !owned)
-            pool_->release(buffer);
+        if (m_pool && buffer && !owned)
+            m_pool->release(buffer);
         owned.reset();
         buffer = nullptr;
     };

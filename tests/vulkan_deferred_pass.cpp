@@ -167,7 +167,7 @@ VkResult VKAPI_PTR create_pipeline(VkDevice, VkPipelineCache cache, uint32_t cou
         {
             assert(info->renderPass == handle<VkRenderPass>(10));
             assert(info->pDepthStencilState->depthTestEnable && info->pDepthStencilState->depthWriteEnable);
-            assert(info->stageCount == (DeferredPass::level_bindless_variants[level_creates % 16].alpha_test ? 2 : 1));
+            assert(info->stageCount == (DeferredPass::LEVEL_BINDLESS_VARIANTS[level_creates % 16].alpha_test ? 2 : 1));
         }
         else if (locations == 1)
         {
@@ -660,15 +660,15 @@ VkResult VKAPI_PTR create_descriptor_layout(VkDevice, const VkDescriptorSetLayou
         *output = handle<VkDescriptorSetLayout>(905);
         return VK_SUCCESS;
     }
-    assert(info->bindingCount >= 1 && info->bindingCount <= SurfaceMaterialTextureCount);
+    assert(info->bindingCount >= 1 && info->bindingCount <= SURFACE_MATERIAL_TEXTURE_COUNT);
     assert(info->pBindings[0].descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
         info->pBindings[0].descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER ||
         info->pBindings[0].descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
-    if (info->bindingCount == std::size(DeferredPass::ParticleGbufferBindings) && info->pBindings[1].binding == DeferredPass::ParticleGbufferBindings[1])
+    if (info->bindingCount == std::size(DeferredPass::PARTICLE_GBUFFER_BINDINGS) && info->pBindings[1].binding == DeferredPass::PARTICLE_GBUFFER_BINDINGS[1])
     {
         for (uint32_t i = 0; i < info->bindingCount; ++i)
         {
-            assert(info->pBindings[i].binding == DeferredPass::ParticleGbufferBindings[i]);
+            assert(info->pBindings[i].binding == DeferredPass::PARTICLE_GBUFFER_BINDINGS[i]);
             assert(info->pBindings[i].stageFlags == VK_SHADER_STAGE_FRAGMENT_BIT);
         }
         static bool fail_once = true;
@@ -680,7 +680,7 @@ VkResult VKAPI_PTR create_descriptor_layout(VkDevice, const VkDescriptorSetLayou
     }
     else if (info->bindingCount >= 2)
         assert(info->pBindings[1].binding == 1);
-    if (info->bindingCount == SurfaceMaterialTextureCount || info->pBindings[0].descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+    if (info->bindingCount == SURFACE_MATERIAL_TEXTURE_COUNT || info->pBindings[0].descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
         for (uint32_t i = 0; i < info->bindingCount; ++i)
             assert(info->pBindings[i].stageFlags == expected_game_stage_flags);
     *output = handle<VkDescriptorSetLayout>(info->pBindings[0].descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER ? 39 : 30 + info->bindingCount);
@@ -748,17 +748,17 @@ void VKAPI_PTR update_sets(VkDevice, uint32_t count, const VkWriteDescriptorSet*
         assert(count == 6 && writes[3].dstBinding == 2 && writes[4].pBufferInfo->buffer && writes[5].dstBinding == 10);
         return;
     }
-    if (count == std::size(DeferredPass::ParticleGbufferBindings) && writes[1].dstBinding == DeferredPass::ParticleGbufferBindings[1])
+    if (count == std::size(DeferredPass::PARTICLE_GBUFFER_BINDINGS) && writes[1].dstBinding == DeferredPass::PARTICLE_GBUFFER_BINDINGS[1])
     {
         for (uint32_t i = 0; i < count; ++i)
         {
-            assert(writes[i].dstBinding == DeferredPass::ParticleGbufferBindings[i]);
+            assert(writes[i].dstBinding == DeferredPass::PARTICLE_GBUFFER_BINDINGS[i]);
             assert(writes[i].pImageInfo->imageView && writes[i].pImageInfo->sampler);
         }
         ++descriptor_updates;
         return;
     }
-    assert(count == 1 || count == 2 || count == 4 || count == 6 || count == 7 || count == SurfaceMaterialExtraTextureCount || count == SurfaceMaterialTextureCount);
+    assert(count == 1 || count == 2 || count == 4 || count == 6 || count == 7 || count == SURFACE_MATERIAL_EXTRA_TEXTURE_COUNT || count == SURFACE_MATERIAL_TEXTURE_COUNT);
     if (writes[0].descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
     {
         assert(count == 1);
@@ -788,7 +788,7 @@ void VKAPI_PTR update_sets(VkDevice, uint32_t count, const VkWriteDescriptorSet*
         for (uint32_t i = 0; i < count; ++i)
             assert(writes[i].dstBinding == i && writes[i].pImageInfo->imageView == handle<VkImageView>(60 + i));
     }
-    if (count == 7 || count == SurfaceMaterialTextureCount)
+    if (count == 7 || count == SURFACE_MATERIAL_TEXTURE_COUNT)
         for (uint32_t i = 0; i < count; ++i)
         {
             assert(writes[i].dstBinding == i && writes[i].descriptorCount == 1);
@@ -796,11 +796,11 @@ void VKAPI_PTR update_sets(VkDevice, uint32_t count, const VkWriteDescriptorSet*
         }
     if (distinct_surface_images)
     {
-        assert(count == SurfaceMaterialTextureCount);
+        assert(count == SURFACE_MATERIAL_TEXTURE_COUNT);
         for (uint32_t i = 0; i < count; ++i)
         {
-            const bool extra = i >= SurfaceMaterialBaseTextureCount;
-            assert(writes[i].pImageInfo->imageView == handle<VkImageView>(extra ? 201 + i - SurfaceMaterialBaseTextureCount : 101 + i));
+            const bool extra = i >= SURFACE_MATERIAL_BASE_TEXTURE_COUNT;
+            assert(writes[i].pImageInfo->imageView == handle<VkImageView>(extra ? 201 + i - SURFACE_MATERIAL_BASE_TEXTURE_COUNT : 101 + i));
             assert(writes[i].pImageInfo->sampler == handle<VkSampler>(extra ? 53 : i == 1 ? 52 : 51));
         }
         surface_bindings_checked = true;
@@ -947,7 +947,7 @@ int main()
         sources.reset();
         assert(!sources.find("one", false, false) && dds.job_key(sources.generation()) != key);
         MaterialTextureRequests requests;
-        std::array<xr_string, SurfaceMaterialTextureCount> names{};
+        std::array<xr_string, SURFACE_MATERIAL_TEXTURE_COUNT> names{};
         names[0] = " base ";
         names[7] = "bump";
         names[8] = "bump#";
@@ -955,7 +955,7 @@ int main()
         names[20] = "terrain";
         names[40] = "parallax";
         SurfaceParameters settings{};
-        settings.external_normal = SurfaceMapExternalNormal;
+        settings.external_normal = SURFACE_MAP_EXTERNAL_NORMAL;
         settings.terrain_bump = float((1u << 4) | (1u << 23));
         requests.surface(names, settings);
         requests.surface(names, settings);
@@ -1286,7 +1286,7 @@ int main()
     };
     assert(record_cached_level());
     assert(bound_pipeline == handle<VkPipeline>(106));
-    std::array<ShaderImageShape, SurfaceMaterialTextureCount> changed_shapes;
+    std::array<ShaderImageShape, SURFACE_MATERIAL_TEXTURE_COUNT> changed_shapes;
     changed_shapes.fill({ ShaderImageDimension::TwoD, false, false });
     changed_shapes[0].dimension = ShaderImageDimension::Cube;
     deferred.set_material_image_shapes(material, changed_shapes);
@@ -1568,7 +1568,7 @@ int main()
         views[i] = handle<VkImageView>(101 + i);
     VkDescriptorSet detail{};
     assert(deferred.terrain_material(views, sampler, detail, error));
-    std::array<VkImageView, SurfaceMaterialTextureCount> surface_images{};
+    std::array<VkImageView, SURFACE_MATERIAL_TEXTURE_COUNT> surface_images{};
     std::copy(views.begin(), views.end(), surface_images.begin());
     for (size_t i = views.size(); i < surface_images.size(); ++i)
         surface_images[i] = handle<VkImageView>(201 + i - views.size());
@@ -1831,7 +1831,7 @@ int main()
         assert(pipeline_destroys == before_level_release + 16);
         auto depth_modules = level_modules;
         for (size_t i = 0; i < depth_modules.size(); ++i)
-            if (!DeferredPass::level_bindless_variants[i].alpha_test)
+            if (!DeferredPass::LEVEL_BINDLESS_VARIANTS[i].alpha_test)
                 depth_modules[i] = VK_NULL_HANDLE;
         assert(deferred.initialize_level_bindless(handle<VkDescriptorSetLayout>(651), records_layout, handle<VkShaderModule>(701), depth_modules, error,
             UINT32_MAX, 128, 8, VK_NULL_HANDLE, 0, true));

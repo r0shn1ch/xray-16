@@ -83,7 +83,7 @@ struct MipDemand
     uint32_t frame{}, pixels{}, previous_pixels{};
     // Retain the finest demand across the current and previous sampling
     // windows. An approach is never delayed by the eviction policy.
-    static constexpr uint32_t Window = 32;
+    static constexpr uint32_t WINDOW = 32;
     uint32_t recent_first{ UINT32_MAX }, prior_first{ UINT32_MAX };
     uint8_t roles{};
     bool pinned{};
@@ -129,9 +129,9 @@ struct MipDemand
             return;
         if (!roles || frame != stamp)
         {
-            if (stamp / Window != frame / Window)
+            if (stamp / WINDOW != frame / WINDOW)
             {
-                prior_first = stamp / Window == frame / Window + 1 ? recent_first : UINT32_MAX;
+                prior_first = stamp / WINDOW == frame / WINDOW + 1 ? recent_first : UINT32_MAX;
                 recent_first = UINT32_MAX;
             }
             previous_pixels = roles && stamp - frame == 1 ? pixels : 0;
@@ -162,7 +162,7 @@ struct MipDemand
             return live;
         // Leave one sharper mip for a returning camera. Offscreen objects
         // keep their last visible footprint until both windows have expired.
-        const bool cold = now - frame >= 2 * Window;
+        const bool cold = now - frame >= 2 * WINDOW;
         const auto needed = cold ? (std::min)(quality.end - 1, requested.first + 2) : (std::min)(recent_first, prior_first);
         if (needed == UINT32_MAX || needed <= live + 1)
             return live;

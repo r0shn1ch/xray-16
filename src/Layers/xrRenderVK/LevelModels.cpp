@@ -73,7 +73,7 @@ bool load_game_level_models(LevelGameProfile profile, LevelBytes header, LevelBy
 
 namespace
 {
-constexpr size_t max_vertices = 4'000'000, max_indices = 12'000'000;
+constexpr size_t MAX_VERTICES = 4'000'000, MAX_INDICES = 12'000'000;
 
 struct Cursor
 {
@@ -276,7 +276,7 @@ bool read_vertices(LevelBytes bytes, xr_vector<VertexBuffer>& buffers, xr_string
             error = "truncated vertex count buffer=" + xr_to_string(i);
             return false;
         }
-        if (vertex_count > max_vertices)
+        if (vertex_count > MAX_VERTICES)
         {
             error = "unsupported vertex count=" + xr_to_string(vertex_count) + " buffer=" + xr_to_string(i);
             return false;
@@ -415,7 +415,7 @@ bool read_indices(LevelBytes bytes, xr_vector<xr_vector<uint16_t>>& buffers, xr_
             error = "truncated index count buffer=" + xr_to_string(i);
             return false;
         }
-        if (index_count > max_indices)
+        if (index_count > MAX_INDICES)
         {
             error = "unsupported index count=" + xr_to_string(index_count) + " buffer=" + xr_to_string(i);
             return false;

@@ -22,7 +22,7 @@ bool RaySurfacePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, ui
     if (!device ||
         !get ||
         !frame_slots ||
-        frame_slots > LevelRayScene::FrameSlots ||
+        frame_slots > LevelRayScene::FRAME_SLOTS ||
         !limits.maxStorageBufferRange ||
         limits.maxPerStageDescriptorStorageBuffers < 6 ||
         limits.maxDescriptorSetStorageBuffers < 6 ||
@@ -42,17 +42,17 @@ bool RaySurfacePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, ui
         error = "invalid ray surface pass configuration";
         return false;
     }
-    max_storage_range_ = limits.maxStorageBufferRange;
-    texture_set_ = textures.binding();
-    texture_capacity_ = textures.capacity();
-    barrier_ = procedure<PFN_vkCmdPipelineBarrier>(device, get, "vkCmdPipelineBarrier");
+    m_max_storage_range = limits.maxStorageBufferRange;
+    m_texture_set = textures.binding();
+    m_texture_capacity = textures.capacity();
+    m_barrier = procedure<PFN_vkCmdPipelineBarrier>(device, get, "vkCmdPipelineBarrier");
     const auto fail = [&](const char* message)
     {
         error = message;
         destroy();
         return false;
     };
-    if (!barrier_)
+    if (!m_barrier)
         return fail("ray surface compute procedures unavailable");
 
     VkDescriptorSetLayoutBinding bindings[6]{};
@@ -66,9 +66,9 @@ bool RaySurfacePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, ui
     VkDescriptorSetLayoutCreateInfo set_info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
     set_info.bindingCount = 6;
     set_info.pBindings = bindings;
-    if (!sets_.initialize(rhi, device, get, set_info, frame_slots, 3 * sizeof(uint32_t)))
+    if (!m_sets.initialize(rhi, device, get, set_info, frame_slots, 3 * sizeof(uint32_t)))
         return fail("ray surface descriptor allocation failed");
-    if (!kernel_.initialize(rhi, device, get, cache, sets_, 3 * sizeof(uint32_t), ray_surface_shaders::Reconstruct, sizeof(ray_surface_shaders::Reconstruct),
+    if (!m_kernel.initialize(rhi, device, get, cache, m_sets, 3 * sizeof(uint32_t), ray_surface_shaders::Reconstruct, sizeof(ray_surface_shaders::Reconstruct),
             error, {}, textures.layout()))
     {
         destroy();
@@ -81,7 +81,7 @@ bool RaySurfacePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, ui
 bool RaySurfacePass::record(VkCommandBuffer command, uint32_t frame_slot, const LevelRayScene& scene, const BufferResource& rays, const BufferResource& hits,
     const BufferResource& surfaces, uint32_t count, xr_string& error) const
 {
-    if (!kernel_ || !command || frame_slot >= sets_.size() || frame_slot >= LevelRayScene::FrameSlots || (uint64_t(count) + 63) / 64 > uint64_t(65535) * 65535)
+    if (!m_kernel || !command || frame_slot >= m_sets.size() || frame_slot >= LevelRayScene::FRAME_SLOTS || (uint64_t(count) + 63) / 64 > uint64_t(65535) * 65535)
     {
         error = "invalid ray surface dispatch";
         return false;
@@ -98,22 +98,22 @@ bool RaySurfacePass::record(VkCommandBuffer command, uint32_t frame_slot, const 
     VkDescriptorBufferInfo infos[6]{};
     for (uint32_t i = 0; i < 6; ++i)
     {
-        if (!buffers[i]->handle() || !ranges[i] || ranges[i] > buffers[i]->size() || ranges[i] > max_storage_range_)
+        if (!buffers[i]->handle() || !ranges[i] || ranges[i] > buffers[i]->size() || ranges[i] > m_max_storage_range)
         {
             error = "ray surface buffer missing or exceeds storage descriptor range";
             return false;
         }
         infos[i] = { buffers[i]->handle(), 0, ranges[i] };
     }
-    const auto binding = sets_.update(frame_slot, infos);
+    const auto binding = m_sets.update(frame_slot, infos);
     const uint32_t groups = static_cast<uint32_t>((uint64_t(count) + 63) / 64);
     const uint32_t groups_x = groups < 65535u ? groups : 65535u;
-    const uint32_t constants[]{ count, groups_x, texture_capacity_ };
-    kernel_.record(command, binding, constants, groups_x, (groups + groups_x - 1) / groups_x, true, texture_set_);
+    const uint32_t constants[]{ count, groups_x, m_texture_capacity };
+    m_kernel.record(command, binding, constants, groups_x, (groups + groups_x - 1) / groups_x, true, m_texture_set);
     VkMemoryBarrier barrier{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
     barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
     barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_HOST_READ_BIT;
-    rhi_commands::barriers(barrier_, command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_HOST_BIT, 0, 1,
+    rhi_commands::barriers(m_barrier, command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_HOST_BIT, 0, 1,
         &barrier, 0, nullptr, 0, nullptr);
     error.clear();
     return true;
@@ -121,11 +121,11 @@ bool RaySurfacePass::record(VkCommandBuffer command, uint32_t frame_slot, const 
 
 void RaySurfacePass::destroy()
 {
-    kernel_.destroy();
+    m_kernel.destroy();
 
-    sets_.clear();
-    max_storage_range_ = 0;
-    texture_set_ = VK_NULL_HANDLE;
-    texture_capacity_ = 0;
+    m_sets.clear();
+    m_max_storage_range = 0;
+    m_texture_set = VK_NULL_HANDLE;
+    m_texture_capacity = 0;
 }
 } // namespace xray::render::vulkan

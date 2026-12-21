@@ -11,43 +11,43 @@ class VulkanGameDevice;
 class VulkanUISequenceVideoItem final : public IUISequenceVideoItem
 {
 public:
-    explicit VulkanUISequenceVideoItem(VulkanGameDevice& device) : device_(device) {}
+    explicit VulkanUISequenceVideoItem(VulkanGameDevice& device) : m_device(device) {}
 
     void Copy(IUISequenceVideoItem& source) override;
 
     bool HasTexture() override
     {
-        return !!video_;
+        return !!m_video;
     }
 
     void CaptureTexture() override;
 
     void ResetTexture() override
     {
-        video_.reset();
+        m_video.reset();
     }
 
     BOOL video_IsPlaying() override
     {
-        return video_ && video_->playing();
+        return m_video && m_video->playing();
     }
 
     void video_Sync(u32 time) override
     {
-        if (video_)
-            video_->sync(time);
+        if (m_video)
+            m_video->sync(time);
     }
 
     void video_Play(BOOL looped, u32 time = 0xFFFFFFFF) override;
 
     void video_Stop() override
     {
-        if (video_)
-            video_->stop();
+        if (m_video)
+            m_video->stop();
     }
 
 private:
-    VulkanGameDevice& device_;
-    xr_shared_ptr<VulkanVideoTexture> video_;
+    VulkanGameDevice& m_device;
+    xr_shared_ptr<VulkanVideoTexture> m_video;
 };
 } // namespace xray::render::vulkan

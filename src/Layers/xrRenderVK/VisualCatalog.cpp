@@ -14,8 +14,8 @@ namespace xray::render::vulkan
 {
 namespace
 {
-constexpr unsigned max_depth = 32;
-constexpr size_t max_visuals = 1'000'000;
+constexpr unsigned MAX_DEPTH = 32;
+constexpr size_t MAX_VISUALS = 1'000'000;
 
 uint32_t read_u32(const uint8_t* p)
 {
@@ -112,7 +112,7 @@ bool valid_optional_skeleton_lod(const xr_string& name)
 
 bool parse_visual(LevelBytes bytes, VisualRecord& result, xr_string& error, unsigned depth, bool copy_source = true)
 {
-    if (depth > max_depth)
+    if (depth > MAX_DEPTH)
         return fail(&error, "OGF visual nesting limit exceeded");
     if (bytes.size > 64 * 1024 * 1024)
         return fail(&error, "OGF visual exceeds 64 MiB limit");
@@ -178,7 +178,7 @@ bool parse_visual(LevelBytes bytes, VisualRecord& result, xr_string& error, unsi
                         return fail(&error, "truncated OGF linked-children chunk");
                     links = true;
                     const uint32_t count = read_u32(body.data);
-                    if (count > max_visuals || size_t(count) * 4 != body.size - 4)
+                    if (count > MAX_VISUALS || size_t(count) * 4 != body.size - 4)
                         return fail(&error, "invalid OGF linked-children count=" + xr_to_string(count));
                     visual.linked_children.reserve(count);
                     for (uint32_t i = 0; i < count; ++i)
@@ -198,7 +198,7 @@ bool parse_visual(LevelBytes bytes, VisualRecord& result, xr_string& error, unsi
                             if (child_id != expected)
                                 return fail(&child_error, "non-contiguous OGF child index=" + xr_to_string(child_id) + " expected=" + xr_to_string(expected));
                             ++expected;
-                            if (expected > max_visuals)
+                            if (expected > MAX_VISUALS)
                                 return fail(&child_error, "OGF embedded-child count exceeds limit");
                             VisualRecord record;
                             if (!parse_visual(child, record, child_error, depth + 1))
@@ -277,7 +277,7 @@ bool parse_level_visuals(LevelBytes bytes, xr_vector<VisualRecord>& result, xr_s
             {
                 if (id != expected)
                     return fail(&parse_error, "non-contiguous level visual index=" + xr_to_string(id) + " expected=" + xr_to_string(expected));
-                if (expected >= max_visuals)
+                if (expected >= MAX_VISUALS)
                     return fail(&parse_error, "level visual count exceeds limit");
                 VisualRecord record;
                 xr_string visual_error;

@@ -16,7 +16,7 @@ class VulkanGameDevice;
 class VulkanRainRender final : public IRainRender
 {
 public:
-    explicit VulkanRainRender(VulkanGameDevice& device) : device_(device) {}
+    explicit VulkanRainRender(VulkanGameDevice& device) : m_device(device) {}
 
     ~VulkanRainRender() override;
     void Copy(IRainRender& source) override;
@@ -24,7 +24,7 @@ public:
 
     const Fsphere& GetDropBounds() const override
     {
-        return drop_bounds_;
+        return m_drop_bounds;
     }
 
     bool record(const FrameRecordingContext& frame, xr_string& error);
@@ -41,19 +41,19 @@ private:
     void load_splash();
     bool ensure(BufferResource& resource, size_t bytes, VkBufferUsageFlags usage, xr_string& error);
     bool prepare_geometry(FrameBuffers& buffers, xr_string& error);
-    VulkanGameDevice& device_;
-    Fsphere drop_bounds_{
+    VulkanGameDevice& m_device;
+    Fsphere m_drop_bounds{
         { 0.f, 0.f, 0.f },
         .6f
     };
-    std::array<FrameBuffers, FrameContext::FramesInFlight> frames_{};
-    xr_vector<RainVertex> vertices_;
-    VkDescriptorSet material_{};
-    DetailPrototype splash_;
-    VkDescriptorSet splash_material_{};
-    u32 streak_count_{}, impact_count_{};
-    float tint_[4]{};
-    bool splash_loaded_{};
-    float mvp_[16]{};
+    std::array<FrameBuffers, FrameContext::FRAMES_IN_FLIGHT> m_frames{};
+    xr_vector<RainVertex> m_vertices;
+    VkDescriptorSet m_material{};
+    DetailPrototype m_splash;
+    VkDescriptorSet m_splash_material{};
+    u32 m_streak_count{}, m_impact_count{};
+    float m_tint[4]{};
+    bool m_splash_loaded{};
+    float m_mvp[16]{};
 };
 } // namespace xray::render::vulkan

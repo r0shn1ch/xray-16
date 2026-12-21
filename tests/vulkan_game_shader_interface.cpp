@@ -23,14 +23,14 @@ int main()
     assert(!validate_game_shader_interface(shader, true, error));
     assert(error.find("set 4 binding 0") != xr_string::npos);
     shader.descriptors.pop_back();
-    shader.descriptors[0] = { 0, SurfaceMaterialTextureCount, ShaderResourceKind::CombinedImageSampler };
+    shader.descriptors[0] = { 0, SURFACE_MATERIAL_TEXTURE_COUNT, ShaderResourceKind::CombinedImageSampler };
     assert(!validate_game_shader_interface(shader, true, error));
     shader.descriptors[0] = { 0, 0, ShaderResourceKind::StorageImage };
     assert(!validate_game_shader_interface(shader, true, error));
     shader.descriptors[0] = { 0, 0, ShaderResourceKind::CombinedImageSampler, 2, { 301 } };
     shader.constants.push_back({ 301, ~0u, 0, 32, 0, 2, {} });
     assert(validate_game_shader_interface(shader, true, error));
-    shader.descriptors[0] = { 0, SurfaceMaterialTextureCount - 1, ShaderResourceKind::CombinedImageSampler, 2, { 302 } };
+    shader.descriptors[0] = { 0, SURFACE_MATERIAL_TEXTURE_COUNT - 1, ShaderResourceKind::CombinedImageSampler, 2, { 302 } };
     shader.constants.push_back({ 302, ~0u, 0, 32, 0, 2, {} });
     assert(!validate_game_shader_interface(shader, true, error));
     shader.descriptors[0] = { 0, 0, ShaderResourceKind::CombinedImageSampler };
@@ -54,7 +54,7 @@ int main()
         error));
     assert(!validate_game_shader_interface(specialized_array, false,
         {
-            { 7, 4, SurfaceMaterialTextureCount + 1u }
+            { 7, 4, SURFACE_MATERIAL_TEXTURE_COUNT + 1u }
     },
         error));
     assert(error.find("count=") != xr_string::npos);

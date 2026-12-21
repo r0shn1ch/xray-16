@@ -19,11 +19,11 @@ class ResourceRetirement
         xr_shared_ptr<void> resource;
     };
 
-    xr_vector<Entry> entries_;
-    uint32_t slots_;
+    xr_vector<Entry> m_entries;
+    uint32_t m_slots;
 
 public:
-    explicit ResourceRetirement(uint32_t slots) : slots_(std::min(slots, 32u)) {}
+    explicit ResourceRetirement(uint32_t slots) : m_slots(std::min(slots, 32u)) {}
 
     ResourceRetirement(const ResourceRetirement&) = delete;
     ResourceRetirement& operator=(const ResourceRetirement&) = delete;
@@ -31,8 +31,8 @@ public:
     template <class T>
     void retire(xr_unique_ptr<T> resource)
     {
-        if (resource && slots_)
-            entries_.push_back({ all_slots(), xr_shared_ptr<T>(std::move(resource)) });
+        if (resource && m_slots)
+            m_entries.push_back({ all_slots(), xr_shared_ptr<T>(std::move(resource)) });
     }
 
     template <class Function>
@@ -63,56 +63,56 @@ public:
             }
         };
 
-        entries_.push_back({ pending, std::allocate_shared<Action>(xr_allocator<Action>{}, std::move(function)) });
+        m_entries.push_back({ pending, std::allocate_shared<Action>(xr_allocator<Action>{}, std::move(function)) });
     }
 
     void complete(uint32_t slot)
     {
-        if (slot >= slots_)
+        if (slot >= m_slots)
             return;
         const uint32_t completed_slot = 1u << slot;
         xr_vector<xr_shared_ptr<void>> completed;
         // Allocate before changing any pending masks. Release callbacks can
         // schedule new work, so run them after removing the completed entries.
-        completed.reserve(std::count_if(entries_.begin(), entries_.end(),
+        completed.reserve(std::count_if(m_entries.begin(), m_entries.end(),
             [completed_slot](const Entry& entry)
             {
                 return entry.pending == completed_slot;
             }));
-        for (auto& entry : entries_)
+        for (auto& entry : m_entries)
         {
             entry.pending &= ~completed_slot;
             if (!entry.pending)
                 completed.push_back(std::move(entry.resource));
         }
-        entries_.erase(std::remove_if(entries_.begin(), entries_.end(),
+        m_entries.erase(std::remove_if(m_entries.begin(), m_entries.end(),
                            [](const Entry& entry)
                            {
                                return !entry.pending;
                            }),
-            entries_.end());
+            m_entries.end());
     }
 
     void drain()
     {
         // Destructors can retire additional resources. The caller has waited
         // for every relevant queue, so drain those follow-up entries too.
-        while (!entries_.empty())
+        while (!m_entries.empty())
         {
             xr_vector<Entry> pending;
-            pending.swap(entries_);
+            pending.swap(m_entries);
         }
     }
 
     size_t size() const
     {
-        return entries_.size();
+        return m_entries.size();
     }
 
 private:
     uint32_t all_slots() const
     {
-        return slots_ == 32 ? UINT32_MAX : (1u << slots_) - 1;
+        return m_slots == 32 ? UINT32_MAX : (1u << m_slots) - 1;
     }
 };
 } // namespace xray::render::framegraph

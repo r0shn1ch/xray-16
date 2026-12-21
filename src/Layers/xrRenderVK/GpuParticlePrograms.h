@@ -20,56 +20,56 @@ public:
 
     GpuParticlePrograms() = default;
 
-    explicit GpuParticlePrograms(Limits limits) : limits_(limits) {}
+    explicit GpuParticlePrograms(Limits limits) : m_limits(limits) {}
 
     bool intern(const ParticleEffectDef& definition, uint32_t& id, xr_string& error);
     bool set_material(uint32_t id, uint32_t material, uint32_t blend, uint32_t variant, xr_string& error);
 
     const xr_vector<fg::GpuPapiProgram>& programs() const
     {
-        return programs_;
+        return m_programs;
     }
 
     const xr_vector<fg::GpuPapiAction>& actions() const
     {
-        return actions_;
+        return m_actions;
     }
 
     const xr_vector<xr_string>& names() const
     {
-        return names_;
+        return m_names;
     }
 
     bool dirty() const
     {
-        return dirty_;
+        return m_dirty;
     }
 
     void mark_uploaded()
     {
-        dirty_ = false;
+        m_dirty = false;
     }
 
     uint64_t revision() const
     {
-        return revision_;
+        return m_revision;
     }
 
     void mark_uploaded(uint64_t revision)
     {
-        if (revision == revision_)
-            dirty_ = false;
+        if (revision == m_revision)
+            m_dirty = false;
     }
 
     void clear();
 
 private:
-    Limits limits_{ UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX };
-    xr_vector<fg::GpuPapiProgram> programs_;
-    xr_vector<fg::GpuPapiAction> actions_;
-    xr_vector<xr_string> names_;
-    xr_unordered_map<xr_string, uint32_t> ids_;
-    bool dirty_{};
-    uint64_t revision_{};
+    Limits m_limits{ UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX };
+    xr_vector<fg::GpuPapiProgram> m_programs;
+    xr_vector<fg::GpuPapiAction> m_actions;
+    xr_vector<xr_string> m_names;
+    xr_unordered_map<xr_string, uint32_t> m_ids;
+    bool m_dirty{};
+    uint64_t m_revision{};
 };
 } // namespace xray::render::vulkan

@@ -66,14 +66,14 @@ class ModelRayRecording
         size_t batch, matrix, count;
     };
 
-    xr_unordered_map<ModelRayKey, Prepared, ModelRayKey::Hash> prepared_;
+    xr_unordered_map<ModelRayKey, Prepared, ModelRayKey::Hash> m_prepared;
 
 public:
     template <class Transform, class Batch, class Matrix, class Prepare>
     bool append(ModelRayKey& key, const Transform& world, xr_vector<Batch>& batches, xr_vector<Matrix>& matrices, bool& refit, Prepare prepare)
     {
-        const auto found = prepared_.find(key);
-        if (found != prepared_.end())
+        const auto found = m_prepared.find(key);
+        if (found != m_prepared.end())
         {
             const auto& source = found->second;
             auto batch = batches[source.batch];
@@ -93,7 +93,7 @@ public:
             return true;
         batch.transform = world;
         refit |= updated;
-        prepared_.emplace(std::move(key), Prepared{ batches.size(), matrices.size(), material.size() });
+        m_prepared.emplace(std::move(key), Prepared{ batches.size(), matrices.size(), material.size() });
         matrices.insert(matrices.end(), material.begin(), material.end());
         batches.push_back(std::move(batch));
         return true;

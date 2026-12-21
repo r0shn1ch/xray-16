@@ -15,16 +15,16 @@ struct FrameTextureRequest
     Allocate allocate;
     const FrameTextureRequest* previous;
 
-    static inline thread_local const FrameTextureRequest* current{};
+    static inline thread_local const FrameTextureRequest* s_current{};
 
-    FrameTextureRequest(const TextureDesc& d, const VkImageCreateInfo& i, Allocate a) : desc(d), info(i), allocate(std::move(a)), previous(current)
+    FrameTextureRequest(const TextureDesc& d, const VkImageCreateInfo& i, Allocate a) : desc(d), info(i), allocate(std::move(a)), previous(s_current)
     {
-        current = this;
+        s_current = this;
     }
 
     ~FrameTextureRequest()
     {
-        current = previous;
+        s_current = previous;
     }
 
     FrameTextureRequest(const FrameTextureRequest&) = delete;

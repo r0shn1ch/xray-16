@@ -5,21 +5,21 @@
 
 namespace xray::render::visibility
 {
-constexpr uint32_t TriangleBits = 7;
-constexpr uint32_t TrianglesPerEntry = 1u << TriangleBits;
-constexpr uint32_t EntryCountLimit = UINT32_MAX >> TriangleBits;
-constexpr uint32_t Background = 0;
+constexpr uint32_t TRIANGLE_BITS = 7;
+constexpr uint32_t TRIANGLES_PER_ENTRY = 1u << TRIANGLE_BITS;
+constexpr uint32_t ENTRY_COUNT_LIMIT = UINT32_MAX >> TRIANGLE_BITS;
+constexpr uint32_t BACKGROUND = 0;
 
 constexpr uint32_t pack_id(uint32_t entry, uint32_t triangle)
 {
-    if (entry >= EntryCountLimit || triangle >= TrianglesPerEntry)
-        return Background;
-    return ((entry + 1u) << TriangleBits) | triangle;
+    if (entry >= ENTRY_COUNT_LIMIT || triangle >= TRIANGLES_PER_ENTRY)
+        return BACKGROUND;
+    return ((entry + 1u) << TRIANGLE_BITS) | triangle;
 }
 
-constexpr bool valid_id(uint32_t id) { return id >= TrianglesPerEntry; }
-constexpr uint32_t entry_index(uint32_t id) { return (id >> TriangleBits) - 1u; }
-constexpr uint32_t triangle_index(uint32_t id) { return id & (TrianglesPerEntry - 1u); }
+constexpr bool valid_id(uint32_t id) { return id >= TRIANGLES_PER_ENTRY; }
+constexpr uint32_t entry_index(uint32_t id) { return (id >> TRIANGLE_BITS) - 1u; }
+constexpr uint32_t triangle_index(uint32_t id) { return id & (TRIANGLES_PER_ENTRY - 1u); }
 
 struct DrawEntry
 {
@@ -98,9 +98,9 @@ static_assert(sizeof(SoftwareRasterParameters) == 128);
 static_assert(sizeof(MaterialResolveParameters) == 112);
 
 static_assert(pack_id(0, 0) == 128);
-static_assert(pack_id(EntryCountLimit - 1, TrianglesPerEntry - 1) == UINT32_MAX);
-static_assert(pack_id(EntryCountLimit, 0) == Background);
-static_assert(pack_id(0, TrianglesPerEntry) == Background);
-static_assert(entry_index(UINT32_MAX) == EntryCountLimit - 1);
-static_assert(triangle_index(UINT32_MAX) == TrianglesPerEntry - 1);
+static_assert(pack_id(ENTRY_COUNT_LIMIT - 1, TRIANGLES_PER_ENTRY - 1) == UINT32_MAX);
+static_assert(pack_id(ENTRY_COUNT_LIMIT, 0) == BACKGROUND);
+static_assert(pack_id(0, TRIANGLES_PER_ENTRY) == BACKGROUND);
+static_assert(entry_index(UINT32_MAX) == ENTRY_COUNT_LIMIT - 1);
+static_assert(triangle_index(UINT32_MAX) == TRIANGLES_PER_ENTRY - 1);
 }

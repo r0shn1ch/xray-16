@@ -28,7 +28,7 @@ bool GameShaderResources::linked_vertex(GameShaderResource* vs, const GameShader
             mask |= 1u << output.location;
     if (!mask)
         return true;
-    auto dispatch = dispatch_;
+    auto dispatch = m_dispatch;
     dispatch.draw_uniform_set = uniform_set;
     for (const auto& variant : vs->linked_vertices)
         if (variant.mask == mask && variant.uniform_set == dispatch.draw_uniform_set)
@@ -45,7 +45,7 @@ bool GameShaderResources::linked_vertex(GameShaderResource* vs, const GameShader
     if (!changed)
         return true;
     ShaderModule linked;
-    if (!linked.initialize(device_, dispatch, words.data(), words.size() * sizeof(uint32_t), error))
+    if (!linked.initialize(m_device, dispatch, words.data(), words.size() * sizeof(uint32_t), error))
         return false;
     module = linked.handle();
     vs->linked_vertices.push_back({ mask, dispatch.draw_uniform_set, std::move(linked) });
@@ -232,7 +232,7 @@ bool GameShaderResources::pipeline(DeferredPass& pass, const xr_string& svs, con
         return false;
     if (!sgs.empty() && !canonical_name(sgs, GameShaderStage::Geometry, stages.geometry_name, error))
         return false;
-    if ((!shs.empty() && !tessellation_supported_) || (!sgs.empty() && !geometry_supported_))
+    if ((!shs.empty() && !m_tessellation_supported) || (!sgs.empty() && !m_geometry_supported))
     {
         error = "game shader pipeline requests unsupported Vulkan tessellation/geometry features";
         return false;
@@ -337,7 +337,7 @@ bool GameShaderResources::pipeline(DeferredPass& pass, const xr_string& svs, con
     const std::array<StageInterface, 6> interfaces{
         { { &vs, &vertex_values }, { &hs, &hull_values }, { &ds, &domain_values }, { &gs, &geometry_values }, { &ps, &pixel_values }, { &depth, &pixel_values } }
     };
-    std::array<bool, SurfaceMaterialTextureCount> material_bindings_seen{};
+    std::array<bool, SURFACE_MATERIAL_TEXTURE_COUNT> material_bindings_seen{};
     std::array<bool, 6> weather_bindings_seen{};
     const uint32_t weather_set_index = skinned ? 3u : 2u;
     const bool allow_weather_arrays = mode == SurfaceMode::Transparent && !hud;
@@ -396,7 +396,7 @@ bool GameShaderResources::pipeline(DeferredPass& pass, const xr_string& svs, con
             const bool weather = descriptor.set == weather_set_index && descriptor.kind == ShaderResourceKind::CombinedImageSampler;
             if ((!material && !weather) || (direct_surface && weather && (descriptor.binding == 7 || (descriptor.binding >= 9 && descriptor.binding <= 11))))
                 continue;
-            const uint32_t binding_limit = material ? SurfaceMaterialTextureCount : 6u;
+            const uint32_t binding_limit = material ? SURFACE_MATERIAL_TEXTURE_COUNT : 6u;
             if (descriptor.binding >= binding_limit)
             {
                 error = "legacy shader '" +
@@ -495,12 +495,12 @@ bool GameShaderResources::pipeline(DeferredPass& pass, const xr_string& svs, con
         if (!resource)
             return true;
         module = resource->module.handle();
-        if (resource->draw_code.empty() || !dispatch_.draw_uniform_set || !resource->reflection.push_constants)
+        if (resource->draw_code.empty() || !m_dispatch.draw_uniform_set || !resource->reflection.push_constants)
             return true;
         auto& adapted = resource->uniform_modules[skinned ? 1 : 0];
-        auto dispatch = dispatch_;
+        auto dispatch = m_dispatch;
         dispatch.draw_uniform_set = skinned ? 2 : 1;
-        if (!adapted.handle() && !adapted.initialize_bytes(device_, dispatch, resource->draw_code.data(), resource->draw_code.size(), error))
+        if (!adapted.handle() && !adapted.initialize_bytes(m_device, dispatch, resource->draw_code.data(), resource->draw_code.size(), error))
             return false;
         module = adapted.handle();
         return true;
@@ -515,7 +515,7 @@ bool GameShaderResources::pipeline(DeferredPass& pass, const xr_string& svs, con
         return false;
     const auto link_vertex = [&](const GameShaderResource* pixel, VkShaderModule& module)
     {
-        const uint32_t set = dispatch_.draw_uniform_set && vs->reflection.push_constants ? (skinned ? 2 : 1) : 0;
+        const uint32_t set = m_dispatch.draw_uniform_set && vs->reflection.push_constants ? (skinned ? 2 : 1) : 0;
         return hs || ds || gs || linked_vertex(vs, pixel, set, module, error);
     };
     stages.depth_vertex = vertex_module;
@@ -528,7 +528,7 @@ bool GameShaderResources::pipeline(DeferredPass& pass, const xr_string& svs, con
     key += material_pixel;
     key.push_back('\0');
     key += xr_to_string(stages.shader_variant_hash);
-    if (pipeline_recipes_.find(key) == pipeline_recipes_.end())
+    if (m_pipeline_recipes.find(key) == m_pipeline_recipes.end())
     {
         PipelineRecipe recipe{ vs->name, material_pixel, vertex_module, fragment_module, mode, hud, skinned, stages };
         const VkSpecializationInfo** fields[]{ &recipe.stages.vertex_specialization, &recipe.stages.hull_specialization, &recipe.stages.domain_specialization,
@@ -546,7 +546,7 @@ bool GameShaderResources::pipeline(DeferredPass& pass, const xr_string& svs, con
         }
         recipe.defines = defines;
         recipe.direct = pass.forward_only();
-        pipeline_recipes_.emplace(std::move(key), std::move(recipe));
+        m_pipeline_recipes.emplace(std::move(key), std::move(recipe));
     }
     return true;
 }
@@ -556,11 +556,11 @@ bool GameShaderResources::rebuild_pipelines(DeferredPass& pass, xr_string& error
     pass.begin_game_pipeline_reload();
     // A render path switch changes the fragment interfaces. Retain the old
     // recipes until the full replacement has succeeded.
-    decltype(pipeline_recipes_) previous;
-    if (!pipeline_recipes_.empty() && pipeline_recipes_.begin()->second.direct != pass.forward_only())
-        previous.swap(pipeline_recipes_);
+    decltype(m_pipeline_recipes) previous;
+    if (!m_pipeline_recipes.empty() && m_pipeline_recipes.begin()->second.direct != pass.forward_only())
+        previous.swap(m_pipeline_recipes);
     const bool switching = !previous.empty();
-    for (const auto& entry : switching ? previous : pipeline_recipes_)
+    for (const auto& entry : switching ? previous : m_pipeline_recipes)
     {
         const auto& recipe = entry.second;
         auto stages = recipe.stages;
@@ -583,7 +583,7 @@ bool GameShaderResources::rebuild_pipelines(DeferredPass& pass, xr_string& error
         if (!ready)
         {
             if (switching)
-                previous.swap(pipeline_recipes_);
+                previous.swap(m_pipeline_recipes);
             pass.abort_game_pipeline_reload();
             return false;
         }

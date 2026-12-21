@@ -8,15 +8,15 @@
 namespace xray::render::vulkan
 {
 GpuParticleEmitters::GpuParticleEmitters(GpuParticlePrograms& programs, GpuParticleCommands& commands, uint32_t roots)
-    : programs_(programs), commands_(commands), roots_(roots)
+    : m_programs(programs), m_commands(commands), m_roots(roots)
 {}
 
 const GpuParticleEmitters::Root* GpuParticleEmitters::find(Handle handle) const
 {
     const uint32_t low = static_cast<uint32_t>(handle), generation = static_cast<uint32_t>(handle >> 32);
-    if (!enabled_ || !low || low - 1 >= roots_.size())
+    if (!m_enabled || !low || low - 1 >= m_roots.size())
         return nullptr;
-    const auto& root = roots_[low - 1];
+    const auto& root = m_roots[low - 1];
     return root.live && root.generation == generation ? &root : nullptr;
 }
 
@@ -27,47 +27,47 @@ GpuParticleEmitters::Root* GpuParticleEmitters::find(Handle handle)
 
 bool GpuParticleEmitters::can_allocate(size_t count) const
 {
-    if (!enabled_ || count > roots_.size() - first_free_)
+    if (!m_enabled || count > m_roots.size() - m_first_free)
         return false;
-    for (size_t i = first_free_; count && i < roots_.size(); ++i)
-        if (!roots_[i].live && !roots_[i].retiring)
+    for (size_t i = m_first_free; count && i < m_roots.size(); ++i)
+        if (!m_roots[i].live && !m_roots[i].retiring)
             --count;
     return count == 0;
 }
 
 bool GpuParticleEmitters::create(const ParticleEffectDef& definition, Handle& handle, xr_string& error)
 {
-    if (!enabled_)
+    if (!m_enabled)
     {
         error = "GPU particle simulation is disabled";
         return false;
     }
-    const size_t index = first_free_;
-    if (index >= roots_.size() || index >= UINT32_MAX)
+    const size_t index = m_first_free;
+    if (index >= m_roots.size() || index >= UINT32_MAX)
     {
         error = "GPU particle root emitter capacity exhausted";
         return false;
     }
     uint32_t program = 0, generation = 0, serial = 0;
-    if (!programs_.intern(definition, program, error))
+    if (!m_programs.intern(definition, program, error))
         return false;
-    if (!commands_.begin_generation(static_cast<uint32_t>(index), error))
+    if (!m_commands.begin_generation(static_cast<uint32_t>(index), error))
         return false;
     fg::GpuPapiCommand create{};
     create.type = 0;
     create.p0 = program;
-    if (!commands_.enqueue(static_cast<uint32_t>(index), create, error) || !commands_.state(static_cast<uint32_t>(index), generation, serial))
+    if (!m_commands.enqueue(static_cast<uint32_t>(index), create, error) || !m_commands.state(static_cast<uint32_t>(index), generation, serial))
         return false;
     Root root{};
     root.generation = generation;
     root.lifecycle_serial = serial;
     root.live = true;
     root.draw_programs.push_back(program);
-    roots_[index] = std::move(root);
+    m_roots[index] = std::move(root);
     do
     {
-        ++first_free_;
-    } while (first_free_ < roots_.size() && (roots_[first_free_].live || roots_[first_free_].retiring));
+        ++m_first_free;
+    } while (m_first_free < m_roots.size() && (m_roots[m_first_free].live || m_roots[m_first_free].retiring));
     handle = (uint64_t(generation) << 32) | (index + 1);
     error.clear();
     return true;
@@ -82,12 +82,12 @@ bool GpuParticleEmitters::enqueue(Handle handle, fg::GpuPapiCommand command, boo
         return false;
     }
     const uint32_t index = static_cast<uint32_t>(handle) - 1;
-    if (!commands_.enqueue(index, command, error))
+    if (!m_commands.enqueue(index, command, error))
         return false;
     if (lifecycle)
     {
         uint32_t generation, serial;
-        if (!commands_.state(index, generation, serial))
+        if (!m_commands.state(index, generation, serial))
         {
             error = "GPU particle command state unavailable";
             return false;
@@ -173,16 +173,16 @@ bool GpuParticleEmitters::children(Handle handle, uint32_t birth, uint32_t play,
 {
     const auto valid = [&](uint32_t id)
     {
-        return id == GPU_PAPI_INVALID || id < programs_.programs().size();
+        return id == GPU_PAPI_INVALID || id < m_programs.programs().size();
     };
     if (!valid(birth) || !valid(play) || !valid(death))
     {
         error = "invalid GPU particle child program";
         return false;
     }
-    if (((flags & 32u) && (birth == GPU_PAPI_INVALID || !(programs_.programs()[birth].flags & (1u << 14)))) ||
+    if (((flags & 32u) && (birth == GPU_PAPI_INVALID || !(m_programs.programs()[birth].flags & (1u << 14)))) ||
         ((flags & 2u) && play == GPU_PAPI_INVALID) ||
-        ((flags & 64u) && (death == GPU_PAPI_INVALID || !(programs_.programs()[death].flags & (1u << 14)))))
+        ((flags & 64u) && (death == GPU_PAPI_INVALID || !(m_programs.programs()[death].flags & (1u << 14)))))
     {
         error = "missing or unlimited GPU particle child effect";
         return false;
@@ -210,19 +210,19 @@ bool GpuParticleEmitters::children(Handle handle, uint32_t birth, uint32_t play,
 
 bool GpuParticleEmitters::apply(const xr_vector<fg::GpuPapiStatus>& statuses, xr_string& error)
 {
-    if (statuses.size() != roots_.size())
+    if (statuses.size() != m_roots.size())
     {
         error = "GPU particle emitter status count mismatch";
         return false;
     }
-    for (size_t i = 0; i < roots_.size(); ++i)
+    for (size_t i = 0; i < m_roots.size(); ++i)
     {
-        auto& root = roots_[i];
+        auto& root = m_roots[i];
         const auto& status = statuses[i];
         if (status.generation == root.generation && status.error && status.retired)
         {
             root.live = root.retiring = root.has_snapshot = false;
-            first_free_ = std::min(first_free_, i);
+            m_first_free = std::min(m_first_free, i);
             continue;
         }
         if (status.generation != root.generation || status.serial < root.lifecycle_serial || (root.has_snapshot && status.serial < root.snapshot.serial))
@@ -231,7 +231,7 @@ bool GpuParticleEmitters::apply(const xr_vector<fg::GpuPapiStatus>& statuses, xr
         {
             root.retiring = false;
             root.has_snapshot = false;
-            first_free_ = std::min(first_free_, i);
+            m_first_free = std::min(m_first_free, i);
         }
         else if (root.live)
         {

@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "GameDrawConstants.hpp"
 #include "xrCommon/xr_string.h"
 #include "GpuParticleMaterials.h"
 #include "GameTextureFactory.h"
@@ -18,17 +19,17 @@ bool GpuParticleMaterials::sync(GpuParticlePrograms& programs, const ParticleCat
         error = "GPU particle program names and table disagree";
         return false;
     }
-    if (entries_.size() > programs.programs().size())
+    if (m_entries.size() > programs.programs().size())
     {
         error = "clear GPU particle materials before replacing the program table";
         return false;
     }
-    entries_.resize(programs.programs().size());
-    for (size_t i = 0; i < entries_.size(); ++i)
+    m_entries.resize(programs.programs().size());
+    for (size_t i = 0; i < m_entries.size(); ++i)
     {
-        if (entries_[i].resolved)
+        if (m_entries[i].resolved)
         {
-            if (entries_[i].name != programs.names()[i])
+            if (m_entries[i].name != programs.names()[i])
             {
                 error = "clear GPU particle materials before replacing the program table";
                 return false;
@@ -46,7 +47,7 @@ bool GpuParticleMaterials::sync(GpuParticlePrograms& programs, const ParticleCat
         if (!(definition->flags & 1u))
         {
             entry.resolved = true;
-            entries_[i] = std::move(entry);
+            m_entries[i] = std::move(entry);
             continue;
         }
         SurfaceMode surface{};
@@ -77,7 +78,7 @@ bool GpuParticleMaterials::sync(GpuParticlePrograms& programs, const ParticleCat
             return false;
         }
         entry.resolved = true;
-        entries_[i] = std::move(entry);
+        m_entries[i] = std::move(entry);
     }
     error.clear();
     return true;
@@ -85,10 +86,10 @@ bool GpuParticleMaterials::sync(GpuParticlePrograms& programs, const ParticleCat
 
 void GpuParticleMaterials::clear(GameTextureFactory& textures, DeferredPass& pass)
 {
-    for (auto& entry : entries_)
+    for (auto& entry : m_entries)
         if (entry.set)
             textures.release_material(entry.set, pass);
-    entries_.clear();
+    m_entries.clear();
 }
 
 bool GpuParticleMaterials::fragment(uint32_t program, bool hud, xr_string& name, bool& gbuffer, xr_string& error, bool particle_depth) const
@@ -125,7 +126,7 @@ bool GpuParticleMaterials::fragment(uint32_t program, bool hud, xr_string& name,
     return true;
 }
 
-bool GpuParticleMaterials::constants(uint32_t program, float time, const float* view, const DeferredPass& pass, std::array<float, 64>& output,
+bool GpuParticleMaterials::constants(uint32_t program, float time, const float* view, const DeferredPass& pass, GameDrawConstants& output,
     xr_string& error) const
 {
     const auto* entry = get(program);
@@ -134,7 +135,7 @@ bool GpuParticleMaterials::constants(uint32_t program, float time, const float* 
         error = "GPU particle material constants unavailable";
         return false;
     }
-    std::array<float, 64> data{};
+    GameDrawConstants data{};
     data[16] = static_cast<float>(entry->alpha_ref) / 255.f;
     data[17] = 1.f;
     const SurfaceParameters surface = pass.material_surface(entry->set);

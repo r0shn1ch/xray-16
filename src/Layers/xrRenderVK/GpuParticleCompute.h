@@ -36,7 +36,7 @@ public:
 
     bool uses_nvrhi() const
     {
-        return nvrhi_device_ != nullptr;
+        return m_nvrhi_device != nullptr;
     }
 
     bool record_nvrhi(Pass pass, nvrhi::ICommandList& command, const void* constants, size_t constant_bytes, const float* planes,
@@ -44,7 +44,7 @@ public:
     void destroy();
 
 private:
-    StorageComputePass init_, simulate_, compact_, capture_motion_;
+    StorageComputePass m_init, m_simulate, m_compact, m_capture_motion;
 
     struct Kernel
     {
@@ -54,9 +54,9 @@ private:
         std::array<nvrhi::IBuffer*, 13> bound{};
     };
 
-    nvrhi::IDevice* nvrhi_device_{};
-    std::array<Kernel, 4> kernels_;
-    nvrhi::BufferHandle constants_, planes_;
-    uint32_t max_groups_{};
+    nvrhi::IDevice* m_nvrhi_device{};
+    std::array<Kernel, 4> m_kernels;
+    nvrhi::BufferHandle m_constants, m_planes;
+    uint32_t m_max_groups{};
 };
 } // namespace xray::render::vulkan

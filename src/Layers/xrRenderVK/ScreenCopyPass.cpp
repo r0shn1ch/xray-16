@@ -85,7 +85,7 @@ struct ScreenCopyPage
     VkDevice device{};
     nvrhi::IDevice* rhi{};
     FrameBindings sets;
-    static constexpr VkDescriptorSetLayoutBinding bindings[] = {
+    static constexpr VkDescriptorSetLayoutBinding BINDINGS[] = {
         { 0,          VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1,                              VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
         { 1,                VK_DESCRIPTOR_TYPE_SAMPLER, 1,                              VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
         { 2,          VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1,                              VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
@@ -98,7 +98,7 @@ struct ScreenCopyPage
 
     void write(const ScenePassDispatch& api, FrameBinding slot, uint32_t first, std::initializer_list<VkDescriptorImageInfo> images)
     {
-        sets.writeImages(api, slot, first, images, bindings);
+        sets.writeImages(api, slot, first, images, BINDINGS);
     }
 
     size_t next{};
@@ -113,8 +113,8 @@ bool ScreenCopyDispatch::reserve(VkDevice device, uint32_t count, xr_string& err
 {
     VkDescriptorSetLayoutCreateInfo descriptor_layout_info{};
     descriptor_layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    descriptor_layout_info.bindingCount = std::size(ScreenCopyPage::bindings);
-    descriptor_layout_info.pBindings = ScreenCopyPage::bindings;
+    descriptor_layout_info.bindingCount = std::size(ScreenCopyPage::BINDINGS);
+    descriptor_layout_info.pBindings = ScreenCopyPage::BINDINGS;
     auto allocation = std::allocate_shared<ScreenCopyPage>(xr_allocator<ScreenCopyPage>{});
     allocation->device = device;
     allocation->rhi = rhi_commands::deferredDevice(*this);

@@ -40,47 +40,47 @@ public:
 
     void begin_frame()
     {
-        pending_.clear();
+        m_pending.clear();
     }
 
     bool stage(Key key, const Matrix& current, Matrix& previous, const Matrix* world = nullptr, bool* moved = nullptr)
     {
         if (!key.instance || !valid(current))
             return false;
-        const auto found = submitted_.find(key);
-        if (found != submitted_.end())
+        const auto found = m_submitted.find(key);
+        if (found != m_submitted.end())
             previous = found->second.mvp;
         if (moved)
-            *moved = found != submitted_.end() && (!world || found->second.world != *world);
+            *moved = found != m_submitted.end() && (!world || found->second.world != *world);
         // A visual may be submitted through more than one sector. Keep its
         // first transform for the next frame and never use this frame's pose
         // as its own previous pose.
-        pending_.emplace(key, Entry{ current, world ? *world : Matrix{} });
-        return found != submitted_.end();
+        m_pending.emplace(key, Entry{ current, world ? *world : Matrix{} });
+        return found != m_submitted.end();
     }
 
     void commit_frame()
     {
-        submitted_ = std::move(pending_);
-        pending_.clear();
+        m_submitted = std::move(m_pending);
+        m_pending.clear();
     }
 
     void discard_frame()
     {
-        pending_.clear();
+        m_pending.clear();
     }
 
     void reset()
     {
-        pending_.clear();
-        submitted_.clear();
+        m_pending.clear();
+        m_submitted.clear();
     }
 
     void forget_instance(const void* instance)
     {
         if (!instance)
             return;
-        for (auto* entries : { &pending_, &submitted_ })
+        for (auto* entries : { &m_pending, &m_submitted })
             for (auto it = entries->begin(); it != entries->end();)
                 it = it->first.instance == instance ? entries->erase(it) : std::next(it);
     }
@@ -110,7 +110,7 @@ private:
         return true;
     }
 
-    xr_unordered_map<Key, Entry, Hash> submitted_;
-    xr_unordered_map<Key, Entry, Hash> pending_;
+    xr_unordered_map<Key, Entry, Hash> m_submitted;
+    xr_unordered_map<Key, Entry, Hash> m_pending;
 };
 } // namespace xray::render::vulkan

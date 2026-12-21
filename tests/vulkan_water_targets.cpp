@@ -194,11 +194,11 @@ int main()
             waves.contact(-.5f, height, 0, 1);
         waves.update(true, 0, 0, 0, false, &surface);
         for (int i = 0; i < 24; ++i)
-            waves.update(true, i < 10 ? 0.f : 1.f, -.25f, WaterWaveField::step, false, &surface);
+            waves.update(true, i < 10 ? 0.f : 1.f, -.25f, WaterWaveField::STEP, false, &surface);
         assert(waves.field(2) && waves.field(5));
         assert(waves.field(2)->sample(-.5f, 0)->height != 0);
         assert(waves.field(5)->sample(.5f, 0)->height != 0);
-        for (float x = -.25f; x < 4; x += WaterWaveField::spacing)
+        for (float x = -.25f; x < 4; x += WaterWaveField::SPACING)
         {
             const auto* cell = waves.field(2)->sample(x, 0);
             assert(cell && cell->height == 0 && cell->velocity == 0);
@@ -207,11 +207,11 @@ int main()
         waves.pack(upload, 2);
         assert(upload.count == 2 && upload.layers[0].elevation == 2);
         const auto& layer = upload.layers[0];
-        for (int j = 0; j < WaterWaveUpload::width; ++j)
-            for (int i = 0; i < WaterWaveUpload::width; ++i)
+        for (int j = 0; j < WaterWaveUpload::WIDTH; ++j)
+            for (int i = 0; i < WaterWaveUpload::WIDTH; ++i)
                 if (layer.origin_x + i / layer.inverse_spacing > 0)
                 {
-                    const auto pair = layer.slopes[(j * WaterWaveUpload::width + i) / 2];
+                    const auto pair = layer.slopes[(j * WaterWaveUpload::WIDTH + i) / 2];
                     assert(((pair >> (16 * (i % 2))) & 0xffffu) == 0);
                 }
     }
@@ -228,18 +228,18 @@ int main()
         assert(!waves.field(8));
         waves.contact(1, 2, 0, 1);
         waves.update(true, 0, 0, 1, true);
-        waves.update(true, 0, 0, WaterWaveField::step, false);
+        waves.update(true, 0, 0, WaterWaveField::STEP, false);
         assert(!waves.field(2)->sample(1, 0)->velocity);
         assert(waves.field(2)->sample(0, 0)->height < 0.f);
         WaterWaveUpload upload;
         waves.pack(upload, 3);
         assert(upload.count == 2 && upload.layers[0].elevation == 2 && upload.layers[1].elevation == 5);
-        waves.update(true, 0, 0, WaterWaveField::step, false);
+        waves.update(true, 0, 0, WaterWaveField::STEP, false);
         waves.pack(upload, 3);
         const auto& layer = upload.layers[0];
         const auto slope = layer.slopes[(30 * 60 + 28) / 2];
         assert(slope != 0);
-        waves.update(true, WaterWaveField::spacing, 0, 0, false);
+        waves.update(true, WaterWaveField::SPACING, 0, 0, false);
         waves.pack(upload, 3);
         assert((layer.slopes[(30 * 60 + 28) / 2] & 65535u) == (slope >> 16));
         waves.update(false, 0, 0, 0, false);
@@ -270,10 +270,10 @@ int main()
         for (const auto& c : fast.cells())
             assert(!c.height && !c.velocity);
         assert(fast.impulse(-7.875f, 0, 1));
-        fast.advance(WaterWaveField::step, false);
+        fast.advance(WaterWaveField::STEP, false);
         assert(fast.sample(-7.875f, 0)->velocity < 0.6f);
         for (int i = 0; i < 320; ++i)
-            field.advance(WaterWaveField::step, false);
+            field.advance(WaterWaveField::STEP, false);
         for (const auto& c : field.cells())
             assert(std::abs(c.height) < 0.0001f && std::abs(c.velocity) < 0.001f);
     }

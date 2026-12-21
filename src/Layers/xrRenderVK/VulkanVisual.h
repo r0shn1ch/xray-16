@@ -14,22 +14,22 @@ class VulkanVisual final : public IRenderVisual
 {
 public:
     VulkanVisual(GpuLevel& owner, uint32_t index, const LevelVisual& visual);
-    vis_data& getVisData() override { return visibility_; }
-    u32 getType() const override { return type_; }
+    vis_data& getVisData() override { return m_visibility; }
+    u32 getType() const override { return m_type; }
     IRenderVisual* getSubModel(u8 index) override;
-    uint32_t index() const { return index_; }
-    const GpuLevel& owner() const { return owner_; }
+    uint32_t index() const { return m_index; }
+    const GpuLevel& owner() const { return m_owner; }
 #ifdef DEBUG
-    shared_str getDebugName() override { return name_; }
+    shared_str getDebugName() override { return m_name; }
 #endif
 
 private:
-    GpuLevel& owner_;
-    uint32_t index_;
-    u32 type_;
-    vis_data visibility_;
+    GpuLevel& m_owner;
+    uint32_t m_index;
+    u32 m_type;
+    vis_data m_visibility;
 #ifdef DEBUG
-    shared_str name_;
+    shared_str m_name;
 #endif
 };
 }

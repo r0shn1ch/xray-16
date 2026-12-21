@@ -14,12 +14,12 @@ namespace xray::render::vulkan
 {
 namespace
 {
-constexpr uint32_t Missing = ~0u;
+constexpr uint32_t MISSING = ~0u;
 
 struct Type
 {
-    uint32_t opcode{}, element{}, sampled{}, length_id{}, width{}, signedness{}, count{}, stride{ Missing };
-    uint32_t image_dimension{ Missing }, image_arrayed{}, image_multisampled{};
+    uint32_t opcode{}, element{}, sampled{}, length_id{}, width{}, signedness{}, count{}, stride{ MISSING };
+    uint32_t image_dimension{ MISSING }, image_arrayed{}, image_multisampled{};
     xr_vector<uint32_t> members;
     bool buffer_block{};
 };
@@ -32,7 +32,7 @@ struct Variable
 
 struct ConstantRecord
 {
-    uint32_t type{}, operation{}, specialization_id{ Missing };
+    uint32_t type{}, operation{}, specialization_id{ MISSING };
     uint64_t value{};
     xr_vector<uint32_t> operands;
     bool present{};
@@ -67,7 +67,7 @@ bool resolve_shader_descriptor_counts(const ShaderReflection& reflection, const 
             error = "SPIR-V reflection: duplicate specialization expression ID";
             return false;
         }
-        if (expression.specialization_id != Missing && !specialization_ids.emplace(expression.specialization_id, &expression).second)
+        if (expression.specialization_id != MISSING && !specialization_ids.emplace(expression.specialization_id, &expression).second)
         {
             error = "SPIR-V reflection: duplicate specialization constant ID";
             return false;
@@ -109,7 +109,7 @@ bool resolve_shader_descriptor_counts(const ShaderReflection& reflection, const 
         const uint32_t width = expression.bit_width;
         if (!width || width > 64)
             return std::nullopt;
-        if (expression.specialization_id != Missing)
+        if (expression.specialization_id != MISSING)
         {
             const auto value = overrides.find(expression.specialization_id);
             if (value != overrides.end())
@@ -366,10 +366,10 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcs
     }
     xr_vector<Type> types(bound);
     xr_vector<Variable> variables(bound);
-    xr_vector<uint32_t> sets(bound, Missing), bindings(bound, Missing);
-    xr_vector<uint32_t> locations(bound, Missing), components(bound);
+    xr_vector<uint32_t> sets(bound, MISSING), bindings(bound, MISSING);
+    xr_vector<uint32_t> locations(bound, MISSING), components(bound);
     xr_vector<bool> entry_interfaces(bound), builtins(bound);
-    xr_vector<uint32_t> constants(bound, Missing);
+    xr_vector<uint32_t> constants(bound, MISSING);
     xr_vector<xr_vector<uint32_t>> member_offsets(bound), member_matrix_strides(bound);
     xr_vector<xr_vector<uint32_t>> member_locations(bound), member_components(bound);
     xr_vector<xr_vector<bool>> member_builtins(bound);
@@ -377,7 +377,7 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcs
     {
         return id && id < bound;
     };
-    xr_vector<uint32_t> specialization_ids(bound, Missing);
+    xr_vector<uint32_t> specialization_ids(bound, MISSING);
     xr_vector<ConstantRecord> constant_records(bound);
     for (size_t offset = 5; offset < words.size();)
     {
@@ -442,14 +442,14 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcs
             {
                 auto& values = word(3) == 35 ? member_offsets[word(1)] : member_matrix_strides[word(1)];
                 if (values.size() <= word(2))
-                    values.resize(word(2) + 1, Missing);
+                    values.resize(word(2) + 1, MISSING);
                 values[word(2)] = word(4);
             }
             if (word(3) == 30 || word(3) == 31)
             {
                 auto& values = word(3) == 30 ? member_locations[word(1)] : member_components[word(1)];
                 if (values.size() <= word(2))
-                    values.resize(word(2) + 1, Missing);
+                    values.resize(word(2) + 1, MISSING);
                 values[word(2)] = word(4);
             }
             if (word(3) == 11)
@@ -540,11 +540,11 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcs
                     value |= uint64_t(word(4)) << 32;
                 }
             }
-            constant_records[result_id] = { type_id, 0, Missing, value, {}, true };
+            constant_records[result_id] = { type_id, 0, MISSING, value, {}, true };
             if (!specialization)
-                constants[result_id] = opcode == 43 && width > 32 ? Missing : static_cast<uint32_t>(value);
+                constants[result_id] = opcode == 43 && width > 32 ? MISSING : static_cast<uint32_t>(value);
             else
-                constants[result_id] = Missing;
+                constants[result_id] = MISSING;
         }
         else if (opcode == 52) // OpSpecConstantOp
         {
@@ -559,7 +559,7 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcs
             record.present = true;
             record.operands.assign(words.begin() + offset + 4, words.begin() + offset + count);
             constant_records[word(2)] = std::move(record);
-            constants[word(2)] = Missing;
+            constants[word(2)] = MISSING;
         }
         else if (opcode == 59) // OpVariable
         {
@@ -604,19 +604,19 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcs
             return type.width && type.width % 8 == 0 ? std::optional<uint64_t>(type.width / 8) : std::nullopt;
         if (type.opcode == 23)
         {
-            const auto scalar = size_of(type.element, Missing, depth + 1);
+            const auto scalar = size_of(type.element, MISSING, depth + 1);
             return scalar && type.count && type.count <= 4 ? std::optional<uint64_t>(*scalar * type.count) : std::nullopt;
         }
         if (type.opcode == 24)
         {
-            if (matrix_stride == Missing || !type.count)
+            if (matrix_stride == MISSING || !type.count)
                 return std::nullopt;
             return uint64_t(matrix_stride) * type.count;
         }
         if (type.opcode == 28)
         {
-            const uint32_t length = id_valid(type.length_id) ? constants[type.length_id] : Missing;
-            if (!length || length == Missing || type.stride == Missing || uint64_t(length) * type.stride > UINT32_MAX)
+            const uint32_t length = id_valid(type.length_id) ? constants[type.length_id] : MISSING;
+            if (!length || length == MISSING || type.stride == MISSING || uint64_t(length) * type.stride > UINT32_MAX)
                 return std::nullopt;
             return uint64_t(length) * type.stride;
         }
@@ -625,9 +625,9 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcs
             uint64_t end = 0;
             for (size_t member = 0; member < type.members.size(); ++member)
             {
-                if (member >= member_offsets[type_id].size() || member_offsets[type_id][member] == Missing)
+                if (member >= member_offsets[type_id].size() || member_offsets[type_id][member] == MISSING)
                     return std::nullopt;
-                const uint32_t stride = member < member_matrix_strides[type_id].size() ? member_matrix_strides[type_id][member] : Missing;
+                const uint32_t stride = member < member_matrix_strides[type_id].size() ? member_matrix_strides[type_id][member] : MISSING;
                 const auto bytes = size_of(type.members[member], stride, depth + 1);
                 if (!bytes)
                     return std::nullopt;
@@ -643,39 +643,39 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcs
     interface_location_span = [&](uint32_t type_id, uint32_t component, uint32_t depth) -> uint32_t
     {
         if (!id_valid(type_id) || depth >= bound)
-            return Missing;
+            return MISSING;
         const Type& type = types[type_id];
         if (type.opcode == 32)
             return interface_location_span(type.element, component, depth + 1);
         if (type.opcode == 23)
         {
             if (!type.count || type.count > 4 || !id_valid(type.element))
-                return Missing;
+                return MISSING;
             const Type& scalar = types[type.element];
             if ((scalar.opcode != 21 && scalar.opcode != 22) || (scalar.width != 32 && scalar.width != 64))
-                return Missing;
+                return MISSING;
             const uint32_t component_count = type.count * (scalar.width / 32);
             return (component + component_count + 3) / 4;
         }
         if (type.opcode == 24)
         {
             const uint32_t column_span = interface_location_span(type.element, component, depth + 1);
-            if (!type.count || !column_span || column_span == Missing || type.count > 32 / column_span)
-                return Missing;
+            if (!type.count || !column_span || column_span == MISSING || type.count > 32 / column_span)
+                return MISSING;
             return type.count * column_span;
         }
         if (type.opcode == 28)
         {
-            const uint32_t length = id_valid(type.length_id) ? constants[type.length_id] : Missing;
+            const uint32_t length = id_valid(type.length_id) ? constants[type.length_id] : MISSING;
             const uint32_t element_span = interface_location_span(type.element, component, depth + 1);
-            if (!length || length == Missing || !element_span || element_span == Missing || length > 32 / element_span)
-                return Missing;
+            if (!length || length == MISSING || !element_span || element_span == MISSING || length > 32 / element_span)
+                return MISSING;
             return length * element_span;
         }
         if (type.opcode == 21 || type.opcode == 22)
         {
             if (type.width != 32 && type.width != 64)
-                return Missing;
+                return MISSING;
             return (component + type.width / 32 + 3) / 4;
         }
         if (type.opcode == 30)
@@ -686,18 +686,18 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcs
             {
                 if (member < member_builtins[type_id].size() && member_builtins[type_id][member])
                     continue;
-                const uint32_t member_component = member < member_components[type_id].size() && member_components[type_id][member] != Missing ?
+                const uint32_t member_component = member < member_components[type_id].size() && member_components[type_id][member] != MISSING ?
                     member_components[type_id][member] :
                     (first_user_member ? component : 0);
                 const uint32_t member_span = interface_location_span(type.members[member], member_component, depth + 1);
-                if (member_span == Missing || span > UINT32_MAX - member_span)
-                    return Missing;
+                if (member_span == MISSING || span > UINT32_MAX - member_span)
+                    return MISSING;
                 span += member_span;
                 first_user_member = false;
             }
             return span;
         }
-        return Missing;
+        return MISSING;
     };
     std::function<void(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, bool, bool)> emit_interface;
     emit_interface = [&](uint32_t type_id, uint32_t location, uint32_t component, uint32_t storage, uint32_t depth, bool has_location, bool use_member_locations)
@@ -710,13 +710,13 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcs
         const Type& type = types[type_id];
         if (type.opcode == 28 || type.opcode == 24)
         {
-            const uint32_t count = type.opcode == 24 ? type.count : (id_valid(type.length_id) ? constants[type.length_id] : Missing);
+            const uint32_t count = type.opcode == 24 ? type.count : (id_valid(type.length_id) ? constants[type.length_id] : MISSING);
             const uint32_t element_span = interface_location_span(type.element, component, depth + 1);
             if (!has_location ||
                 !count ||
-                count == Missing ||
+                count == MISSING ||
                 !element_span ||
-                element_span == Missing ||
+                element_span == MISSING ||
                 count > 32 / element_span ||
                 location > UINT32_MAX - count * element_span)
             {
@@ -738,26 +738,26 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcs
                     result.interface_complete = false;
                     return;
                 }
-                cursor = Missing;
+                cursor = MISSING;
                 for (size_t member = 0; member < type.members.size(); ++member)
                 {
                     if (member < member_builtins[type_id].size() && member_builtins[type_id][member])
                         continue;
-                    if (member >= member_locations[type_id].size() || member_locations[type_id][member] == Missing)
+                    if (member >= member_locations[type_id].size() || member_locations[type_id][member] == MISSING)
                     {
                         result.interface_complete = false;
                         continue;
                     }
                     cursor = std::min(cursor, member_locations[type_id][member]);
                 }
-                if (cursor == Missing)
+                if (cursor == MISSING)
                     return;
             }
             for (size_t member = 0; member < type.members.size(); ++member)
             {
                 if (member < member_builtins[type_id].size() && member_builtins[type_id][member])
                     continue;
-                const bool has_member_location = member < member_locations[type_id].size() && member_locations[type_id][member] != Missing;
+                const bool has_member_location = member < member_locations[type_id].size() && member_locations[type_id][member] != MISSING;
                 if (use_member_locations && !has_member_location)
                 {
                     result.interface_complete = false;
@@ -769,11 +769,11 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcs
                     continue;
                 }
                 const uint32_t member_location = use_member_locations ? member_locations[type_id][member] : cursor;
-                const uint32_t member_component = member < member_components[type_id].size() && member_components[type_id][member] != Missing ?
+                const uint32_t member_component = member < member_components[type_id].size() && member_components[type_id][member] != MISSING ?
                     member_components[type_id][member] :
                     (first_user_member ? component : 0);
                 const uint32_t member_span = interface_location_span(type.members[member], member_component, depth + 1);
-                if (member_span == Missing || member_location > UINT32_MAX - member_span)
+                if (member_span == MISSING || member_location > UINT32_MAX - member_span)
                 {
                     result.interface_complete = false;
                     continue;
@@ -831,7 +831,7 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcs
         {
             if (builtins[id])
                 continue;
-            if (locations[id] == Missing)
+            if (locations[id] == MISSING)
             {
                 uint32_t type_id = variable.type;
                 if (id_valid(type_id) && types[type_id].opcode == 32)
@@ -857,7 +857,7 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcs
         if (variable.storage == 9) // PushConstant
         {
             result.push_constants = true;
-            const auto bytes = size_of(variable.type, Missing, 0);
+            const auto bytes = size_of(variable.type, MISSING, 0);
             if (!bytes || *bytes > UINT32_MAX)
                 unknown_push_extent = true;
             else
@@ -870,9 +870,9 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcs
         if (variable.storage != 0 && variable.storage != 2 && variable.storage != 12)
             continue;
         // A declared but unused resource may have no descriptor decorations.
-        if (sets[id] == Missing && bindings[id] == Missing)
+        if (sets[id] == MISSING && bindings[id] == MISSING)
             continue;
-        if (sets[id] == Missing || bindings[id] == Missing)
+        if (sets[id] == MISSING || bindings[id] == MISSING)
         {
             error = "SPIR-V reflection: descriptor is missing set or binding";
             result = {};
@@ -898,8 +898,8 @@ bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcs
             if (type.opcode == 28)
             {
                 descriptor.array_length_ids.push_back(type.length_id);
-                const uint32_t length = id_valid(type.length_id) ? constants[type.length_id] : Missing;
-                if (!length || length == Missing || descriptor_count > UINT32_MAX / length)
+                const uint32_t length = id_valid(type.length_id) ? constants[type.length_id] : MISSING;
+                if (!length || length == MISSING || descriptor_count > UINT32_MAX / length)
                     descriptor_count = 0;
                 else
                     descriptor_count *= length;

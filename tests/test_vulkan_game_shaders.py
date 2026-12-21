@@ -53,7 +53,7 @@ class GameShaderVariantsTest(unittest.TestCase):
         slots = sorted(value for (identifier, kind), value in decorations.items()
                        if kind == 33 and decorations.get((identifier, 34)) == 0)
         header = (ROOT / "src/Layers/xrRenderVK/DeferredPass.h").read_text(encoding="utf-8")
-        bindings = header.split("ParticleGbufferBindings[]{", 1)[1].split("}", 1)[0]
+        bindings = header.split("PARTICLE_GBUFFER_BINDINGS[]{", 1)[1].split("}", 1)[0]
         self.assertEqual(slots, [int(slot) for slot in bindings.split(",")])
 
     def test_gpu_particle_vertex_bindings_and_outputs(self):

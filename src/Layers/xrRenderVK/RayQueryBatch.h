@@ -35,7 +35,7 @@ static_assert(sizeof(RayQueryHit) == 32);
 class RayQueryBatch
 {
 public:
-    static constexpr uint32_t MaxGroupsX = 4096;
+    static constexpr uint32_t MAX_GROUPS_X = 4096;
 
     ~RayQueryBatch()
     {
@@ -54,16 +54,16 @@ public:
 
     bool ready() const
     {
-        return bool(kernel_);
+        return bool(m_kernel);
     }
 
 private:
-    VkDevice device_ = VK_NULL_HANDLE;
-    FrameKernel kernel_;
-    TableBinding texture_set_ = VK_NULL_HANDLE;
-    uint32_t texture_capacity_{};
-    FrameBindings sets_;
-    PFN_vkUpdateDescriptorSets update_sets_{};
-    PFN_vkCmdPipelineBarrier barrier_{};
+    VkDevice m_device = VK_NULL_HANDLE;
+    FrameKernel m_kernel;
+    TableBinding m_texture_set = VK_NULL_HANDLE;
+    uint32_t m_texture_capacity{};
+    FrameBindings m_sets;
+    PFN_vkUpdateDescriptorSets m_update_sets{};
+    PFN_vkCmdPipelineBarrier m_barrier{};
 };
 } // namespace xray::render::vulkan

@@ -39,8 +39,8 @@ struct BufferMemoryBlock
 
 namespace
 {
-std::atomic<uint64_t> next_buffer_allocation_id{ 1 };
-std::atomic<uint64_t> preferred_cached_allocation_count{};
+std::atomic<uint64_t> s_next_buffer_allocation_id{ 1 };
+std::atomic<uint64_t> s_preferred_cached_allocation_count{};
 
 std::mutex& pool_mutex()
 {
@@ -280,7 +280,7 @@ bool BufferResource::initialize(VkDevice device, VkDeviceSize size, VkBufferUsag
         attempt.preferred_host_memory_properties = 0;
         if (initialize(device, size, usage, preferred, memory_properties, attempt, error, pooled, shared_queue_flags, allocation_result))
         {
-            preferred_cached_allocation_count.fetch_add(1, std::memory_order_relaxed);
+            s_preferred_cached_allocation_count.fetch_add(1, std::memory_order_relaxed);
             return true;
         }
         if (allocation_result)
@@ -338,7 +338,7 @@ bool BufferResource::initialize(VkDevice device, VkDeviceSize size, VkBufferUsag
                     nvrhi_buffer->AddRef();
                     m_device = device;
                     m_buffer = buffer;
-                    m_allocation_id = next_buffer_allocation_id.fetch_add(1, std::memory_order_relaxed);
+                    m_allocation_id = s_next_buffer_allocation_id.fetch_add(1, std::memory_order_relaxed);
                     m_sharing_mode = VK_SHARING_MODE_EXCLUSIVE;
                     m_sharing_queue_families.assign(queue_families, queue_families + queue_family_count);
                     m_size = size;
@@ -471,7 +471,7 @@ bool BufferResource::initialize(VkDevice device, VkDeviceSize size, VkBufferUsag
 
     m_device = device;
     m_buffer = buffer;
-    m_allocation_id = next_buffer_allocation_id.fetch_add(1, std::memory_order_relaxed);
+    m_allocation_id = s_next_buffer_allocation_id.fetch_add(1, std::memory_order_relaxed);
     m_sharing_mode = buffer_info.sharingMode;
     m_sharing_queue_families.assign(queue_families, queue_families + queue_family_count);
     m_memory = memory;
@@ -505,7 +505,7 @@ bool BufferResource::initialize(VkDevice device, VkDeviceSize size, VkBufferUsag
 
 uint64_t BufferResource::preferred_cached_allocations()
 {
-    return preferred_cached_allocation_count.load(std::memory_order_relaxed);
+    return s_preferred_cached_allocation_count.load(std::memory_order_relaxed);
 }
 
 bool BufferResource::write(VkDeviceSize offset, const void* data, size_t size, xr_string& error)

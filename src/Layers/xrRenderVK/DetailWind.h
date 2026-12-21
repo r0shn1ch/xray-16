@@ -34,9 +34,9 @@ public:
     {
         if (!configured || !std::isfinite(time) || !std::isfinite(strength)) return {};
         constexpr float turn = 6.283185307179586f;
-        float delta = time - previous_time_;
+        float delta = time - m_previous_time;
         if (delta < 0.f || delta > 1.f) delta = .03f;
-        previous_time_ = time;
+        m_previous_time = time;
         const float factor = std::clamp(strength, 0.f, 1.f);
         const auto lerp = [factor](float a, float b) { return a + (b - a) * factor; };
         const float speed = lerp(normal.speed, fast.speed);
@@ -47,16 +47,16 @@ public:
             const float rotation = lerp(normal.rotation[i], fast.rotation[i]);
             const float amplitude = lerp(normal.amplitude[i], fast.amplitude[i]);
             if (!std::isfinite(rotation) || rotation <= 1e-5f || !std::isfinite(amplitude)) return {};
-            angles_[i] = std::fmod(angles_[i] + turn * delta / rotation, turn);
-            result.directions[i * 2] = std::sin(angles_[i]) * amplitude;
-            result.directions[i * 2 + 1] = std::cos(angles_[i]) * amplitude;
+            m_angles[i] = std::fmod(m_angles[i] + turn * delta / rotation, turn);
+            result.directions[i * 2] = std::sin(m_angles[i]) * amplitude;
+            result.directions[i * 2 + 1] = std::cos(m_angles[i]) * amplitude;
         }
-        phase_ = std::fmod(phase_ + delta * speed / turn, 1.f);
-        result.phase = phase_;
+        m_phase = std::fmod(m_phase + delta * speed / turn, 1.f);
+        result.phase = m_phase;
         return result;
     }
 private:
-    float previous_time_{}, angles_[2]{}, phase_{};
+    float m_previous_time{}, m_angles[2]{}, m_phase{};
 };
 
 // Match DetailManager_VS::QC, including authored vertices below the origin.

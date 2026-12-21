@@ -401,7 +401,7 @@ bool GameShaderResources::pipeline_defines(const xr_string& name, GameShaderStag
         error.clear();
         return merge_shader_defines(result, {}, error);
     }
-    return merge_defines(engine_defines_, overrides, result, error);
+    return merge_defines(m_engine_defines, overrides, result, error);
 }
 
 bool GameShaderResources::stage_from_target(pcstr target, GameShaderStage& stage)
@@ -521,14 +521,14 @@ void GameShaderResources::configure(VkDevice device, const ShaderModuleDispatch&
     Source bundled_source, RuntimeCompile runtime_compile)
 {
     destroy();
-    device_ = device;
-    dispatch_ = dispatch;
-    source_ = std::move(source);
-    bundled_source_ = std::move(bundled_source);
-    runtime_compile_ = std::move(runtime_compile);
-    runtime_compiler_ = xr_make_unique<RuntimeSlangCompiler>(dispatch.api_version);
-    geometry_supported_ = geometry_supported;
-    tessellation_supported_ = tessellation_supported;
+    m_device = device;
+    m_dispatch = dispatch;
+    m_source = std::move(source);
+    m_bundled_source = std::move(bundled_source);
+    m_runtime_compile = std::move(runtime_compile);
+    m_runtime_compiler = xr_make_unique<RuntimeSlangCompiler>(dispatch.api_version);
+    m_geometry_supported = geometry_supported;
+    m_tessellation_supported = tessellation_supported;
 }
 
 bool GameShaderResources::shader(const xr_string& name, GameShaderStage stage, pcstr entry, uint32_t flags, GameShaderResource*& result, xr_string& error,
@@ -538,7 +538,7 @@ bool GameShaderResources::shader(const xr_string& name, GameShaderStage stage, p
     xr_string key;
     if (!canonical_name(name, stage, key, error))
         return false;
-    if (!device_ || !source_ || !entry || !*entry)
+    if (!m_device || !m_source || !entry || !*entry)
     {
         error = "invalid legacy shader parameters (device/entry): " + key;
         return false;
@@ -552,7 +552,7 @@ bool GameShaderResources::shader(const xr_string& name, GameShaderStage stage, p
     if (!variant)
     {
         xr_vector<uint8_t> metadata_bytes;
-        if (source_(key + ".spv.meta", metadata_bytes, mod_metadata_error) && !metadata_bytes.empty())
+        if (m_source(key + ".spv.meta", metadata_bytes, mod_metadata_error) && !metadata_bytes.empty())
         {
             mod_metadata_present = true;
             if (!parse_runtime_shader_metadata(metadata_bytes, mod_metadata, mod_metadata_error))
@@ -560,7 +560,7 @@ bool GameShaderResources::shader(const xr_string& name, GameShaderStage stage, p
             else if (mod_metadata.stage != shader_stage_name(stage) || mod_metadata.entry != entry)
                 mod_metadata_error = "mod shader metadata has a different stage or entry point";
             else
-                mod_metadata_valid = runtime_shader_metadata_source_matches(mod_metadata, source_override, source_override_size, source_, mod_metadata_error);
+                mod_metadata_valid = runtime_shader_metadata_source_matches(mod_metadata, source_override, source_override_size, m_source, mod_metadata_error);
         }
     }
     const xr_string compile_path = variant ? variant->source : mod_metadata_valid ? mod_metadata.source : key;
@@ -574,7 +574,7 @@ bool GameShaderResources::shader(const xr_string& name, GameShaderStage stage, p
     {
         RuntimeShaderMetadata variant_metadata;
         xr_string variant_metadata_error;
-        variant_source_valid = load_runtime_shader_variant_metadata(*variant, compile_defines, entry, source_override, source_override_size, source_, key,
+        variant_source_valid = load_runtime_shader_variant_metadata(*variant, compile_defines, entry, source_override, source_override_size, m_source, key,
             variant_metadata, variant_metadata_error);
         if (!variant_source_valid)
             precompiled_error = variant_metadata_error;
@@ -582,8 +582,8 @@ bool GameShaderResources::shader(const xr_string& name, GameShaderStage stage, p
     const xr_string cache_key = game_shader_cache_key(key, entry, flags, force_runtime_compile, compile_defines, source_override, source_override_size);
     if (mod_metadata_valid || variant_source_valid)
     {
-        const auto cached = resources_.find(cache_key);
-        if (cached != resources_.end())
+        const auto cached = m_resources.find(cache_key);
+        if (cached != m_resources.end())
         {
             result = cached->second.get();
             error.clear();
@@ -613,7 +613,7 @@ bool GameShaderResources::shader(const xr_string& name, GameShaderStage stage, p
     {
         xr_vector<uint8_t> active_source;
         xr_string source_error;
-        const bool source_loaded = source_(key, active_source, source_error);
+        const bool source_loaded = m_source(key, active_source, source_error);
         const bool source_matches =
             source_loaded && active_source.size() == source_override_size && std::equal(active_source.begin(), active_source.end(), source_override);
         if (!source_matches)
@@ -626,16 +626,16 @@ bool GameShaderResources::shader(const xr_string& name, GameShaderStage stage, p
     }
     if (use_precompiled)
     {
-        if (!source_(key + ".spv", bytes, precompiled_error) || bytes.empty())
+        if (!m_source(key + ".spv", bytes, precompiled_error) || bytes.empty())
             bytes.clear();
-        else if (mod_metadata_valid && !runtime_shader_metadata_matches(mod_metadata, source_override, source_override_size, bytes, source_, precompiled_error))
+        else if (mod_metadata_valid && !runtime_shader_metadata_matches(mod_metadata, source_override, source_override_size, bytes, m_source, precompiled_error))
             bytes.clear();
         else if (variant &&
-            !runtime_shader_metadata_matches(*variant, compile_defines, entry, source_override, source_override_size, bytes, source_, key, precompiled_error))
+            !runtime_shader_metadata_matches(*variant, compile_defines, entry, source_override, source_override_size, bytes, m_source, key, precompiled_error))
         {
             bytes.clear();
         }
-        if (!bytes.empty() && !has_spirv_entry(bytes.data(), bytes.size(), static_cast<uint32_t>(stage), entry, dispatch_.api_version))
+        if (!bytes.empty() && !has_spirv_entry(bytes.data(), bytes.size(), static_cast<uint32_t>(stage), entry, m_dispatch.api_version))
         {
             precompiled_error = "precompiled SPIR-V version/stage/entry mismatch: " + key;
             bytes.clear();
@@ -647,21 +647,21 @@ bool GameShaderResources::shader(const xr_string& name, GameShaderStage stage, p
         // APK. Retry that exact bundled binary, but validate its metadata
         // against the active HLSL/includes so modified shaders still take the
         // runtime compiler path.
-        if (bytes.empty() && variant && bundled_source_)
+        if (bytes.empty() && variant && m_bundled_source)
         {
             xr_vector<uint8_t> bundled_bytes;
             xr_string bundled_error;
             auto bundled_variant_source = [this, &key](const xr_string& name, xr_vector<uint8_t>& source_bytes, xr_string& source_error)
             {
                 if (name == key + ".spv.meta")
-                    return bundled_source_(name, source_bytes, source_error);
-                return source_(name, source_bytes, source_error);
+                    return m_bundled_source(name, source_bytes, source_error);
+                return m_source(name, source_bytes, source_error);
             };
-            if (bundled_source_(key + ".spv", bundled_bytes, bundled_error) &&
+            if (m_bundled_source(key + ".spv", bundled_bytes, bundled_error) &&
                 !bundled_bytes.empty() &&
                 runtime_shader_metadata_matches(*variant, compile_defines, entry, source_override, source_override_size, bundled_bytes, bundled_variant_source,
                     key, bundled_error) &&
-                has_spirv_entry(bundled_bytes.data(), bundled_bytes.size(), static_cast<uint32_t>(stage), entry, dispatch_.api_version))
+                has_spirv_entry(bundled_bytes.data(), bundled_bytes.size(), static_cast<uint32_t>(stage), entry, m_dispatch.api_version))
             {
                 bytes = std::move(bundled_bytes);
                 precompiled_error.clear();
@@ -678,11 +678,11 @@ bool GameShaderResources::shader(const xr_string& name, GameShaderStage stage, p
     if (bytes.empty())
     {
         xr_string compile_error;
-        const bool compiled = runtime_compile_ ?
-            runtime_compile_(compile_path, stage, entry, flags, source_, source_override, source_override_size, compile_defines, bytes, compile_error) :
-            runtime_compiler_ &&
-                runtime_compiler_
-                    ->compile(compile_path, stage, entry, flags, source_, source_override, source_override_size, compile_defines, bytes, compile_error);
+        const bool compiled = m_runtime_compile ?
+            m_runtime_compile(compile_path, stage, entry, flags, m_source, source_override, source_override_size, compile_defines, bytes, compile_error) :
+            m_runtime_compiler &&
+                m_runtime_compiler
+                    ->compile(compile_path, stage, entry, flags, m_source, source_override, source_override_size, compile_defines, bytes, compile_error);
         if (!compiled)
         {
             error = "legacy shader '" + key + "' has no usable matching precompiled SPIR-V";
@@ -694,15 +694,15 @@ bool GameShaderResources::shader(const xr_string& name, GameShaderStage stage, p
         }
     }
 
-    if (!has_spirv_entry(bytes.data(), bytes.size(), static_cast<uint32_t>(stage), entry, dispatch_.api_version))
+    if (!has_spirv_entry(bytes.data(), bytes.size(), static_cast<uint32_t>(stage), entry, m_dispatch.api_version))
     {
         error = "compiled SPIR-V version/stage/entry mismatch: " + key;
         return false;
     }
 
     const uint64_t content_fingerprint = shader_bytes_fingerprint(bytes.data(), bytes.size());
-    const auto found = resources_.find(cache_key);
-    if (found != resources_.end())
+    const auto found = m_resources.find(cache_key);
+    if (found != m_resources.end())
     {
         if (found->second->content_fingerprint != content_fingerprint)
         {
@@ -729,17 +729,17 @@ bool GameShaderResources::shader(const xr_string& name, GameShaderStage stage, p
         error = "legacy shader reflection '" + key + "': " + error;
         return false;
     }
-    if (stage == GameShaderStage::Vertex || (dispatch_.draw_uniform_set && stage != GameShaderStage::Compute && resource->reflection.push_constants))
+    if (stage == GameShaderStage::Vertex || (m_dispatch.draw_uniform_set && stage != GameShaderStage::Compute && resource->reflection.push_constants))
         resource->draw_code = bytes;
-    auto native = dispatch_;
+    auto native = m_dispatch;
     native.draw_uniform_set = 0;
-    if (!resource->module.initialize_bytes(device_, native, bytes.data(), bytes.size(), error))
+    if (!resource->module.initialize_bytes(m_device, native, bytes.data(), bytes.size(), error))
     {
         error = "legacy shader module '" + key + "': " + error;
         return false;
     }
     result = resource.get();
-    resources_.emplace(cache_key, std::move(resource));
+    m_resources.emplace(cache_key, std::move(resource));
     error.clear();
     return true;
 }
@@ -747,13 +747,13 @@ bool GameShaderResources::shader(const xr_string& name, GameShaderStage stage, p
 void GameShaderResources::destroy()
 {
     clear();
-    engine_defines_.clear();
-    device_ = VK_NULL_HANDLE;
-    dispatch_ = {};
-    source_ = {};
-    bundled_source_ = {};
-    runtime_compile_ = {};
-    runtime_compiler_.reset();
-    geometry_supported_ = tessellation_supported_ = false;
+    m_engine_defines.clear();
+    m_device = VK_NULL_HANDLE;
+    m_dispatch = {};
+    m_source = {};
+    m_bundled_source = {};
+    m_runtime_compile = {};
+    m_runtime_compiler.reset();
+    m_geometry_supported = m_tessellation_supported = false;
 }
 } // namespace xray::render::vulkan

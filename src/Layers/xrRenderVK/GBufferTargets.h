@@ -93,7 +93,7 @@ public:
 
     bool depth_only() const
     {
-        return depth_only_;
+        return m_depth_only;
     }
 
     // Recheck the live consumers before selecting geometry and lighting pipelines.
@@ -112,7 +112,7 @@ public:
 
     VkFramebuffer framebuffer(uint32_t image) const
     {
-        return image < targets_.size() ? targets_[image].framebuffer : VK_NULL_HANDLE;
+        return image < m_targets.size() ? m_targets[image].framebuffer : VK_NULL_HANDLE;
     }
 
     void end(VkCommandBuffer command) const;
@@ -151,22 +151,22 @@ public:
 
     VkSampler sampler() const
     {
-        return sampler_;
+        return m_sampler;
     }
 
     const FrameImageSharing& image_sharing() const
     {
-        return sharing_;
+        return m_sharing;
     }
 
     VkRenderPass render_pass() const
     {
-        return pass_;
+        return m_pass;
     }
 
     VkSampleCountFlagBits samples() const
     {
-        return samples_;
+        return m_samples;
     }
 
     void destroy();
@@ -177,7 +177,7 @@ private:
         xr_string& error, FrameImagePool* image_pool, bool enable_depth_readback, const GBufferMsaaConfig* msaa, const FrameImageSharing* sharing,
         bool enable_pass_begin_probe, const GBufferCombineRequest* combine, bool depth_only = false);
     bool begin_pass(const FrameRecordingContext& frame, FrameRecordingContext& geometry_frame, bool sample_load, bool combined, bool secondary = false) const;
-    static constexpr size_t MultisampledDepthAttachment = 3;
+    static constexpr size_t MULTISAMPLED_DEPTH_ATTACHMENT = 3;
 
     struct Attachment
     {
@@ -199,17 +199,17 @@ private:
     bool create_attachment(VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect, Attachment& attachment, xr_string& error,
         VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
 
-    VkDevice device_{};
-    VkExtent2D extent_{};
-    VkFormat depth_format_{ VK_FORMAT_UNDEFINED };
-    VkSampleCountFlagBits samples_{ VK_SAMPLE_COUNT_1_BIT };
-    GBufferPassCache passes_;
-    VkRenderPass pass_{}, combined_pass_{};
-    GBufferPassKey base_key_{};
-    bool depth_only_{};
-    GBufferPassMeasurement measurement_{};
-    GBufferQueries* queries_{};
-    GBufferTrial trial_{};
+    VkDevice m_device{};
+    VkExtent2D m_extent{};
+    VkFormat m_depth_format{ VK_FORMAT_UNDEFINED };
+    VkSampleCountFlagBits m_samples{ VK_SAMPLE_COUNT_1_BIT };
+    GBufferPassCache m_passes;
+    VkRenderPass m_pass{}, m_combined_pass{};
+    GBufferPassKey m_base_key{};
+    bool m_depth_only{};
+    GBufferPassMeasurement m_measurement{};
+    GBufferQueries* m_queries{};
+    GBufferTrial m_trial{};
     enum class QueryPhase
     {
         Reset,
@@ -217,16 +217,16 @@ private:
         Pending,
         Finished
     };
-    QueryPhase phase_{ QueryPhase::Reset };
-    uint32_t query_frame_{ UINT32_MAX };
-    bool trial_candidate_{};
-    VkRenderPass explicit_clear_pass_{};
-    VkSampler sampler_{};
-    VkPhysicalDeviceMemoryProperties memory_{};
-    FrameDispatch vk_{};
-    PFN_vkDestroySampler destroy_sampler_{};
-    FrameImagePool* image_pool_{};
-    FrameImageSharing sharing_{};
-    xr_vector<Target> targets_;
+    QueryPhase m_phase{ QueryPhase::Reset };
+    uint32_t m_query_frame{ UINT32_MAX };
+    bool m_trial_candidate{};
+    VkRenderPass m_explicit_clear_pass{};
+    VkSampler m_sampler{};
+    VkPhysicalDeviceMemoryProperties m_memory{};
+    FrameDispatch m_vk{};
+    PFN_vkDestroySampler m_destroy_sampler{};
+    FrameImagePool* m_image_pool{};
+    FrameImageSharing m_sharing{};
+    xr_vector<Target> m_targets;
 };
 } // namespace xray::render::vulkan

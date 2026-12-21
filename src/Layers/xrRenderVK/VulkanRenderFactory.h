@@ -11,7 +11,7 @@ class VulkanGameDevice;
 class VulkanRenderFactory final : public IRenderFactory
 {
 public:
-    explicit VulkanRenderFactory(VulkanGameDevice& device) : device_(device) {}
+    explicit VulkanRenderFactory(VulkanGameDevice& device) : m_device(device) {}
 #define VK_FACTORY_METHODS(Class) \
     I##Class* Create##Class() override; \
     void Destroy##Class(I##Class* object) override;
@@ -36,6 +36,6 @@ public:
 #undef VK_FACTORY_METHODS
 
 private:
-    VulkanGameDevice& device_;
+    VulkanGameDevice& m_device;
 };
 }

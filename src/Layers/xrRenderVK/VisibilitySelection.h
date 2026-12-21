@@ -11,37 +11,37 @@ class VisibilitySelection
 public:
     void reset(uint32_t count = 0)
     {
-        ready_ = false;
-        count_ = count;
-        words_.assign((uint64_t(count) + 31) / 32, 0);
+        m_ready = false;
+        m_count = count;
+        m_words.assign((uint64_t(count) + 31) / 32, 0);
     }
 
     void select(uint32_t first, uint32_t count)
     {
-        if (ready_ || !valid(first, count))
+        if (m_ready || !valid(first, count))
             return;
         for (uint32_t i = first; i < first + count; ++i)
-            words_[i / 32] |= 1u << (i % 32);
+            m_words[i / 32] |= 1u << (i % 32);
     }
 
     const xr_vector<uint32_t>& words() const
     {
-        return words_;
+        return m_words;
     }
 
     void publish()
     {
-        ready_ = true;
+        m_ready = true;
     }
 
     bool ready() const
     {
-        return ready_;
+        return m_ready;
     }
 
     bool owns(uint32_t first, uint32_t count) const
     {
-        if (!ready_ || !valid(first, count))
+        if (!m_ready || !valid(first, count))
             return false;
         const uint32_t last = first + count - 1;
         for (uint32_t i = first / 32; i <= last / 32; ++i)
@@ -51,7 +51,7 @@ public:
                 mask <<= first % 32;
             if (i == last / 32)
                 mask &= UINT32_MAX >> (31 - last % 32);
-            if ((words_[i] & mask) != mask)
+            if ((m_words[i] & mask) != mask)
                 return false;
         }
         return true;
@@ -60,11 +60,11 @@ public:
 private:
     bool valid(uint32_t first, uint32_t count) const
     {
-        return count && first < count_ && count <= count_ - first;
+        return count && first < m_count && count <= m_count - first;
     }
 
-    xr_vector<uint32_t> words_;
-    uint32_t count_{};
-    bool ready_{};
+    xr_vector<uint32_t> m_words;
+    uint32_t m_count{};
+    bool m_ready{};
 };
 } // namespace xray::render::vulkan

@@ -288,7 +288,7 @@ int main()
         moving.reset(full.resident);
         assert(moving.trim_first(full, 0) == 0);
         moving.include(full, 0, 1000, MipRole::Color);
-        const auto period = MipDemand::Window;
+        const auto period = MipDemand::WINDOW;
         for (uint32_t frame = 1; frame < 2 * period; ++frame)
         {
             moving.include(full, frame, 120 + frame % 3, MipRole::Color);

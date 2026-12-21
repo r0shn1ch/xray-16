@@ -12,36 +12,36 @@ namespace xray::render::vulkan
 void VulkanStatGraphRender::Copy(IStatGraphRender& source)
 {
     const auto* other = dynamic_cast<VulkanStatGraphRender*>(&source);
-    R_ASSERT2(other && &other->device_ == &device_,
+    R_ASSERT2(other && &other->m_device == &m_device,
         "Vulkan stat graph can only be copied within its owning device");
     if (other == this) return;
     // No graph data or GPU handles are shared: CStatGraph owns its samples.
-    if (other->white_) OnDeviceCreate();
+    if (other->m_white) OnDeviceCreate();
     else OnDeviceDestroy();
 }
 
 void VulkanStatGraphRender::OnDeviceCreate()
 {
-    if (white_) return;
+    if (m_white) return;
     constexpr uint8_t white[] = {255, 255, 255, 255};
     xr_string error;
-    if (!device_.textures().ui_pixels(white, 1, 1, device_.ui_pass(), white_, error))
+    if (!m_device.textures().ui_pixels(white, 1, 1, m_device.ui_pass(), m_white, error))
         Msg("! [renderer-vulkan] stat graph texture: %s", error.c_str());
 }
 
 void VulkanStatGraphRender::OnDeviceDestroy()
 {
-    if (!white_) return;
-    R_ASSERT2(device_.wait_idle(), "Vulkan stat graph texture is still in use");
-    device_.textures().release_ui(white_, device_.ui_pass());
-    white_ = VK_NULL_HANDLE;
+    if (!m_white) return;
+    R_ASSERT2(m_device.wait_idle(), "Vulkan stat graph texture is still in use");
+    m_device.textures().release_ui(m_white, m_device.ui_pass());
+    m_white = VK_NULL_HANDLE;
 }
 
 void VulkanStatGraphRender::line(float x0, float y0, float x1, float y1, u32 color)
 {
     if (!std::isfinite(x0) || !std::isfinite(y0) ||
         !std::isfinite(x1) || !std::isfinite(y1)) return;
-    auto& ui = device_.ui();
+    auto& ui = m_device.ui();
     ui.StartPrimitive(2, IUIRender::ptLineList, IUIRender::pttTL);
     ui.PushPoint(x0, y0, 0, color, .5f, .5f);
     ui.PushPoint(x1, y1, 0, color, .5f, .5f);
@@ -52,7 +52,7 @@ void VulkanStatGraphRender::rectangle(float x0, float y0, float x1, float y1, u3
 {
     if (!std::isfinite(x0) || !std::isfinite(y0) ||
         !std::isfinite(x1) || !std::isfinite(y1) || x0 == x1 || y0 == y1) return;
-    auto& ui = device_.ui();
+    auto& ui = m_device.ui();
     ui.StartPrimitive(6, IUIRender::ptTriList, IUIRender::pttTL);
     ui.PushPoint(x0, y0, 0, color, .5f, .5f);
     ui.PushPoint(x1, y0, 0, color, .5f, .5f);
@@ -65,15 +65,15 @@ void VulkanStatGraphRender::rectangle(float x0, float y0, float x1, float y1, u3
 
 void VulkanStatGraphRender::OnRender(CStatGraph& owner)
 {
-    if (!white_) return;
+    if (!m_white) return;
     const float left = owner.lt.x, top = owner.lt.y;
     const float right = owner.rb.x, bottom = owner.rb.y;
     const float range = owner.mx - owner.mn;
     if (!(right > left && bottom > top) || !std::isfinite(range) || range <= 0 ||
         !owner.max_item_count) return;
 
-    auto& ui = device_.ui();
-    ui.SetTextureDescriptor(white_);
+    auto& ui = m_device.ui();
+    ui.SetTextureDescriptor(m_white);
     ui.SetAlphaRef(0);
     ui.CacheSetCullMode(IUIRender::cmNONE);
     Irect clip;

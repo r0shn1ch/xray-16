@@ -30,12 +30,12 @@ class AndroidMenuContractTest(unittest.TestCase):
         device = (ENGINE / "VulkanGameDevice.cpp").read_text()
         settings = (ENGINE / "VulkanSettings.h").read_text()
         script = (ROOT / "res/gamedata/scripts/ui_mm_opt_video_adv.script").read_text()
-        self.assertIn('aa("r_vk_aa", &antialiasing, aa_tokens)', module)
+        self.assertIn('aa("r_vk_aa", &g_antialiasing, AA_TOKENS)', module)
         self.assertIn('Console->AddCommand(&aa)', module)
-        self.assertRegex(device, r'render_world\s*&&\s*!temporal_jitter_active_')
+        self.assertRegex(device, r'render_world\s*&&\s*!m_temporal_jitter_active')
         self.assertIn('effective_antialiasing() != 0 || effective_spatial_upscaler() == 2', device)
         self.assertIn('effective_spatial_upscaler() == 3', device)
-        self.assertIn('return setting < 0 ? antialiasing : uint32_t(setting);', settings)
+        self.assertIn('return setting < 0 ? g_antialiasing : uint32_t(setting);', settings)
         self.assertIn('pass->set_constants(frame_postprocess)', device)
         self.assertNotIn("video_adv:combo_vk_", script)
         self.assertNotIn("video_adv:track_vk_", script)
@@ -97,7 +97,7 @@ class AndroidMenuContractTest(unittest.TestCase):
         self.assertIn('return this != WATER_WAVES && this != RENDER_PATH;', options)
         self.assertIn('VulkanQualityOption.WATER_WAVES', launcher)
         self.assertIn('WATER_WAVES("water-waves", "r_vk_water_waves"', options)
-        self.assertIn('CCC_Token water_waves("r_vk_water_waves", &water_waves_enabled, off_on_tokens)', module)
+        self.assertIn('CCC_Token water_waves("r_vk_water_waves", &g_water_waves_enabled, OFF_ON_TOKENS)', module)
         self.assertRegex(refresh, r'if \(option\.supportsInheritedValues\(\)\)\s+vulkanQuality\[option\.ordinal\(\)\]\.setGameValue')
         self.assertNotIn("option.setGameValue(unavailable)", refresh)
         for folder in ("values", "values-en"):
@@ -109,11 +109,11 @@ class AndroidMenuContractTest(unittest.TestCase):
         module = (ENGINE / "VulkanRendererModule.cpp").read_text()
         device = (ENGINE / "VulkanGameDevice.cpp").read_text()
         settings = (ENGINE / "VulkanSettings.h").read_text()
-        self.assertIn('CCC_Integer("r__tf_aniso", &texture_anisotropy, 1, MaxTextureAnisotropy)', module)
-        self.assertIn('renderer_.request_graphics_settings_reset()', module)
+        self.assertIn('CCC_Integer("r__tf_aniso", &g_texture_anisotropy, 1, MAX_TEXTURE_ANISOTROPY)', module)
+        self.assertIn('m_renderer.request_graphics_settings_reset()', module)
         self.assertIn("Console->AddCommand(&anisotropy)", module)
         self.assertIn("float(effective_texture_anisotropy())", device)
-        self.assertIn("return setting < 0 ? texture_anisotropy : setting;", settings)
+        self.assertIn("return setting < 0 ? g_texture_anisotropy : setting;", settings)
         self.assertNotIn("apply_vulkan_launch_settings", device)
         for filename in ("ui_mm_opt.xml", "ui_mm_opt_16.xml"):
             ui = ET.parse(ROOT / "res/gamedata/configs/ui" / filename)
@@ -193,17 +193,17 @@ class AndroidMenuContractTest(unittest.TestCase):
         settings = (ENGINE / "VulkanSettings.h").read_text()
         policy = (ENGINE / "RenderPolicy.h").read_text()
         module = (ENGINE / "VulkanRendererModule.cpp").read_text()
-        spacing = re.search(r'PresetDetailSpacing\[\]\s*\{([^}]+)\}', settings)
+        spacing = re.search(r'PRESET_DETAIL_SPACING\[\]\s*\{([^}]+)\}', settings)
         self.assertIsNotNone(spacing)
         self.assertEqual([float(item.strip().rstrip('f')) for item in spacing.group(1).split(',')],
                          [1.0, .75, .5, .375, .25])
-        self.assertIn("detail_spacing = PresetDetailSpacing[quality_preset]", settings)
+        self.assertIn("g_detail_spacing = PRESET_DETAIL_SPACING[g_quality_preset]", settings)
         for assignment in (
-            "detail_radius = quality.detail_distance",
-            "detail_update_cells = quality.detail_updates",
-            "point_shadow_budget = quality.point_shadows",
-            "spot_shadow_budget = quality.spot_shadows",
-            "texture_anisotropy = PresetAnisotropy[quality_preset]",
+            "g_detail_radius = quality.detail_distance",
+            "g_detail_update_cells = quality.detail_updates",
+            "g_point_shadow_budget = quality.point_shadows",
+            "g_spot_shadow_budget = quality.spot_shadows",
+            "g_texture_anisotropy = PRESET_ANISOTROPY[g_quality_preset]",
         ):
             self.assertIn(assignment, settings)
         self.assertIn("unsigned texture_limit", policy)
@@ -268,11 +268,11 @@ assert(saved.aniso==8 and saved.density==0.5 and saved.radius==40)
             match = re.search(pattern, source, re.DOTALL)
             self.assertIsNotNone(match)
             return [float(value.strip().rstrip('f')) for value in match.group(1).split(',')]
-        for lua_name, cpp_name in (("anisotropy", "PresetAnisotropy"),
-                                   ("density", "PresetDetailSpacing")):
+        for lua_name, cpp_name in (("anisotropy", "PRESET_ANISOTROPY"),
+                                   ("density", "PRESET_DETAIL_SPACING")):
             self.assertEqual(values(rf'local {lua_name} = \{{([^}}]+)\}}', script),
                              values(rf'{cpp_name}\[\]\{{([^}}]+)\}}', settings))
-        quality = re.search(r'RenderQualities\s*\{\s*\{(.*?)\}\s*\}\s*;', policy, re.DOTALL)
+        quality = re.search(r'RENDER_QUALITIES\s*\{\s*\{(.*?)\}\s*\}\s*;', policy, re.DOTALL)
         self.assertIsNotNone(quality)
         rows = [row.split(',') for row in re.findall(r'\{([^{}]+)\}', quality.group(1))]
         self.assertEqual([len(row) for row in rows], [6] * 5)

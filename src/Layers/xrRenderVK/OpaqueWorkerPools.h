@@ -33,124 +33,124 @@ struct OpaqueReplayState
 class OpaqueWorker
 {
     friend class OpaqueFramePools;
-    VkDevice device_{};
-    OpaquePoolDispatch vk_{};
-    VkCommandPool pool_{};
-    VkCommandBuffer command_{};
-    VkDescriptorPool descriptors_{};
-    OpaqueReplayState state_{};
-    xr_shared_ptr<rhi_commands::Cache> cache_;
-    nvrhi::CommandListHandle recording_;
-    xr_vector<VkDescriptorPoolSize> sizes_;
-    uint32_t capacity_{};
-    bool allocated_{};
-    std::atomic<bool> claimed_{ false };
+    VkDevice m_device{};
+    OpaquePoolDispatch m_vk{};
+    VkCommandPool m_pool{};
+    VkCommandBuffer m_command{};
+    VkDescriptorPool m_descriptors{};
+    OpaqueReplayState m_state{};
+    xr_shared_ptr<rhi_commands::Cache> m_cache;
+    nvrhi::CommandListHandle m_recording;
+    xr_vector<VkDescriptorPoolSize> m_sizes;
+    uint32_t m_capacity{};
+    bool m_allocated{};
+    std::atomic<bool> m_claimed{ false };
 
     bool initialize(VkDevice device, uint32_t family, const OpaquePoolDispatch& vk)
     {
-        device_ = device;
-        vk_ = vk;
+        m_device = device;
+        m_vk = vk;
         VkCommandPoolCreateInfo info{ VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO };
         info.queueFamilyIndex = family;
         info.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
         VkCommandPool pool{};
         if (vk.create(device, &info, nullptr, &pool) != VK_SUCCESS)
             return false;
-        pool_ = pool;
+        m_pool = pool;
         VkCommandBufferAllocateInfo alloc{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
         alloc.commandPool = pool;
         alloc.level = VK_COMMAND_BUFFER_LEVEL_SECONDARY;
         alloc.commandBufferCount = 1;
-        return vk.allocate(device, &alloc, &command_) == VK_SUCCESS;
+        return vk.allocate(device, &alloc, &m_command) == VK_SUCCESS;
     }
 
     bool retire()
     {
-        if (!claimed_)
+        if (!m_claimed)
             return true;
-        if (vk_.reset(device_, pool_, 0) != VK_SUCCESS || (descriptors_ && vk_.reset_sets(device_, descriptors_, 0) != VK_SUCCESS))
+        if (m_vk.reset(m_device, m_pool, 0) != VK_SUCCESS || (m_descriptors && m_vk.reset_sets(m_device, m_descriptors, 0) != VK_SUCCESS))
             return false;
         // References captured by the secondary retire with its primary.
-        recording_ = nullptr;
-        allocated_ = false;
-        state_ = {};
-        claimed_ = false;
+        m_recording = nullptr;
+        m_allocated = false;
+        m_state = {};
+        m_claimed = false;
         return true;
     }
 
 public:
     ~OpaqueWorker()
     {
-        if (pool_)
-            vk_.destroy(device_, pool_, nullptr);
-        if (descriptors_)
-            vk_.destroy_sets(device_, descriptors_, nullptr);
+        if (m_pool)
+            m_vk.destroy(m_device, m_pool, nullptr);
+        if (m_descriptors)
+            m_vk.destroy_sets(m_device, m_descriptors, nullptr);
     }
 
     VkCommandBuffer command() const
     {
-        return command_;
+        return m_command;
     }
 
     xr_shared_ptr<rhi_commands::Cache>& cache()
     {
-        return cache_;
+        return m_cache;
     }
 
     nvrhi::CommandListHandle& recording()
     {
-        return recording_;
+        return m_recording;
     }
 
     OpaqueReplayState& state()
     {
-        return state_;
+        return m_state;
     }
 
     // Existing material sets are read-only and require no pool. Allocate
     // scratch descriptors lazily only for jobs that need their own writes.
     bool temporary_sets(const VkDescriptorPoolSize* sizes, uint32_t size_count, const VkDescriptorSetLayout* layouts, uint32_t count, VkDescriptorSet* output)
     {
-        if (!claimed_ || allocated_ || !sizes || !size_count || !layouts || !count || !output || !vk_.create_sets || !vk_.destroy_sets || !vk_.reset_sets || !vk_.allocate_sets)
+        if (!m_claimed || m_allocated || !sizes || !size_count || !layouts || !count || !output || !m_vk.create_sets || !m_vk.destroy_sets || !m_vk.reset_sets || !m_vk.allocate_sets)
             return false;
-        bool fits = capacity_ >= count && sizes_.size() == size_count;
+        bool fits = m_capacity >= count && m_sizes.size() == size_count;
         for (uint32_t i = 0; fits && i < size_count; ++i)
-            fits = sizes_[i].type == sizes[i].type && sizes_[i].descriptorCount >= sizes[i].descriptorCount;
-        if (descriptors_ && !fits)
+            fits = m_sizes[i].type == sizes[i].type && m_sizes[i].descriptorCount >= sizes[i].descriptorCount;
+        if (m_descriptors && !fits)
         {
-            vk_.destroy_sets(device_, descriptors_, nullptr);
-            descriptors_ = VK_NULL_HANDLE;
+            m_vk.destroy_sets(m_device, m_descriptors, nullptr);
+            m_descriptors = VK_NULL_HANDLE;
         }
-        if (!descriptors_)
+        if (!m_descriptors)
         {
             VkDescriptorPoolCreateInfo info{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
             info.maxSets = count;
             info.poolSizeCount = size_count;
             info.pPoolSizes = sizes;
             VkDescriptorPool pool{};
-            if (vk_.create_sets(device_, &info, nullptr, &pool) != VK_SUCCESS)
+            if (m_vk.create_sets(m_device, &info, nullptr, &pool) != VK_SUCCESS)
                 return false;
-            descriptors_ = pool;
-            capacity_ = count;
-            sizes_.assign(sizes, sizes + size_count);
+            m_descriptors = pool;
+            m_capacity = count;
+            m_sizes.assign(sizes, sizes + size_count);
         }
         VkDescriptorSetAllocateInfo alloc{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
-        alloc.descriptorPool = descriptors_;
+        alloc.descriptorPool = m_descriptors;
         alloc.descriptorSetCount = count;
         alloc.pSetLayouts = layouts;
-        allocated_ = true;
-        return vk_.allocate_sets(device_, &alloc, output) == VK_SUCCESS;
+        m_allocated = true;
+        return m_vk.allocate_sets(m_device, &alloc, output) == VK_SUCCESS;
     }
 };
 
 class OpaqueFramePools
 {
-    xr_vector<xr_unique_ptr<OpaqueWorker>> workers_;
-    VkDevice device_{};
-    uint32_t family_{};
-    OpaquePoolDispatch vk_{};
-    bool open_{};
-    uint32_t prepared_{};
+    xr_vector<xr_unique_ptr<OpaqueWorker>> m_workers;
+    VkDevice m_device{};
+    uint32_t m_family{};
+    OpaquePoolDispatch m_vk{};
+    bool m_open{};
+    uint32_t m_prepared{};
 
 public:
     // Called on the render thread after successful fence or timeline wait
@@ -158,12 +158,12 @@ public:
     // retired allocation, never the resources of a different in-flight slot.
     void retire(VkDevice device, uint32_t family, const OpaquePoolDispatch& vk)
     {
-        device_ = device;
-        family_ = family;
-        vk_ = vk;
-        prepared_ = 0;
-        open_ = device && vk.create && vk.destroy && vk.allocate && vk.reset;
-        for (auto& worker : workers_)
+        m_device = device;
+        m_family = family;
+        m_vk = vk;
+        m_prepared = 0;
+        m_open = device && vk.create && vk.destroy && vk.allocate && vk.reset;
+        for (auto& worker : m_workers)
             if (worker && !worker->retire())
                 worker.reset();
     }
@@ -171,45 +171,45 @@ public:
     // Finish growing the array before dispatching any jobs.
     bool prepare(uint32_t count)
     {
-        if (!open_ || prepared_ || !count)
+        if (!m_open || m_prepared || !count)
             return false;
-        if (workers_.size() < count)
-            workers_.resize(count);
+        if (m_workers.size() < count)
+            m_workers.resize(count);
         for (uint32_t i = 0; i < count; ++i)
         {
-            if (workers_[i])
+            if (m_workers[i])
                 continue;
             auto worker = xr_make_unique<OpaqueWorker>();
-            if (!worker->initialize(device_, family_, vk_))
+            if (!worker->initialize(m_device, m_family, m_vk))
                 return false;
-            workers_[i] = std::move(worker);
+            m_workers[i] = std::move(worker);
         }
-        prepared_ = count;
+        m_prepared = count;
         return true;
     }
 
     OpaqueWorker* claim(uint32_t index)
     {
-        if (!open_ || index >= prepared_)
+        if (!m_open || index >= m_prepared)
             return nullptr;
-        auto* worker = workers_[index].get();
-        return worker && !worker->claimed_.exchange(true) ? worker : nullptr;
+        auto* worker = m_workers[index].get();
+        return worker && !worker->m_claimed.exchange(true) ? worker : nullptr;
     }
 
     const OpaquePoolDispatch& dispatch() const
     {
-        return vk_;
+        return m_vk;
     }
 
     void seal()
     {
-        open_ = false;
+        m_open = false;
     }
 
     void destroy()
     {
         seal();
-        workers_.clear();
+        m_workers.clear();
     }
 };
 } // namespace xray::render::vulkan

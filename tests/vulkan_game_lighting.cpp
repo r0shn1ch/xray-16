@@ -202,8 +202,8 @@ int main()
     assert(dark.hemi_cube[0] == .5f && dark.luminocity < unlit.luminocity);
 
     // A light on +Z must reach the shader's positive Z face, not negative X.
-    assert(lit.hemi_cube[VulkanShaderHemiFaceOrder[2]] > lit.hemi_cube[VulkanShaderHemiFaceOrder[5]]);
-    assert(lit.hemi_cube[VulkanShaderHemiFaceOrder[3]] == lit.hemi_cube[VulkanShaderHemiFaceOrder[4]]);
+    assert(lit.hemi_cube[VULKAN_SHADER_HEMI_FACE_ORDER[2]] > lit.hemi_cube[VULKAN_SHADER_HEMI_FACE_ORDER[5]]);
+    assert(lit.hemi_cube[VULKAN_SHADER_HEMI_FACE_ORDER[3]] == lit.hemi_cube[VULKAN_SHADER_HEMI_FACE_ORDER[4]]);
 
     point.active = true;
     point.type = VulkanLightType::Spot;

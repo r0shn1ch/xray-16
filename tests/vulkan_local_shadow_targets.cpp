@@ -11,14 +11,14 @@ using namespace xray::render::vulkan;
 
 namespace
 {
-uint32_t expected_tile_size = LocalShadowSize;
+uint32_t expected_tile_size = LOCAL_SHADOW_SIZE;
 uint32_t array_views{}, framebuffers{}, passes{}, begins{}, ends{}, cleared_tiles{};
 bool legacy_clear_pass{}, graph_clear_pass{}, cache_load_pass{};
 
 VkResult VKAPI_PTR image(VkDevice d, const VkImageCreateInfo* info, const VkAllocationCallbacks* a, VkImage* out)
 {
     assert(info->arrayLayers == 1);
-    assert(info->extent.width > LocalShadowSize && info->extent.height > LocalShadowSize);
+    assert(info->extent.width > LOCAL_SHADOW_SIZE && info->extent.height > LOCAL_SHADOW_SIZE);
     assert((info->usage & VK_IMAGE_USAGE_SAMPLED_BIT) != 0);
     return vk_mock::create_image(d, info, a, out);
 }
@@ -37,7 +37,7 @@ void VKAPI_PTR destroy_view(VkDevice d, VkImageView v, const VkAllocationCallbac
 
 VkResult VKAPI_PTR framebuffer(VkDevice, const VkFramebufferCreateInfo* info, const VkAllocationCallbacks*, VkFramebuffer* out)
 {
-    assert(info->attachmentCount == 1 && info->width > LocalShadowSize);
+    assert(info->attachmentCount == 1 && info->width > LOCAL_SHADOW_SIZE);
     *out = vk_mock::handle<VkFramebuffer>(vk_mock::next_handle++);
     ++framebuffers;
     return VK_SUCCESS;
@@ -203,10 +203,10 @@ int main()
     light.position_range[3] = 25.f;
     const LocalShadowTargets::FaceMasks dynamic_faces{ 1u << 3 };
     assert(targets.write_light(1, 0, light, dynamic_faces, error));
-    assert(!targets.write_light(1, LocalLightCapacity, light, dynamic_faces, error));
+    assert(!targets.write_light(1, LOCAL_LIGHT_CAPACITY, light, dynamic_faces, error));
     const auto other_image = targets.uniform(0);
-    assert(targets.reserve_lights(1, LocalLightCapacity + 1, error));
-    assert(targets.write_light(1, LocalLightCapacity, light, dynamic_faces, error));
+    assert(targets.reserve_lights(1, LOCAL_LIGHT_CAPACITY + 1, error));
+    assert(targets.write_light(1, LOCAL_LIGHT_CAPACITY, light, dynamic_faces, error));
     light.shadow_params[2] = 1.f;
     assert(targets.light_tiles(light, light.shadow_tiles, dynamic_faces));
     assert(light.shadow_tiles[3][3] == 0 && light.shadow_tiles[2][3] == ~0);
@@ -220,7 +220,7 @@ int main()
     assert(cleared_tiles == 2);
     FrameRecordingContext shadow;
     assert(targets.begin_face(frame, 3, 5, shadow));
-    assert(shadow.render_pass == targets.render_pass() && shadow.extent.width == LocalShadowSize && (shadow.viewport_offset.x || shadow.viewport_offset.y));
+    assert(shadow.render_pass == targets.render_pass() && shadow.extent.width == LOCAL_SHADOW_SIZE && (shadow.viewport_offset.x || shadow.viewport_offset.y));
     targets.end(frame.command_buffer);
     assert(targets.begin_face(frame, 3, 5, shadow, false, true));
     assert(shadow.render_pass == targets.graph_render_pass());
@@ -245,9 +245,9 @@ int main()
     matrix[12] = 0;
     assert(!targets.cached_face(1, 1, matrix));
     targets.remember_face(1, 1, matrix);
-    std::array<LocalShadowTargets::TileRequest, LocalShadowSlots> requests{};
+    std::array<LocalShadowTargets::TileRequest, LOCAL_SHADOW_SLOTS> requests{};
     requests[0] = { 512, 1 };
-    requests[1] = { 128, LocalShadowFaces };
+    requests[1] = { 128, LOCAL_SHADOW_FACES };
     targets.layout_tiles(requests);
     expected_tile_size = 128;
     assert(!targets.cached_face(1, 1, matrix));
@@ -257,8 +257,8 @@ int main()
     targets.end(frame.command_buffer);
     FrameRecordingContext atlas;
     const uint32_t previous_begins = begins;
-    assert(targets.begin_dynamic_atlas(frame, { 1, LocalShadowFaces }, atlas) && begins == previous_begins + 1);
-    std::array<FrameRecordingContext, LocalShadowFaces> overlay;
+    assert(targets.begin_dynamic_atlas(frame, { 1, LOCAL_SHADOW_FACES }, atlas) && begins == previous_begins + 1);
+    std::array<FrameRecordingContext, LOCAL_SHADOW_FACES> overlay;
     for (size_t face = 0; face < overlay.size(); ++face)
     {
         assert(targets.dynamic_face(atlas, 1, uint32_t(face), overlay[face]));
@@ -273,12 +273,12 @@ int main()
     assert(targets.cached_face(1, 1, matrix));
     targets.remember_face(0, 0, matrix);
     targets.commit_cache();
-    std::array<uint64_t, LocalShadowSlots> slot_lights{};
+    std::array<uint64_t, LOCAL_SHADOW_SLOTS> slot_lights{};
     const auto initial_slots = retain_local_shadow_slots(slot_lights, { 23, 41, 0, 0 });
     assert(initial_slots[0] == 0 && initial_slots[1] == 1 && initial_slots[2] == -1);
     const auto reversed_slots = retain_local_shadow_slots(slot_lights, { 41, 23, 0, 0 });
     assert(reversed_slots[0] == 1 && reversed_slots[1] == 0);
-    std::array<LocalShadowTargets::TileRequest, LocalShadowSlots> reordered_requests{};
+    std::array<LocalShadowTargets::TileRequest, LOCAL_SHADOW_SLOTS> reordered_requests{};
     reordered_requests[reversed_slots[0]] = requests[1];
     reordered_requests[reversed_slots[1]] = requests[0];
     targets.layout_tiles(reordered_requests);
@@ -303,11 +303,11 @@ int main()
     assert(empty_slots[0] == -1 && slot_lights[0] == 23 && slot_lights[1] == 41);
     const auto returning_slots = retain_local_shadow_slots(slot_lights, { 23, 7 });
     assert(returning_slots[0] == 0 && returning_slots[1] == 2);
-    std::array<uint64_t, LocalShadowSlots> prioritized_lights{};
-    const auto quality_slots = retain_local_shadow_slots(prioritized_lights, { 23, 41 }, { false, true }, LocalShadowLargeSlots);
-    assert(quality_slots[0] == LocalShadowLargeSlots && quality_slots[1] == 0);
-    const auto promoted = retain_local_shadow_slots(prioritized_lights, { 23, 41 }, { true, true }, LocalShadowLargeSlots);
-    assert(promoted[0] == 1 && promoted[1] == 0 && !prioritized_lights[LocalShadowLargeSlots]);
+    std::array<uint64_t, LOCAL_SHADOW_SLOTS> prioritized_lights{};
+    const auto quality_slots = retain_local_shadow_slots(prioritized_lights, { 23, 41 }, { false, true }, LOCAL_SHADOW_LARGE_SLOTS);
+    assert(quality_slots[0] == LOCAL_SHADOW_LARGE_SLOTS && quality_slots[1] == 0);
+    const auto promoted = retain_local_shadow_slots(prioritized_lights, { 23, 41 }, { true, true }, LOCAL_SHADOW_LARGE_SLOTS);
+    assert(promoted[0] == 1 && promoted[1] == 0 && !prioritized_lights[LOCAL_SHADOW_LARGE_SLOTS]);
     std::array<uint64_t, 3> full{
         { 41, 23, 7 }
     };
@@ -316,12 +316,12 @@ int main()
     const auto reclaimed = retain_local_shadow_slots(full, { 23, 7, 99 }, { true, false, false }, 1);
     assert(reclaimed[0] == 0 && reclaimed[1] == 2 && reclaimed[2] == 1);
     assert(full[0] == 23 && full[1] == 99 && full[2] == 7);
-    requests[0] = { 4096, LocalShadowFaces };
-    requests[1] = { 0, LocalShadowFaces };
+    requests[0] = { 4096, LOCAL_SHADOW_FACES };
+    requests[1] = { 0, LOCAL_SHADOW_FACES };
     targets.layout_tiles(requests);
-    for (uint32_t face = 0; face < LocalShadowFaces; ++face)
+    for (uint32_t face = 0; face < LOCAL_SHADOW_FACES; ++face)
     {
-        assert(targets.face_extent(0, face).width == LocalShadowSize);
+        assert(targets.face_extent(0, face).width == LOCAL_SHADOW_SIZE);
         assert(targets.face_extent(1, face).width == 0);
     }
     assert(!targets.cached_face(1, 1, matrix));
@@ -330,12 +330,12 @@ int main()
     assert(!targets.begin_face(frame, 1, 1, shadow));
     assert(!targets.begin_dynamic_atlas(frame, { 1, 1 }, atlas));
     assert(!targets.begin_dynamic_atlas(frame, {}, atlas));
-    requests.fill({ LocalShadowMinSize, LocalShadowFaces });
+    requests.fill({ LOCAL_SHADOW_MIN_SIZE, LOCAL_SHADOW_FACES });
     for (uint32_t slot = 0; slot < 4; ++slot)
-        requests[slot].resolution = LocalShadowSize;
+        requests[slot].resolution = LOCAL_SHADOW_SIZE;
     targets.layout_tiles(requests);
-    for (uint32_t slot = 0; slot < LocalShadowSlots; ++slot)
-        for (uint32_t face = 0; face < LocalShadowFaces; ++face)
+    for (uint32_t slot = 0; slot < LOCAL_SHADOW_SLOTS; ++slot)
+        for (uint32_t face = 0; face < LOCAL_SHADOW_FACES; ++face)
             assert(targets.face_extent(slot, face).width == requests[slot].resolution);
     targets.destroy();
     assert(framebuffers == 0 && passes == 0 && vk_mock::images.empty() && vk_mock::buffers.empty() && vk_mock::allocations.empty());

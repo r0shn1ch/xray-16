@@ -13,9 +13,9 @@ namespace xray::render::vulkan
 {
 bool GpuParticleFrame::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, xr_string& error)
 {
-    fill_ = device && get ? reinterpret_cast<PFN_vkCmdFillBuffer>(get(device, "vkCmdFillBuffer")) : nullptr;
-    barrier_ = device && get ? reinterpret_cast<PFN_vkCmdPipelineBarrier>(get(device, "vkCmdPipelineBarrier")) : nullptr;
-    if (!fill_ || !barrier_)
+    m_fill = device && get ? reinterpret_cast<PFN_vkCmdFillBuffer>(get(device, "vkCmdFillBuffer")) : nullptr;
+    m_barrier = device && get ? reinterpret_cast<PFN_vkCmdPipelineBarrier>(get(device, "vkCmdPipelineBarrier")) : nullptr;
+    if (!m_fill || !m_barrier)
     {
         error = "GPU particle frame procedures unavailable";
         return false;
@@ -42,8 +42,8 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
         return buffers.get(r).handle() && bytes <= buffers.get(r).size();
     };
     if (!command ||
-        !fill_ ||
-        !barrier_ ||
+        !m_fill ||
+        !m_barrier ||
         !planes ||
         base > UINT32_MAX - 2 ||
         !capacities.particleCapacity ||
@@ -101,7 +101,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
             }
         }
         else
-            rhi_commands::clearBuffer(fill_, recording_command, buffer.handle(), bytes);
+            rhi_commands::clearBuffer(m_fill, recording_command, buffer.handle(), bytes);
         clear_error.clear();
         return true;
     };
@@ -141,7 +141,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
         if (!buffer.handle() ||
             !buffer.size() ||
             !graph.import_buffer(buffer.handle(), 0, buffer.size(), BufferUse::AllCommandsReadWrite, resources[i], error, FrameSubmissionGraph::Queue::Graphics,
-                previous_graphics_submission, buffer.sharing_mode(), buffer.sharing_queue_families(), FrameSubmissionGraph::InvalidPass, buffer.nvrhi_buffer()))
+                previous_graphics_submission, buffer.sharing_mode(), buffer.sharing_queue_families(), FrameSubmissionGraph::INVALID_PASS, buffer.nvrhi_buffer()))
         {
             if (error.empty())
                 error = "GPU particle frame buffer unavailable";
@@ -191,7 +191,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
         const FrameSubmissionGraph::Queue upload_queue = use_copy_queue ? FrameSubmissionGraph::Queue::Copy : recording_queue;
         FrameImageGraph::BufferResource staging_resource;
         if (!graph.import_buffer(upload->staging_buffer(), 0, staging_bytes, BufferUse::HostWrite, staging_resource, error, upload_queue, 0,
-                VK_SHARING_MODE_EXCLUSIVE, {}, FrameSubmissionGraph::InvalidPass, upload->nvrhi_staging_buffer()))
+                VK_SHARING_MODE_EXCLUSIVE, {}, FrameSubmissionGraph::INVALID_PASS, upload->nvrhi_staging_buffer()))
             return false;
         const auto uploads = *upload_updates;
         const auto upload_pass = graph.add_checked_command_pass("upload GPU particle inputs", upload_queue,
@@ -365,7 +365,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
     }
 
     const bool use_generated_submissions =
-        submission_graph && graphics_continuation_pass != FrameSubmissionGraph::InvalidPass && request_submission_command_buffer;
+        submission_graph && graphics_continuation_pass != FrameSubmissionGraph::INVALID_PASS && request_submission_command_buffer;
     if (use_generated_submissions)
     {
         xr_vector<FrameImageGraph::QueueGroup> queue_groups;
@@ -387,12 +387,12 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
         if (!graph.begin_execution(execution, error))
             return false;
         ImageStateTracker image_states;
-        const ImageStateDispatch state_dispatch{ barrier_ };
+        const ImageStateDispatch state_dispatch{ m_barrier };
         for (const FrameImageGraph::QueueGroup& group : queue_groups)
         {
             const FrameSubmissionGraph::Pass submission = group.submission;
             VkCommandBuffer group_command = VK_NULL_HANDLE;
-            if (submission == FrameSubmissionGraph::InvalidPass || !request_submission_command_buffer(submission, group.queue, group_command, error))
+            if (submission == FrameSubmissionGraph::INVALID_PASS || !request_submission_command_buffer(submission, group.queue, group_command, error))
                 return false;
             const VkQueueFlags group_queue_flags = group.queue == FrameSubmissionGraph::Queue::Compute ? queue_flags :
                 group.queue == FrameSubmissionGraph::Queue::Copy                                       ? VK_QUEUE_TRANSFER_BIT :
@@ -402,8 +402,8 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
         }
     }
     else if (submission_graph &&
-        compute_submission_pass != FrameSubmissionGraph::InvalidPass &&
-        graphics_continuation_pass != FrameSubmissionGraph::InvalidPass &&
+        compute_submission_pass != FrameSubmissionGraph::INVALID_PASS &&
+        graphics_continuation_pass != FrameSubmissionGraph::INVALID_PASS &&
         !graph.connect_submission_dependencies(
             *submission_graph,
             [compute_submission_pass, graphics_continuation_pass](FrameSubmissionGraph::Queue queue)
@@ -412,7 +412,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
                     return compute_submission_pass;
                 if (queue == FrameSubmissionGraph::Queue::Graphics)
                     return graphics_continuation_pass;
-                return FrameSubmissionGraph::InvalidPass;
+                return FrameSubmissionGraph::INVALID_PASS;
             },
             [graphics_queue_family, compute_queue_family, copy_queue_family](FrameSubmissionGraph::Queue queue)
             {
@@ -428,7 +428,7 @@ bool GpuParticleFrame::record(VkCommandBuffer command, GpuParticleCompute& compu
     if (!use_generated_submissions)
     {
         ImageStateTracker image_states;
-        const ImageStateDispatch state_dispatch{ barrier_ };
+        const ImageStateDispatch state_dispatch{ m_barrier };
         if (!graph.execute(command, image_states, state_dispatch, error, queue_flags, semaphore_handoff, recording_queue))
             return false;
     }

@@ -45,7 +45,7 @@ public:
 
     size_t active_count() const
     {
-        return active_.size();
+        return m_active.size();
     }
 
 private:
@@ -61,10 +61,10 @@ private:
     };
 
     bool affects(const Active& active, uint16_t bone) const;
-    xr_shared_ptr<const xr_vector<MotionSlot>> slots_;
-    xr_vector<uint16_t> parents_;
-    xr_vector<Active> active_;
-    std::array<float, 4> channel_factors_{ 1.f, 1.f, 1.f, 1.f };
+    xr_shared_ptr<const xr_vector<MotionSlot>> m_slots;
+    xr_vector<uint16_t> m_parents;
+    xr_vector<Active> m_active;
+    std::array<float, 4> m_channel_factors{ 1.f, 1.f, 1.f, 1.f };
 };
 
 bool sample_motion_key(const MotionClip& clip, uint16_t bone, float seconds, MotionKey& key);

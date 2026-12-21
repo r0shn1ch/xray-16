@@ -17,7 +17,7 @@ class VulkanGameDevice;
 class VulkanThunderboltDescRender final : public IThunderboltDescRender
 {
 public:
-    explicit VulkanThunderboltDescRender(VulkanGameDevice& device) : device_(device) {}
+    explicit VulkanThunderboltDescRender(VulkanGameDevice& device) : m_device(device) {}
 
     ~VulkanThunderboltDescRender() override
     {
@@ -30,31 +30,31 @@ public:
 
     const xr_vector<LevelVertex>& vertices() const
     {
-        return vertices_;
+        return m_vertices;
     }
 
     const xr_vector<u32>& indices() const
     {
-        return indices_;
+        return m_indices;
     }
 
     VkDescriptorSet material() const
     {
-        return material_;
+        return m_material;
     }
 
 private:
-    VulkanGameDevice& device_;
-    xr_string name_;
-    xr_vector<LevelVertex> vertices_;
-    xr_vector<u32> indices_;
-    VkDescriptorSet material_{};
+    VulkanGameDevice& m_device;
+    xr_string m_name;
+    xr_vector<LevelVertex> m_vertices;
+    xr_vector<u32> m_indices;
+    VkDescriptorSet m_material{};
 };
 
 class VulkanThunderboltRender final : public IThunderboltRender
 {
 public:
-    explicit VulkanThunderboltRender(VulkanGameDevice& device) : device_(device) {}
+    explicit VulkanThunderboltRender(VulkanGameDevice& device) : m_device(device) {}
 
     ~VulkanThunderboltRender() override;
     void Copy(IThunderboltRender& source) override;
@@ -68,11 +68,11 @@ private:
     };
 
     bool ensure(BufferResource& resource, size_t bytes, VkBufferUsageFlags usage, xr_string& error);
-    VulkanGameDevice& device_;
-    std::array<FrameBuffers, FrameContext::FramesInFlight> frames_{};
-    xr_vector<LevelVertex> vertices_;
-    xr_vector<u32> indices_;
-    VkDescriptorSet material_{};
-    float mvp_[16]{};
+    VulkanGameDevice& m_device;
+    std::array<FrameBuffers, FrameContext::FRAMES_IN_FLIGHT> m_frames{};
+    xr_vector<LevelVertex> m_vertices;
+    xr_vector<u32> m_indices;
+    VkDescriptorSet m_material{};
+    float m_mvp[16]{};
 };
 } // namespace xray::render::vulkan

@@ -14,42 +14,42 @@ namespace xray::render::vulkan
 void VulkanUIShader::Copy(IUIShader& source)
 {
     const auto* other = dynamic_cast<VulkanUIShader*>(&source);
-    R_ASSERT2(other && other->textures_ == textures_ && other->pass_ == pass_, "Vulkan UI shaders can only be copied within their owning device");
+    R_ASSERT2(other && other->m_textures == m_textures && other->m_pass == m_pass, "Vulkan UI shaders can only be copied within their owning device");
     if (other == this)
         return;
-    if (!other->sequence_.empty() || (other->descriptor_ && other->texture_.empty()))
+    if (!other->m_sequence.empty() || (other->m_descriptor && other->m_texture.empty()))
     {
-        create(other->shader_.c_str(), other->texture_.c_str());
+        create(other->m_shader.c_str(), other->m_texture.c_str());
         return;
     }
     destroy();
-    shader_ = other->shader_;
-    texture_ = other->texture_;
-    blend_mode_ = other->blend_mode_;
-    alpha_ref_ = other->alpha_ref_;
-    clamp_ = other->clamp_;
-    world_depth_ = other->world_depth_;
-    video_ = other->video_;
-    if (video_)
+    m_shader = other->m_shader;
+    m_texture = other->m_texture;
+    m_blend_mode = other->m_blend_mode;
+    m_alpha_ref = other->m_alpha_ref;
+    m_clamp = other->m_clamp;
+    m_world_depth = other->m_world_depth;
+    m_video = other->m_video;
+    if (m_video)
     {
-        descriptor_ = video_->descriptor();
-        extent_ = video_->extent();
+        m_descriptor = m_video->descriptor();
+        m_extent = m_video->extent();
         return;
     }
-    if (other->descriptor_)
+    if (other->m_descriptor)
     {
-        const auto generation = textures_->asset_generation();
-        if (other->static_asset_generation_ == generation && textures_->retain_ui(other->descriptor_, *pass_))
+        const auto generation = m_textures->asset_generation();
+        if (other->m_static_asset_generation == generation && m_textures->retain_ui(other->m_descriptor, *m_pass))
         {
-            descriptor_ = other->descriptor_;
-            extent_ = other->extent_;
-            static_asset_generation_ = generation;
+            m_descriptor = other->m_descriptor;
+            m_extent = other->m_extent;
+            m_static_asset_generation = generation;
             return;
         }
         xr_string error;
-        if (!textures_->ui(texture_, *pass_, descriptor_, error, &extent_, clamp_))
+        if (!m_textures->ui(m_texture, *m_pass, m_descriptor, error, &m_extent, m_clamp))
         {
-            Msg("! [renderer-vulkan] UI shader copy '%s': %s", texture_.c_str(), error.c_str());
+            Msg("! [renderer-vulkan] UI shader copy '%s': %s", m_texture.c_str(), error.c_str());
             use_transparent_fallback();
         }
     }
@@ -59,86 +59,86 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
 {
     shader = shader ? shader : "";
     texture = texture ? texture : "";
-    const auto generation = textures_->asset_generation();
-    if (static_asset_generation_ == generation && shader_ == shader && texture_ == texture)
+    const auto generation = m_textures->asset_generation();
+    if (m_static_asset_generation == generation && m_shader == shader && m_texture == texture)
         return;
 
     destroy();
-    shader_ = shader;
-    texture_ = texture;
-    clamp_ = true;
+    m_shader = shader;
+    m_texture = texture;
+    m_clamp = true;
     // Some engine-provided UI shaders (fonts, movies) have no shaders.xr
     // blender entry. They still need their real texture/video descriptor.
-    if (!shader_.empty() && textures_->has_blender(shader_))
+    if (!m_shader.empty() && m_textures->has_blender(m_shader))
     {
         SurfaceMode surface{};
         xr_string error;
         MaterialDefinition material;
-        if (!textures_->surface_mode(shader_, texture_, surface, error, &alpha_ref_, &blend_mode_, false, true, false, false, nullptr, nullptr, &material))
+        if (!m_textures->surface_mode(m_shader, m_texture, surface, error, &m_alpha_ref, &m_blend_mode, false, true, false, false, nullptr, nullptr, &material))
         {
             // The engine submits unlit world S_SET effects (notably tracers)
             // through IUIRender::pttLIT. Resolve their real depth contract;
             // accepting these as depth-free overlays would show through walls.
-            world_depth_ =
-                textures_->surface_mode(shader_, texture_, surface, error, &alpha_ref_, &blend_mode_, false, false, true, false, nullptr, nullptr, &material) &&
+            m_world_depth =
+                m_textures->surface_mode(m_shader, m_texture, surface, error, &m_alpha_ref, &m_blend_mode, false, false, true, false, nullptr, nullptr, &material) &&
                 material.class_name == "S_SET   " &&
                 material.pass.depth_test &&
                 !material.pass.depth_write &&
                 !material.pass.lighting &&
                 !material.pass.fog;
-            if (!world_depth_)
+            if (!m_world_depth)
             {
                 if (error.empty())
                     error = "world UI needs unlit, unfogged Z-test=1/Z-write=0 S_SET";
-                Msg("! [renderer-vulkan] UI material shader='%s' texture='%s': %s", shader_.c_str(), texture_.c_str(), error.c_str());
+                Msg("! [renderer-vulkan] UI material shader='%s' texture='%s': %s", m_shader.c_str(), m_texture.c_str(), error.c_str());
                 use_transparent_fallback();
                 return;
             }
         }
-        clamp_ = material.pass.clamp;
+        m_clamp = material.pass.clamp;
     }
-    if (texture_.empty())
+    if (m_texture.empty())
     {
         // Named shaders can draw with vertex color alone, as the HUD crosshair does.
-        if (!shader_.empty())
+        if (!m_shader.empty())
         {
             static constexpr u8 white[]{ 255, 255, 255, 255 };
             xr_string error;
-            if (textures_->ui_pixels(white, 1, 1, *pass_, descriptor_, error, clamp_))
+            if (m_textures->ui_pixels(white, 1, 1, *m_pass, m_descriptor, error, m_clamp))
             {
-                extent_ = { 1, 1 };
+                m_extent = { 1, 1 };
                 return;
             }
-            Msg("! [renderer-vulkan] UI vertex color shader '%s': %s", shader_.c_str(), error.c_str());
+            Msg("! [renderer-vulkan] UI vertex color shader '%s': %s", m_shader.c_str(), error.c_str());
         }
         use_transparent_fallback();
         return;
     }
     string_path video_path;
-    bool has_video = FS.exist(video_path, "$game_textures$", texture_.c_str(), ".ogm");
+    bool has_video = FS.exist(video_path, "$game_textures$", m_texture.c_str(), ".ogm");
     if (!has_video)
-        has_video = FS.exist(video_path, "$game_textures$", texture_.c_str(), ".ogv");
+        has_video = FS.exist(video_path, "$game_textures$", m_texture.c_str(), ".ogv");
 #if defined(XR_PLATFORM_WINDOWS)
     if (!has_video)
-        has_video = FS.exist(video_path, "$game_textures$", texture_.c_str(), ".avi");
+        has_video = FS.exist(video_path, "$game_textures$", m_texture.c_str(), ".avi");
 #endif
     if (has_video)
     {
-        video_ = std::allocate_shared<VulkanVideoTexture>(xr_allocator<VulkanVideoTexture>{}, *textures_, *pass_, clamp_);
+        m_video = std::allocate_shared<VulkanVideoTexture>(xr_allocator<VulkanVideoTexture>{}, *m_textures, *m_pass, m_clamp);
         xr_string error;
-        if (!video_->load(video_path, Device.dwTimeContinual, error))
+        if (!m_video->load(video_path, Device.dwTimeContinual, error))
         {
-            Msg("! [renderer-vulkan] UI video '%s': %s", texture_.c_str(), error.c_str());
+            Msg("! [renderer-vulkan] UI video '%s': %s", m_texture.c_str(), error.c_str());
             destroy();
             use_transparent_fallback();
             return;
         }
-        descriptor_ = video_->descriptor();
-        extent_ = video_->extent();
+        m_descriptor = m_video->descriptor();
+        m_extent = m_video->extent();
         return;
     }
     string_path sequence_path;
-    if (FS.exist(sequence_path, "$game_textures$", texture_.c_str(), ".seq"))
+    if (FS.exist(sequence_path, "$game_textures$", m_texture.c_str(), ".seq"))
     {
         IReader* source = FS.r_open(sequence_path);
         if (!source)
@@ -151,20 +151,20 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
         _Trim(line);
         if (xr_stricmp(line, "cycled") == 0)
         {
-            sequence_cycled_ = true;
+            m_sequence_cycled = true;
             source->r_string(line, sizeof(line));
             _Trim(line);
         }
         const int fps = std::atoi(line);
         if (fps <= 0 || fps > 1000)
         {
-            Msg("! [renderer-vulkan] UI sequence '%s': invalid frame rate '%s'", texture_.c_str(), line);
+            Msg("! [renderer-vulkan] UI sequence '%s': invalid frame rate '%s'", m_texture.c_str(), line);
             FS.r_close(source);
             use_transparent_fallback();
             return;
         }
-        sequence_ms_per_frame_ = std::max(1, 1000 / fps);
-        while (!source->eof() && sequence_.size() < 256)
+        m_sequence_ms_per_frame = std::max(1, 1000 / fps);
+        while (!source->eof() && m_sequence.size() < 256)
         {
             source->r_string(line, sizeof(line));
             _Trim(line);
@@ -173,32 +173,32 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
             VkDescriptorSet frame = VK_NULL_HANDLE;
             VkExtent2D size{};
             xr_string error;
-            if (textures_->ui(line, *pass_, frame, error, &size, clamp_))
-                sequence_.push_back({ frame, size });
+            if (m_textures->ui(line, *m_pass, frame, error, &size, m_clamp))
+                m_sequence.push_back({ frame, size });
             else
-                Msg("! [renderer-vulkan] UI sequence '%s' frame='%s': %s", texture_.c_str(), line, error.c_str());
+                Msg("! [renderer-vulkan] UI sequence '%s' frame='%s': %s", m_texture.c_str(), line, error.c_str());
         }
         FS.r_close(source);
-        if (sequence_.empty())
+        if (m_sequence.empty())
         {
-            Msg("! [renderer-vulkan] UI sequence '%s' has no readable frames", texture_.c_str());
+            Msg("! [renderer-vulkan] UI sequence '%s' has no readable frames", m_texture.c_str());
             use_transparent_fallback();
             return;
         }
-        descriptor_ = sequence_.front().descriptor;
-        extent_ = sequence_.front().extent;
-        Msg("[renderer-vulkan] UI sequence '%s' frames=%zu fps=%d cycled=%d", texture_.c_str(), sequence_.size(), fps, sequence_cycled_ ? 1 : 0);
+        m_descriptor = m_sequence.front().descriptor;
+        m_extent = m_sequence.front().extent;
+        Msg("[renderer-vulkan] UI sequence '%s' frames=%zu fps=%d cycled=%d", m_texture.c_str(), m_sequence.size(), fps, m_sequence_cycled ? 1 : 0);
         return;
     }
     xr_string error;
-    if (!textures_->ui(texture_, *pass_, descriptor_, error, &extent_, clamp_))
+    if (!m_textures->ui(m_texture, *m_pass, m_descriptor, error, &m_extent, m_clamp))
     {
-        Msg("! [renderer-vulkan] UI texture '%s': %s", texture_.c_str(), error.c_str());
+        Msg("! [renderer-vulkan] UI texture '%s': %s", m_texture.c_str(), error.c_str());
         use_transparent_fallback();
     }
     else
     {
-        static_asset_generation_ = generation;
+        m_static_asset_generation = generation;
     }
 }
 
@@ -206,62 +206,62 @@ void VulkanUIShader::use_transparent_fallback()
 {
     static constexpr u8 transparent[]{ 0, 0, 0, 0 };
     xr_string error;
-    if (!textures_->ui_pixels(transparent, 1, 1, *pass_, descriptor_, error))
-        Msg("! [renderer-vulkan] UI transparent fallback '%s': %s", texture_.c_str(), error.c_str());
+    if (!m_textures->ui_pixels(transparent, 1, 1, *m_pass, m_descriptor, error))
+        Msg("! [renderer-vulkan] UI transparent fallback '%s': %s", m_texture.c_str(), error.c_str());
     else
-        extent_ = { 1, 1 };
+        m_extent = { 1, 1 };
 }
 
 void VulkanUIShader::destroy()
 {
-    static_asset_generation_.reset();
-    const bool was_sequence = !sequence_.empty();
-    for (const auto& frame : sequence_)
-        textures_->release_ui(frame.descriptor, *pass_);
-    sequence_.clear();
-    sequence_ms_per_frame_ = 0;
-    sequence_cycled_ = false;
-    if (descriptor_ && !video_ && !was_sequence)
-        textures_->release_ui(descriptor_, *pass_);
-    video_.reset();
-    shader_.clear();
-    texture_.clear();
-    descriptor_ = VK_NULL_HANDLE;
-    extent_ = {};
-    blend_mode_ = 1;
-    alpha_ref_ = 0;
-    clamp_ = true;
-    world_depth_ = false;
+    m_static_asset_generation.reset();
+    const bool was_sequence = !m_sequence.empty();
+    for (const auto& frame : m_sequence)
+        m_textures->release_ui(frame.descriptor, *m_pass);
+    m_sequence.clear();
+    m_sequence_ms_per_frame = 0;
+    m_sequence_cycled = false;
+    if (m_descriptor && !m_video && !was_sequence)
+        m_textures->release_ui(m_descriptor, *m_pass);
+    m_video.reset();
+    m_shader.clear();
+    m_texture.clear();
+    m_descriptor = VK_NULL_HANDLE;
+    m_extent = {};
+    m_blend_mode = 1;
+    m_alpha_ref = 0;
+    m_clamp = true;
+    m_world_depth = false;
 }
 
 bool VulkanUIShader::operator==(const IUIShader& source) const
 {
     const auto* other = dynamic_cast<const VulkanUIShader*>(&source);
-    return other && textures_ == other->textures_ && pass_ == other->pass_ && shader_ == other->shader_ && texture_ == other->texture_;
+    return other && m_textures == other->m_textures && m_pass == other->m_pass && m_shader == other->m_shader && m_texture == other->m_texture;
 }
 
 bool VulkanUIShader::GetBaseTextureResolution(Fvector2& size)
 {
-    size.set(static_cast<float>(extent_.width), static_cast<float>(extent_.height));
-    return inited() && extent_.width && extent_.height;
+    size.set(static_cast<float>(m_extent.width), static_cast<float>(m_extent.height));
+    return inited() && m_extent.width && m_extent.height;
 }
 
 VkDescriptorSet VulkanUIShader::current_descriptor(u32 time)
 {
-    if (!sequence_.empty())
+    if (!m_sequence.empty())
     {
-        const size_t count = sequence_.size();
-        size_t frame = (time / sequence_ms_per_frame_) % (sequence_cycled_ ? count * 2 : count);
-        if (sequence_cycled_ && frame >= count)
+        const size_t count = m_sequence.size();
+        size_t frame = (time / m_sequence_ms_per_frame) % (m_sequence_cycled ? count * 2 : count);
+        if (m_sequence_cycled && frame >= count)
             frame = count * 2 - 1 - frame;
-        descriptor_ = sequence_[frame].descriptor;
-        extent_ = sequence_[frame].extent;
+        m_descriptor = m_sequence[frame].descriptor;
+        m_extent = m_sequence[frame].extent;
     }
-    if (video_)
+    if (m_video)
     {
-        descriptor_ = video_->descriptor(Device.dwFrame % FrameContext::FramesInFlight);
+        m_descriptor = m_video->descriptor(Device.dwFrame % FrameContext::FRAMES_IN_FLIGHT);
     }
-    return descriptor_;
+    return m_descriptor;
 }
 
 xrImTextureData VulkanUIShader::GetImGuiTextureId()
@@ -272,7 +272,7 @@ xrImTextureData VulkanUIShader::GetImGuiTextureId()
     const VkDescriptorSet set = current_descriptor(Device.dwTimeContinual);
     static_assert(sizeof(set) <= sizeof(result.texture));
     std::memcpy(&result.texture, &set, sizeof(set));
-    result.size.set(float(extent_.width), float(extent_.height));
+    result.size.set(float(m_extent.width), float(m_extent.height));
     return result;
 }
 } // namespace xray::render::vulkan

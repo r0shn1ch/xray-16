@@ -21,12 +21,12 @@ class WaterSurfaceMask
         Point a, b, c;
     };
 
-    xr_vector<Triangle> triangles_;
+    xr_vector<Triangle> m_triangles;
 
 public:
     bool empty() const
     {
-        return triangles_.empty();
+        return m_triangles.empty();
     }
 
     void add(const float* a, const float* b, const float* c)
@@ -34,7 +34,7 @@ public:
         for (const auto* p : { a, b, c })
             if (!std::isfinite(p[0]) || !std::isfinite(p[1]) || !std::isfinite(p[2]))
                 return;
-        triangles_.push_back({
+        m_triangles.push_back({
             { a[0], a[1], a[2] },
             { b[0], b[1], b[2] },
             { c[0], c[1], c[2] }
@@ -50,7 +50,7 @@ public:
         };
         // Same vertical acceptance as local_wave in water.frag.
         constexpr float tolerance = 0.05f;
-        for (const auto& [a, b, c] : triangles_)
+        for (const auto& [a, b, c] : m_triangles)
         {
             if (std::min({ a.y, b.y, c.y }) >= elevation + tolerance || std::max({ a.y, b.y, c.y }) <= elevation - tolerance)
                 continue;

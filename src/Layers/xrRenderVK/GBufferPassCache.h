@@ -88,11 +88,11 @@ public:
 
     void clear()
     {
-        for (const auto& entry : entries_)
-            owners_.destroy(destroy_, device_, entry.second);
-        entries_.clear();
-        owners_ = {};
-        device_ = VK_NULL_HANDLE;
+        for (const auto& entry : m_entries)
+            m_owners.destroy(m_destroy, m_device, entry.second);
+        m_entries.clear();
+        m_owners = {};
+        m_device = VK_NULL_HANDLE;
     }
 
     bool acquire(VkDevice device, const FrameDispatch& vk, PFN_vkCreateRenderPass2 create_msaa, const GBufferPassKey& key, const GBufferInput* input,
@@ -101,7 +101,7 @@ public:
         pass = VK_NULL_HANDLE;
         const bool msaa = key.samples != VK_SAMPLE_COUNT_1_BIT;
         if (!device ||
-            (device_ && device_ != device) ||
+            (m_device && m_device != device) ||
             !vk.destroy_render_pass ||
             (key.depth_only && input) ||
             (msaa && key.load != VK_ATTACHMENT_LOAD_OP_CLEAR) ||
@@ -112,7 +112,7 @@ public:
             error = "Incompatible G-buffer pass cache request";
             return false;
         }
-        for (const auto& entry : entries_)
+        for (const auto& entry : m_entries)
             if (entry.first == key)
             {
                 pass = entry.second;
@@ -124,17 +124,17 @@ public:
                          key.depth_only) :
                      create_gbuffer_render_pass(device, f[0], f[1], f[2], f[3], vk, pass, error, key.load, input, key.depth_only)))
             return false;
-        device_ = device;
-        destroy_ = vk.destroy_render_pass;
-        owners_ = vk.targets;
-        entries_.emplace_back(key, pass);
+        m_device = device;
+        m_destroy = vk.destroy_render_pass;
+        m_owners = vk.targets;
+        m_entries.emplace_back(key, pass);
         return true;
     }
 
 private:
-    VkDevice device_{};
-    PFN_vkDestroyRenderPass destroy_{};
-    rhi_commands::Targets owners_;
-    xr_vector<std::pair<GBufferPassKey, VkRenderPass>> entries_;
+    VkDevice m_device{};
+    PFN_vkDestroyRenderPass m_destroy{};
+    rhi_commands::Targets m_owners;
+    xr_vector<std::pair<GBufferPassKey, VkRenderPass>> m_entries;
 };
 } // namespace xray::render::vulkan

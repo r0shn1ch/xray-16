@@ -12,9 +12,9 @@ namespace xray::render::vulkan
 // of each pair must observe the same view and lighting configuration.
 struct GBufferTrial
 {
-    static constexpr unsigned Pairs = 8;
+    static constexpr unsigned PAIRS = 8;
     using Counters = GBufferPassMeasurement::Counters;
-    std::array<Counters, Pairs> sampled{}, combined{};
+    std::array<Counters, PAIRS> sampled{}, combined{};
     std::array<float, 16> view{};
     uint64_t workload{};
     unsigned completed{};
@@ -27,7 +27,7 @@ struct GBufferTrial
 
     bool done() const
     {
-        return completed == Pairs;
+        return completed == PAIRS;
     }
 
     bool select(uint64_t id, const float* matrix)
@@ -60,21 +60,21 @@ struct GBufferTrial
             return false;
         const auto median = [](const auto& values, uint64_t Counters::* field)
         {
-            std::array<uint64_t, Pairs> sorted{};
-            for (unsigned i = 0; i < Pairs; ++i)
+            std::array<uint64_t, PAIRS> sorted{};
+            for (unsigned i = 0; i < PAIRS; ++i)
                 sorted[i] = values[i].*field;
             std::sort(sorted.begin(), sorted.end());
-            const auto low = sorted[Pairs / 2 - 1];
-            return low + (sorted[Pairs / 2] - low) / 2;
+            const auto low = sorted[PAIRS / 2 - 1];
+            return low + (sorted[PAIRS / 2] - low) / 2;
         };
         result.workload = workload;
         result.sampled = { median(sampled, &Counters::gpu_ticks), median(sampled, &Counters::external_bytes) };
         result.combined = { median(combined, &Counters::gpu_ticks), median(combined, &Counters::external_bytes) };
         unsigned wins{};
-        for (unsigned i = 0; i < Pairs; ++i)
+        for (unsigned i = 0; i < PAIRS; ++i)
             if (combined[i].gpu_ticks < sampled[i].gpu_ticks && combined[i].external_bytes < sampled[i].external_bytes)
                 ++wins;
-        return wins > Pairs / 2;
+        return wins > PAIRS / 2;
     }
 };
 } // namespace xray::render::vulkan

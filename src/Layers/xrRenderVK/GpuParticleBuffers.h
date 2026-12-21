@@ -111,7 +111,7 @@ public:
 
     bool supports_nvrhi() const
     {
-        for (auto* buffer : buffers_)
+        for (auto* buffer : m_buffers)
             if (!buffer || !buffer->nvrhi_buffer())
                 return false;
         return true;
@@ -124,25 +124,25 @@ public:
 
     const BufferResource& get(Resource resource) const
     {
-        return buffers_[resource] ? *buffers_[resource] : empty_buffers_[resource];
+        return m_buffers[resource] ? *m_buffers[resource] : m_empty_buffers[resource];
     }
 
     uint32_t root_slots() const
     {
-        return root_slots_;
+        return m_root_slots;
     }
 
 private:
     bool create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, bool pooled_memory, xr_unique_ptr<BufferResource>& owned, BufferResource*& result,
         xr_string& error);
     void replace_buffer(Resource resource, xr_unique_ptr<BufferResource> owned, BufferResource* buffer);
-    VkDevice device_{};
-    VkPhysicalDeviceMemoryProperties memory_{};
-    BufferResourceDispatch dispatch_{};
-    FrameBufferPool* pool_{};
-    uint32_t root_slots_{};
-    std::array<BufferResource*, Count> buffers_{};
-    std::array<xr_unique_ptr<BufferResource>, Count> owned_buffers_{};
-    std::array<BufferResource, Count> empty_buffers_{};
+    VkDevice m_device{};
+    VkPhysicalDeviceMemoryProperties m_memory{};
+    BufferResourceDispatch m_dispatch{};
+    FrameBufferPool* m_pool{};
+    uint32_t m_root_slots{};
+    std::array<BufferResource*, Count> m_buffers{};
+    std::array<xr_unique_ptr<BufferResource>, Count> m_owned_buffers{};
+    std::array<BufferResource, Count> m_empty_buffers{};
 };
 } // namespace xray::render::vulkan

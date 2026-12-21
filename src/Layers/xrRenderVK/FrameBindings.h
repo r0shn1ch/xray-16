@@ -36,13 +36,13 @@ public:
         clear();
         if (!device || (!get && !api) || !count || !info.bindingCount || !info.pBindings)
             return false;
-        device_ = device;
-        get_ = get;
-        slots_.resize(count);
+        m_device = device;
+        m_get = get;
+        m_slots.resize(count);
         if (rhi)
         {
-            layout_ = rhi_commands::createFrameBindings(*rhi, info, pushBytes, slots_, handles_);
-            if (layout_)
+            m_layout = rhi_commands::createFrameBindings(*rhi, info, pushBytes, m_slots, m_handles);
+            if (m_layout)
                 return true;
             clear();
             return false;
@@ -52,15 +52,15 @@ public:
             api ? api->create_descriptor_set_layout : reinterpret_cast<PFN_vkCreateDescriptorSetLayout>(get(device, "vkCreateDescriptorSetLayout"));
         const auto createPool = api ? api->create_descriptor_pool : reinterpret_cast<PFN_vkCreateDescriptorPool>(get(device, "vkCreateDescriptorPool"));
         const auto allocate = api ? api->allocate_descriptor_sets : reinterpret_cast<PFN_vkAllocateDescriptorSets>(get(device, "vkAllocateDescriptorSets"));
-        destroyLayout_ =
+        m_destroy_layout =
             api ? api->destroy_descriptor_set_layout : reinterpret_cast<PFN_vkDestroyDescriptorSetLayout>(get(device, "vkDestroyDescriptorSetLayout"));
-        destroyPool_ = api ? api->destroy_descriptor_pool : reinterpret_cast<PFN_vkDestroyDescriptorPool>(get(device, "vkDestroyDescriptorPool"));
+        m_destroy_pool = api ? api->destroy_descriptor_pool : reinterpret_cast<PFN_vkDestroyDescriptorPool>(get(device, "vkDestroyDescriptorPool"));
         const auto fail = [&]()
         {
             clear();
             return false;
         };
-        if (!create || !createPool || !allocate || !destroyLayout_ || !destroyPool_)
+        if (!create || !createPool || !allocate || !m_destroy_layout || !m_destroy_pool)
             return fail();
 
         xr_vector<VkDescriptorPoolSize> sizes;
@@ -84,7 +84,7 @@ public:
         VkDescriptorSetLayout layout{};
         if (create(device, &info, nullptr, &layout) != VK_SUCCESS)
             return fail();
-        native_ = layout;
+        m_native = layout;
         VkDescriptorPoolCreateInfo poolInfo{};
         poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
         poolInfo.maxSets = count;
@@ -93,94 +93,94 @@ public:
         VkDescriptorPool pool{};
         if (createPool(device, &poolInfo, nullptr, &pool) != VK_SUCCESS)
             return fail();
-        pool_ = pool;
-        xr_vector<VkDescriptorSetLayout> layouts(count, native_);
+        m_pool = pool;
+        xr_vector<VkDescriptorSetLayout> layouts(count, m_native);
         VkDescriptorSetAllocateInfo alloc{};
         alloc.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        alloc.descriptorPool = pool_;
+        alloc.descriptorPool = m_pool;
         alloc.descriptorSetCount = count;
         alloc.pSetLayouts = layouts.data();
-        if (allocate(device, &alloc, slots_.data()) != VK_SUCCESS)
+        if (allocate(device, &alloc, m_slots.data()) != VK_SUCCESS)
             return fail();
         return true;
     }
 
     VkDescriptorSetLayout nativeLayout() const
     {
-        return native_;
+        return m_native;
     }
 
     nvrhi::IBindingLayout* ownedLayout() const
     {
-        return layout_.Get();
+        return m_layout.Get();
     }
 
     VkDescriptorSetLayout pipelineLayoutBinding() const
     {
-        return layout_ ? VkDescriptorSetLayout(layout_->getNativeObject(nvrhi::ObjectTypes::VK_DescriptorSetLayout).integer) : native_;
+        return m_layout ? VkDescriptorSetLayout(m_layout->getNativeObject(nvrhi::ObjectTypes::VK_DescriptorSetLayout).integer) : m_native;
     }
 
     size_t size() const
     {
-        return slots_.size();
+        return m_slots.size();
     }
 
     VkDescriptorSet operator[](size_t i) const
     {
-        return slots_[i];
+        return m_slots[i];
     }
 
     FrameBinding binding(size_t i) const
     {
-        return { slots_[i], handles_.empty() ? nullptr : handles_[i].Get() };
+        return { m_slots[i], m_handles.empty() ? nullptr : m_handles[i].Get() };
     }
 
     // The render thread updates a retired slot before recording its consumers.
     void write(rhi_commands::BindingDispatch api, size_t index, std::initializer_list<rhi_commands::DeferredValue> values) const
     {
         const auto slot = binding(index);
-        rhi_commands::writeDeferred(api, device_, slot.set, values, updates(), slot.owner);
+        rhi_commands::writeDeferred(api, m_device, slot.set, values, updates(), slot.owner);
     }
 
     void writeImages(const ScenePassDispatch& api, FrameBinding slot, uint32_t first, std::initializer_list<VkDescriptorImageInfo> images,
         const VkDescriptorSetLayoutBinding* bindings)
     {
-        rhi_commands::writeFrameImages(api, device_, updates(), slot.owner, slot.set, first, images, bindings);
+        rhi_commands::writeFrameImages(api, m_device, updates(), slot.owner, slot.set, first, images, bindings);
     }
 
     void clear()
     {
-        updates_.reset();
-        slots_.clear();
-        handles_.clear();
-        layout_ = nullptr;
-        if (pool_)
-            destroyPool_(device_, pool_, nullptr);
-        if (native_)
-            destroyLayout_(device_, native_, nullptr);
-        native_ = VK_NULL_HANDLE;
-        pool_ = VK_NULL_HANDLE;
-        device_ = VK_NULL_HANDLE;
+        m_updates.reset();
+        m_slots.clear();
+        m_handles.clear();
+        m_layout = nullptr;
+        if (m_pool)
+            m_destroy_pool(m_device, m_pool, nullptr);
+        if (m_native)
+            m_destroy_layout(m_device, m_native, nullptr);
+        m_native = VK_NULL_HANDLE;
+        m_pool = VK_NULL_HANDLE;
+        m_device = VK_NULL_HANDLE;
     }
 
 private:
     rhi_commands::FrameUpdates* updates() const
     {
-        if (layout_ && !updates_)
-            updates_ = rhi_commands::makeFrameUpdates(layout_.Get(), device_, get_);
-        return updates_.get();
+        if (m_layout && !m_updates)
+            m_updates = rhi_commands::makeFrameUpdates(m_layout.Get(), m_device, m_get);
+        return m_updates.get();
     }
 
-    xr_vector<VkDescriptorSet> slots_;
-    xr_vector<nvrhi::BindingSetHandle> handles_;
-    nvrhi::BindingLayoutHandle layout_;
-    mutable xr_shared_ptr<rhi_commands::FrameUpdates> updates_;
-    PFN_vkGetDeviceProcAddr get_{};
-    VkDevice device_{};
-    VkDescriptorSetLayout native_{};
-    VkDescriptorPool pool_{};
-    PFN_vkDestroyDescriptorSetLayout destroyLayout_{};
-    PFN_vkDestroyDescriptorPool destroyPool_{};
+    xr_vector<VkDescriptorSet> m_slots;
+    xr_vector<nvrhi::BindingSetHandle> m_handles;
+    nvrhi::BindingLayoutHandle m_layout;
+    mutable xr_shared_ptr<rhi_commands::FrameUpdates> m_updates;
+    PFN_vkGetDeviceProcAddr m_get{};
+    VkDevice m_device{};
+    VkDescriptorSetLayout m_native{};
+    VkDescriptorPool m_pool{};
+    PFN_vkDestroyDescriptorSetLayout m_destroy_layout{};
+    PFN_vkDestroyDescriptorPool m_destroy_pool{};
 };
 
 // Full-set writes for passes that stream a new buffer slice or image per draw.
@@ -194,7 +194,7 @@ public:
         clear();
         if (!FrameBindings::initialize(rhi, device, get, info, count, pushBytes))
             return false;
-        if (writer_.initialize(device, get, ownedLayout(), info))
+        if (m_writer.initialize(device, get, ownedLayout(), info))
             return true;
         clear();
         return false;
@@ -202,31 +202,31 @@ public:
 
     void clear()
     {
-        writer_.clear();
+        m_writer.clear();
         FrameBindings::clear();
     }
 
     bool compiled() const
     {
-        return writer_.compiled();
+        return m_writer.compiled();
     }
 
     FrameBinding update(size_t slot, const VkDescriptorBufferInfo* buffers, size_t bufferCount, const VkDescriptorImageInfo* images, size_t imageCount,
         VkBufferView texels) const
     {
         const auto target = binding(slot);
-        writer_.update(target.owner, target.set, buffers, bufferCount, images, imageCount, texels);
+        m_writer.update(target.owner, target.set, buffers, bufferCount, images, imageCount, texels);
         return target;
     }
 
     template <size_t N>
     FrameBinding update(size_t slot, const VkDescriptorBufferInfo (&buffers)[N], const VkDescriptorImageInfo* image = nullptr) const
     {
-        static_assert(N <= rhi_commands::StorageWriter::Capacity);
+        static_assert(N <= rhi_commands::StorageWriter::CAPACITY);
         return update(slot, buffers, N, image, image ? 1 : 0, VK_NULL_HANDLE);
     }
 
 private:
-    rhi_commands::StorageWriter writer_;
+    rhi_commands::StorageWriter m_writer;
 };
 } // namespace xray::render::vulkan

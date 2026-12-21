@@ -34,7 +34,7 @@ struct ScreenBounds
     }
 };
 
-constexpr ScreenBounds full_screen{ -1.f, -1.f, 1.f, 1.f };
+constexpr ScreenBounds FULL_SCREEN{ -1.f, -1.f, 1.f, 1.f };
 
 ScreenBounds project_portal(const LevelPortal& portal, const CFrustum& frustum, const Fmatrix& projection)
 {
@@ -47,7 +47,7 @@ ScreenBounds project_portal(const LevelPortal& portal, const CFrustum& frustum, 
     for (const auto& point : portal.vertices)
     {
         if (!std::isfinite(point[0]) || !std::isfinite(point[1]) || !std::isfinite(point[2]))
-            return full_screen;
+            return FULL_SCREEN;
         Fvector vertex;
         vertex.set(point[0], point[1], point[2]);
         source.push_back(vertex);
@@ -64,11 +64,11 @@ ScreenBounds project_portal(const LevelPortal& portal, const CFrustum& frustum, 
         // A doorway may contain the eye or cross the near plane. In that
         // case leave the inherited opening unrestricted by this portal.
         if (!(w > EPS) || !(z > EPS) || !std::isfinite(w) || !std::isfinite(z))
-            return full_screen;
+            return FULL_SCREEN;
         const float x = (p.x * projection._11 + p.y * projection._21 + p.z * projection._31 + projection._41) / w;
         const float y = (p.x * projection._12 + p.y * projection._22 + p.z * projection._32 + projection._42) / w;
         if (!std::isfinite(x) || !std::isfinite(y))
-            return full_screen;
+            return FULL_SCREEN;
         constexpr float margin = 0.0001f;
         bounds.include({ x - margin, y - margin, x + margin, y + margin });
     }
@@ -172,7 +172,7 @@ bool select_visible_sector_roots(const xr_vector<LevelSector>& sectors, const xr
     xr_vector<ScreenBounds> portal_openings(portals.size());
     xr_vector<uint8_t> projected_portals(portals.size(), 0);
     xr_vector<uint32_t> root_indices(visual_count, UINT32_MAX);
-    sector_openings[camera_sector] = full_screen;
+    sector_openings[camera_sector] = FULL_SCREEN;
     queued_sectors[camera_sector] = 1;
 
     while (!pending.empty())

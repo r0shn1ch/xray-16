@@ -14,7 +14,7 @@ namespace xray::render::vulkan
 {
 namespace
 {
-constexpr uint32_t effect_time_limited = 1u << 14;
+constexpr uint32_t EFFECT_TIME_LIMITED = 1u << 14;
 
 uint16_t get16(const uint8_t* p)
 {
@@ -181,7 +181,7 @@ bool effect(LevelBytes bytes, ParticleEffectDef& def, xr_string& reason)
         def.frame_columns = columns;
         def.frame_count = count;
     }
-    if (def.flags & effect_time_limited)
+    if (def.flags & EFFECT_TIME_LIMITED)
     {
         Cursor limit{ find(parts, PED_CHUNK_TIMELIMIT) };
         if (!limit.real(def.time_limit) || def.time_limit < 0.f)
@@ -651,7 +651,7 @@ bool edit_particle_effect_limit(xr_vector<uint8_t>& library, const xr_string& na
         uint32_t bits{};
         std::memcpy(&bits, &*time_limit, sizeof(bits));
         const uint32_t old_flags = flags.data ? get32(flags.data) : 0;
-        const uint32_t new_flags = enabled ? old_flags | effect_time_limited : old_flags & ~effect_time_limited;
+        const uint32_t new_flags = enabled ? old_flags | EFFECT_TIME_LIMITED : old_flags & ~EFFECT_TIME_LIMITED;
         const auto append = [&](uint32_t id, uint32_t value)
         {
             const auto start = updated.size();
@@ -904,7 +904,7 @@ static bool update_particle_group_item(xr_vector<uint8_t>& library, const xr_str
                     if (!children[child])
                         continue;
                     names[child + 1] = &*children[child];
-                    const auto flag = particle_group_child_flags[child];
+                    const auto flag = PARTICLE_GROUP_CHILD_FLAGS[child];
                     if (children[child]->empty())
                         item.flags &= ~flag;
                     else

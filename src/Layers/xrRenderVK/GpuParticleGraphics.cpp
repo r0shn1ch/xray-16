@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "GameDrawConstants.hpp"
 #include "xrCommon/xr_to_string.h"
 #include "GpuParticleGraphics.h"
 #include "NvrhiDeferred.h"
@@ -32,19 +33,19 @@ bool GpuParticleGraphics::initialize(VkDevice device, PFN_vkGetDeviceProcAddr ge
         error = "invalid GPU particle graphics configuration";
         return false;
     }
-    if (!bindings_.initialize(device, get, limits, frames * draws, error, rhi_commands::deferredDevice(scene_api)))
+    if (!m_bindings.initialize(device, get, limits, frames * draws, error, rhi_commands::deferredDevice(scene_api)))
         return false;
-    device_ = device;
-    get_ = get;
-    limits_ = limits;
-    material_layout_ = material_layout;
-    gbuffer_layout_ = gbuffer_layout ? gbuffer_layout : material_layout;
-    memory_ = memory;
-    dispatch_ = dispatch;
-    api_ = scene_api;
-    draws_per_frame_ = draws;
-    gbuffer_samples_ = gbuffer_samples;
-    source_ = std::move(source);
+    m_device = device;
+    m_get = get;
+    m_limits = limits;
+    m_material_layout = material_layout;
+    m_gbuffer_layout = gbuffer_layout ? gbuffer_layout : material_layout;
+    m_memory = memory;
+    m_dispatch = dispatch;
+    m_api = scene_api;
+    m_draws_per_frame = draws;
+    m_gbuffer_samples = gbuffer_samples;
+    m_source = std::move(source);
     for (uint32_t i = 0; i < frames; ++i)
     {
         auto slot = xr_make_unique<Slot>();
@@ -53,15 +54,15 @@ bool GpuParticleGraphics::initialize(VkDevice device, PFN_vkGetDeviceProcAddr ge
             destroy();
             return false;
         }
-        slots_.push_back(std::move(slot));
+        m_slots.push_back(std::move(slot));
     }
     ShaderModule velocity_vertex, velocity_fragment;
-    ShaderModuleDispatch shader_dispatch{ reinterpret_cast<PFN_vkCreateShaderModule>(get_(device_, "vkCreateShaderModule")),
-        reinterpret_cast<PFN_vkDestroyShaderModule>(get_(device_, "vkDestroyShaderModule")) };
+    ShaderModuleDispatch shader_dispatch{ reinterpret_cast<PFN_vkCreateShaderModule>(m_get(m_device, "vkCreateShaderModule")),
+        reinterpret_cast<PFN_vkDestroyShaderModule>(m_get(m_device, "vkDestroyShaderModule")) };
     xr_vector<uint8_t> bytes;
-    if (!source_("vk/gpu_particle_draw.vs.spv", bytes, error) ||
+    if (!m_source("vk/gpu_particle_draw.vs.spv", bytes, error) ||
         !has_spirv_entry(bytes.data(), bytes.size(), 0, "main") ||
-        !velocity_vertex.initialize_bytes(device_, shader_dispatch, bytes.data(), bytes.size(), error))
+        !velocity_vertex.initialize_bytes(m_device, shader_dispatch, bytes.data(), bytes.size(), error))
     {
         if (error.empty())
             error = "GPU particle motion vertex shader unavailable";
@@ -69,19 +70,19 @@ bool GpuParticleGraphics::initialize(VkDevice device, PFN_vkGetDeviceProcAddr ge
         return false;
     }
     bytes.clear();
-    if (!source_("vk/gpu_particle_velocity.ps.spv", bytes, error) ||
+    if (!m_source("vk/gpu_particle_velocity.ps.spv", bytes, error) ||
         !has_spirv_entry(bytes.data(), bytes.size(), 4, "main") ||
-        !velocity_fragment.initialize_bytes(device_, shader_dispatch, bytes.data(), bytes.size(), error))
+        !velocity_fragment.initialize_bytes(m_device, shader_dispatch, bytes.data(), bytes.size(), error))
     {
         if (error.empty())
             error = "GPU particle motion fragment shader unavailable";
         destroy();
         return false;
     }
-    if (!velocity_opaque_.initialize(device_, get_, limits_, velocity_render_pass, material_layout_, bindings_.layout(), velocity_vertex.handle(),
-            velocity_fragment.handle(), api_, 0, false, false, error, VK_NULL_HANDLE, VK_SAMPLE_COUNT_1_BIT, true, false, bindings_.ownedLayout()) ||
-        !velocity_transparent_.initialize(device_, get_, limits_, velocity_render_pass, material_layout_, bindings_.layout(), velocity_vertex.handle(),
-            velocity_fragment.handle(), api_, 0, false, false, error, VK_NULL_HANDLE, VK_SAMPLE_COUNT_1_BIT, true, true, bindings_.ownedLayout()))
+    if (!m_velocity_opaque.initialize(m_device, m_get, m_limits, velocity_render_pass, m_material_layout, m_bindings.layout(), velocity_vertex.handle(),
+            velocity_fragment.handle(), m_api, 0, false, false, error, VK_NULL_HANDLE, VK_SAMPLE_COUNT_1_BIT, true, false, m_bindings.ownedLayout()) ||
+        !m_velocity_transparent.initialize(m_device, m_get, m_limits, velocity_render_pass, m_material_layout, m_bindings.layout(), velocity_vertex.handle(),
+            velocity_fragment.handle(), m_api, 0, false, false, error, VK_NULL_HANDLE, VK_SAMPLE_COUNT_1_BIT, true, true, m_bindings.ownedLayout()))
     {
         destroy();
         return false;
@@ -92,12 +93,12 @@ bool GpuParticleGraphics::initialize(VkDevice device, PFN_vkGetDeviceProcAddr ge
 
 bool GpuParticleGraphics::begin_frame(uint32_t frame, xr_string& error)
 {
-    if (frame >= slots_.size())
+    if (frame >= m_slots.size())
     {
         error = "invalid GPU particle graphics frame";
         return false;
     }
-    auto& slot = *slots_[frame];
+    auto& slot = *m_slots[frame];
     slot.uniforms.reset();
     for (auto& page : slot.overflow)
         page->uniforms.reset();
@@ -108,29 +109,29 @@ bool GpuParticleGraphics::begin_frame(uint32_t frame, xr_string& error)
 
 bool GpuParticleGraphics::allocate_draw(uint32_t frame, const GpuParticleDrawParams& camera, const float* constants, Draw& draw, xr_string& error)
 {
-    auto& slot = *slots_[frame];
+    auto& slot = *m_slots[frame];
     auto* uniforms = &slot.uniforms;
-    draw.bindings = &bindings_;
-    draw.descriptor = frame * draws_per_frame_ + slot.draws;
+    draw.bindings = &m_bindings;
+    draw.descriptor = frame * m_draws_per_frame + slot.draws;
     // Keep previously recorded descriptor sets and FSR mask references alive.
     // Extra pages have identical layouts and are recycled only after this slot's fence.
-    const auto page = slot.draws / draws_per_frame_;
+    const auto page = slot.draws / m_draws_per_frame;
     if (page)
     {
         if (page > slot.overflow.size())
         {
             auto next = xr_make_unique<Page>();
-            if (!next->bindings.initialize(device_, get_, limits_, draws_per_frame_, error, rhi_commands::deferredDevice(api_)) ||
-                !next->uniforms.initialize(device_, limits_, memory_, dispatch_, draws_per_frame_ * 2, error))
+            if (!next->bindings.initialize(m_device, m_get, m_limits, m_draws_per_frame, error, rhi_commands::deferredDevice(m_api)) ||
+                !next->uniforms.initialize(m_device, m_limits, m_memory, m_dispatch, m_draws_per_frame * 2, error))
                 return false;
             slot.overflow.push_back(std::move(next));
         }
         auto& extra = *slot.overflow[page - 1];
         uniforms = &extra.uniforms;
         draw.bindings = &extra.bindings;
-        draw.descriptor = slot.draws % draws_per_frame_;
+        draw.descriptor = slot.draws % m_draws_per_frame;
     }
-    if (!uniforms->append(&camera, sizeof(camera), draw.camera, error) || !uniforms->append(constants, 256, draw.material, error))
+    if (!uniforms->append(&camera, sizeof(camera), draw.camera, error) || !uniforms->append(constants, sizeof(GameDrawConstants), draw.material, error))
         return false;
     ++slot.draws;
     return true;
@@ -140,8 +141,8 @@ bool GpuParticleGraphics::record(const FrameRecordingContext& frame, const GpuPa
     uint32_t blend, bool hud, bool gbuffer, const GpuParticleDrawParams& camera, const float* constants, const float* mvp, xr_string& error,
     VkDescriptorSetLayout scene_layout, VkDescriptorSet scene, ParticleTarget target, VkDescriptorBufferInfo lighting)
 {
-    if (!device_ ||
-        frame.frame_index >= slots_.size() ||
+    if (!m_device ||
+        frame.frame_index >= m_slots.size() ||
         !frame.render_pass ||
         !material ||
         (target == ParticleTarget::Direct && !lighting.buffer) ||
@@ -169,25 +170,25 @@ bool GpuParticleGraphics::record(const FrameRecordingContext& frame, const GpuPa
         ":" +
         xr_to_string(gbuffer) +
         ":" +
-        xr_to_string(gbuffer_samples_) +
+        xr_to_string(m_gbuffer_samples) +
         ":" +
         xr_to_string(static_cast<unsigned>(target)) +
         ":" +
         fragment;
-    auto found = pipelines_.find(key);
-    if (found == pipelines_.end())
+    auto found = m_pipelines.find(key);
+    if (found == m_pipelines.end())
     {
-        ShaderModuleDispatch shader_dispatch{ reinterpret_cast<PFN_vkCreateShaderModule>(get_(device_, "vkCreateShaderModule")),
-            reinterpret_cast<PFN_vkDestroyShaderModule>(get_(device_, "vkDestroyShaderModule")) };
+        ShaderModuleDispatch shader_dispatch{ reinterpret_cast<PFN_vkCreateShaderModule>(m_get(m_device, "vkCreateShaderModule")),
+            reinterpret_cast<PFN_vkDestroyShaderModule>(m_get(m_device, "vkDestroyShaderModule")) };
         ShaderModule modules[2];
         xr_vector<uint8_t> bytes;
         const xr_string names[]{ "vk/gpu_particle_draw.vs.spv", fragment + ".spv" };
         for (uint32_t i = 0; i < 2; ++i)
         {
             bytes.clear();
-            if (!source_(names[i], bytes, error) ||
+            if (!m_source(names[i], bytes, error) ||
                 !has_spirv_entry(bytes.data(), bytes.size(), i ? 4 : 0, "main") ||
-                !modules[i].initialize_bytes(device_, shader_dispatch, bytes.data(), bytes.size(), error))
+                !modules[i].initialize_bytes(m_device, shader_dispatch, bytes.data(), bytes.size(), error))
             {
                 if (error.empty())
                     error = "invalid GPU particle graphics shader: " + names[i];
@@ -196,10 +197,10 @@ bool GpuParticleGraphics::record(const FrameRecordingContext& frame, const GpuPa
         }
         auto pipeline = xr_make_unique<GpuParticleDrawPass>();
         if (!pipeline
-                ->initialize(device_, get_, limits_, frame.render_pass, gbuffer ? gbuffer_layout_ : material_layout_, bindings_.layout(), modules[0].handle(),
-                    modules[1].handle(), api_, blend, hud, gbuffer, error, scene_layout, gbuffer_samples_, false, false, bindings_.ownedLayout(), target))
+                ->initialize(m_device, m_get, m_limits, frame.render_pass, gbuffer ? m_gbuffer_layout : m_material_layout, m_bindings.layout(), modules[0].handle(),
+                    modules[1].handle(), m_api, blend, hud, gbuffer, error, scene_layout, m_gbuffer_samples, false, false, m_bindings.ownedLayout(), target))
             return false;
-        found = pipelines_.emplace(key, std::move(pipeline)).first;
+        found = m_pipelines.emplace(key, std::move(pipeline)).first;
     }
     Draw draw;
     if (!allocate_draw(frame.frame_index, camera, constants, draw, error))
@@ -225,7 +226,7 @@ bool GpuParticleGraphics::record(const FrameRecordingContext& frame, const GpuPa
 bool GpuParticleGraphics::record_velocity(const FrameRecordingContext& frame, const GpuParticleBuffers& buffers, VkDescriptorSet material,
     const GpuParticleDrawParams& camera, const float* constants, const float* current_mvp, const float* previous_mvp, bool transparent, xr_string& error)
 {
-    if (!device_ || frame.frame_index >= slots_.size() || !material || !constants || !current_mvp || !previous_mvp)
+    if (!m_device || frame.frame_index >= m_slots.size() || !material || !constants || !current_mvp || !previous_mvp)
     {
         error = "invalid GPU particle velocity frame";
         return false;
@@ -236,38 +237,38 @@ bool GpuParticleGraphics::record_velocity(const FrameRecordingContext& frame, co
     float matrices[32];
     std::memcpy(matrices, current_mvp, sizeof(float) * 16);
     std::memcpy(matrices + 16, previous_mvp, sizeof(float) * 16);
-    GpuParticleDrawPass& pipeline = transparent ? velocity_transparent_ : velocity_opaque_;
+    GpuParticleDrawPass& pipeline = transparent ? m_velocity_transparent : m_velocity_opaque;
     return pipeline.record(frame, *draw.bindings, buffers, material, draw.camera, draw.material, draw.descriptor, camera.bucket, matrices, error);
 }
 
 void GpuParticleGraphics::clear_pipelines()
 {
-    pipelines_.clear();
+    m_pipelines.clear();
 }
 
 void GpuParticleGraphics::rebind_gbuffer_samples(VkSampleCountFlagBits samples)
 {
-    if (gbuffer_samples_ == samples)
+    if (m_gbuffer_samples == samples)
         return;
     clear_pipelines();
-    gbuffer_samples_ = samples;
+    m_gbuffer_samples = samples;
 }
 
 void GpuParticleGraphics::destroy()
 {
-    velocity_transparent_.destroy();
-    velocity_opaque_.destroy();
-    dispatch_ = {};
-    memory_ = {};
+    m_velocity_transparent.destroy();
+    m_velocity_opaque.destroy();
+    m_dispatch = {};
+    m_memory = {};
     clear_pipelines();
-    slots_.clear();
-    bindings_.destroy();
-    source_ = {};
-    device_ = VK_NULL_HANDLE;
-    get_ = nullptr;
-    material_layout_ = gbuffer_layout_ = VK_NULL_HANDLE;
-    api_ = {};
-    draws_per_frame_ = 0;
-    gbuffer_samples_ = VK_SAMPLE_COUNT_1_BIT;
+    m_slots.clear();
+    m_bindings.destroy();
+    m_source = {};
+    m_device = VK_NULL_HANDLE;
+    m_get = nullptr;
+    m_material_layout = m_gbuffer_layout = VK_NULL_HANDLE;
+    m_api = {};
+    m_draws_per_frame = 0;
+    m_gbuffer_samples = VK_SAMPLE_COUNT_1_BIT;
 }
 } // namespace xray::render::vulkan

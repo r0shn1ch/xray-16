@@ -38,19 +38,19 @@ public:
     void destroy();
 
 private:
-    VkDevice device_{};
-    VkRenderPass render_pass_{};
-    VkPipelineLayout layout_{};
-    VkPipeline pipeline_{};
-    bool has_scene_{};
-    bool velocity_{};
-    VkSampleCountFlagBits samples_{ VK_SAMPLE_COUNT_1_BIT };
-    ScenePassDispatch api_{};
-    PFN_vkCmdBindPipeline bind_pipeline_{};
-    PFN_vkCmdBindDescriptorSets bind_sets_{};
-    PFN_vkCmdSetViewport viewport_{};
-    PFN_vkCmdSetScissor scissor_{};
-    PFN_vkCmdPushConstants push_{};
-    PFN_vkCmdDrawIndirect draw_{};
+    VkDevice m_device{};
+    VkRenderPass m_render_pass{};
+    VkPipelineLayout m_layout{};
+    VkPipeline m_pipeline{};
+    bool m_has_scene{};
+    bool m_velocity{};
+    VkSampleCountFlagBits m_samples{ VK_SAMPLE_COUNT_1_BIT };
+    ScenePassDispatch m_api{};
+    PFN_vkCmdBindPipeline m_bind_pipeline{};
+    PFN_vkCmdBindDescriptorSets m_bind_sets{};
+    PFN_vkCmdSetViewport m_viewport{};
+    PFN_vkCmdSetScissor m_scissor{};
+    PFN_vkCmdPushConstants m_push{};
+    PFN_vkCmdDrawIndirect m_draw{};
 };
 } // namespace xray::render::vulkan

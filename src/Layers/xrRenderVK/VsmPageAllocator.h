@@ -19,8 +19,8 @@ public:
     void destroy();
 
 private:
-    StorageComputePass pass_;
-    PFN_vkCmdFillBuffer fill_{};
-    PFN_vkCmdPipelineBarrier barrier_{};
+    StorageComputePass m_pass;
+    PFN_vkCmdFillBuffer m_fill{};
+    PFN_vkCmdPipelineBarrier m_barrier{};
 };
 } // namespace xray::render::vulkan

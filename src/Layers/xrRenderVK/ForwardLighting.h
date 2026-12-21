@@ -7,7 +7,7 @@
 
 namespace xray::render::vulkan
 {
-constexpr uint32_t ForwardLightCapacity = XRAY_VK_MAX_LOCAL_LIGHTS;
+constexpr uint32_t FORWARD_LIGHT_CAPACITY = XRAY_VK_MAX_LOCAL_LIGHTS;
 
 struct alignas(16) ForwardLightUniform
 {
@@ -26,7 +26,7 @@ struct alignas(16) ForwardLightUniform
         float position_range[4]{};
         float direction_cone[4]{};
         float color_type[4]{};
-    } local[ForwardLightCapacity]{};
+    } local[FORWARD_LIGHT_CAPACITY]{};
 
     alignas(16) uint32_t extra_blocks{};
     uint32_t receiver_effects{};
@@ -40,10 +40,10 @@ struct alignas(16) ForwardLightUniform
 
     bool covers_opaque(std::size_t count) const
     {
-        static_assert(ForwardLightCapacity == 64);
-        if (!count || count > ForwardLightCapacity)
+        static_assert(FORWARD_LIGHT_CAPACITY == 64);
+        if (!count || count > FORWARD_LIGHT_CAPACITY)
             return !count;
-        const auto required = UINT64_MAX >> (ForwardLightCapacity - count);
+        const auto required = UINT64_MAX >> (FORWARD_LIGHT_CAPACITY - count);
         return (opaque_mask() & required) == required;
     }
 
@@ -56,15 +56,15 @@ struct alignas(16) ForwardLightUniform
     float ao_settings[4]{};
     AmbientOcclusionTaps ao_offsets{};
     // xyz = orthogonal projector right vector / tan(half cone), w = layer + 1.
-    float projectors[ForwardLightCapacity][4]{};
+    float projectors[FORWARD_LIGHT_CAPACITY][4]{};
 };
 
 // Same addressing as the first 64 lights, stored only on frames that overflow.
 struct alignas(16) ForwardLightBlock
 {
     ForwardLightTiles tiles;
-    ForwardLightUniform::Local lights[ForwardLightCapacity]{};
-    float projectors[ForwardLightCapacity][4]{};
+    ForwardLightUniform::Local lights[FORWARD_LIGHT_CAPACITY]{};
+    float projectors[FORWARD_LIGHT_CAPACITY][4]{};
 };
 
 static_assert(sizeof(ForwardLightUniform::Local) == 48);
@@ -88,7 +88,7 @@ static_assert(sizeof(ForwardLightUniform) <= 16384);
 
 // Two individually addressable UBO ranges in one image-owned allocation.
 // Vulkan guarantees minUniformBufferOffsetAlignment is at most 256 bytes.
-constexpr size_t ForwardShadowOffset = (sizeof(ForwardLightUniform) + 255u) & ~size_t(255u);
+constexpr size_t FORWARD_SHADOW_OFFSET = (sizeof(ForwardLightUniform) + 255u) & ~size_t(255u);
 
 struct alignas(16) ForwardShadowUniform
 {

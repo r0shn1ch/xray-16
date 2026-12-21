@@ -151,7 +151,7 @@ public:
 
     void model_Logging(bool enabled) override
     {
-        model_logging_ = enabled;
+        m_model_logging = enabled;
     }
 
     void models_Prefetch() override;
@@ -164,7 +164,7 @@ public:
 
     bool ScreenshotPending() const override
     {
-        return screenshot_ != nullptr;
+        return m_screenshot != nullptr;
     }
 
     void SetPostProcessParams(const SPPInfo& ppi) override;
@@ -195,12 +195,12 @@ public:
 
     u32 GetCacheStatCalls() override
     {
-        return frame_draw_calls_;
+        return m_frame_draw_calls;
     }
 
     u32 GetCacheStatPolys() override
     {
-        return frame_triangles_;
+        return m_frame_triangles;
     }
 
     void OnAssetsChanged() override;
@@ -208,12 +208,12 @@ public:
 protected:
     GpuLevel& gpu_level()
     {
-        return level_;
+        return m_level;
     }
 
     const GpuLevel& gpu_level() const
     {
-        return level_;
+        return m_level;
     }
 
 private:
@@ -240,59 +240,59 @@ private:
     void create_wallmark(ModelGeometry&& geometry, const Fvector& center, IKinematics* skeleton = nullptr, const Fmatrix* transform = nullptr);
     Fmatrix current_view_projection() const;
     void update_view_frustum();
-    GpuLevel level_;
-    BindlessTextureTable ray_materials_;
-    RayQueryBatch ray_queries_;
-    BindlessTextureTable ray_diffuse_materials_;
-    BindlessTextureTable visibility_materials_;
-    xr_unique_ptr<VisibilityPasses> visibility_passes_;
-    xr_vector<VkImageView> visibility_material_views_;
-    xr_vector<VkImageView> visibility_cube_views_;
-    RaySurfacePass ray_surfaces_;
-    xr_vector<VkImageView> ray_material_views_;
-    xr_vector<VkImageView> ray_diffuse_material_views_;
-    xr_vector<xr_string> ray_material_names_, ray_diffuse_material_names_;
-    xr_vector<u8> ray_diffuse_material_linear_;
-    xr_string last_render_error_;
-    u32 repeated_render_errors_{};
-    ResourceIssueCounter resource_failures_;
-    xr_unordered_map<IRenderVisual*, xr_unique_ptr<VulkanModelVisual>> models_;
-    xr_unordered_map<IRenderVisual*, xr_unique_ptr<VulkanParticleEffect>> particle_effects_;
-    xr_unordered_map<IRenderVisual*, xr_unique_ptr<VulkanParticleGroup>> particle_groups_;
-    xr_shared_ptr<const ParticleCatalog> particle_catalog_;
-    GpuParticleEmitters* gpu_particle_emitters_{};
-    xr_unordered_multimap<xr_string, xr_unique_ptr<VulkanModelVisual>> model_pool_;
-    xr_unordered_map<xr_string, xr_unique_ptr<VulkanModelVisual>> model_bases_;
-    xr_unordered_map<xr_string, std::weak_ptr<VulkanMotionSet>> motion_sets_;
-    xr_vector<const GpuModel*> geometry_models_;
-    bool geometry_models_dirty_ = true;
-    xr_unordered_map<xr_string, std::weak_ptr<GpuModel>> model_gpu_cache_;
-    xr_vector<std::weak_ptr<GpuModel>> pending_model_uploads_;
-    VulkanCameraState camera_state_;
-    VulkanRenderContextState context_state_;
-    VkDevice device_{};
-    VkQueue queue_{};
-    VkCommandPool pool_{};
-    VkPhysicalDeviceMemoryProperties memory_{};
-    BufferUploadDispatch upload_{};
-    GameTextureFactory* textures_{};
-    DeferredPass* pass_{};
-    PFN_vkDeviceWaitIdle wait_idle_{};
-    VulkanGameDevice* game_device_{};
-    SDL_Window* window_{};
-    VulkanSurfaceLifecycle surface_state_;
-    xr_unique_ptr<VulkanGameDevice> owned_game_device_;
-    VulkanGameDevice* external_game_device_{};
-    xr_vector<VulkanLight*> lights_;
-    xr_unordered_map<IRenderVisual*, std::pair<const VulkanModelVisual*, const void*>> model_visual_index_;
-    CLight_DB Lights;
-    VulkanHemiLightGrid object_scene_lights_;
-    xr_vector<VulkanGlow*> glows_;
-    IRender_Sector::sector_id_t last_camera_sector_{ IRender_Sector::INVALID_SECTOR_ID };
+    GpuLevel m_level;
+    BindlessTextureTable m_ray_materials;
+    RayQueryBatch m_ray_queries;
+    BindlessTextureTable m_ray_diffuse_materials;
+    BindlessTextureTable m_visibility_materials;
+    xr_unique_ptr<VisibilityPasses> m_visibility_passes;
+    xr_vector<VkImageView> m_visibility_material_views;
+    xr_vector<VkImageView> m_visibility_cube_views;
+    RaySurfacePass m_ray_surfaces;
+    xr_vector<VkImageView> m_ray_material_views;
+    xr_vector<VkImageView> m_ray_diffuse_material_views;
+    xr_vector<xr_string> m_ray_material_names, m_ray_diffuse_material_names;
+    xr_vector<u8> m_ray_diffuse_material_linear;
+    xr_string m_last_render_error;
+    u32 m_repeated_render_errors{};
+    ResourceIssueCounter m_resource_failures;
+    xr_unordered_map<IRenderVisual*, xr_unique_ptr<VulkanModelVisual>> m_models;
+    xr_unordered_map<IRenderVisual*, xr_unique_ptr<VulkanParticleEffect>> m_particle_effects;
+    xr_unordered_map<IRenderVisual*, xr_unique_ptr<VulkanParticleGroup>> m_particle_groups;
+    xr_shared_ptr<const ParticleCatalog> m_particle_catalog;
+    GpuParticleEmitters* m_gpu_particle_emitters{};
+    xr_unordered_multimap<xr_string, xr_unique_ptr<VulkanModelVisual>> m_model_pool;
+    xr_unordered_map<xr_string, xr_unique_ptr<VulkanModelVisual>> m_model_bases;
+    xr_unordered_map<xr_string, std::weak_ptr<VulkanMotionSet>> m_motion_sets;
+    xr_vector<const GpuModel*> m_geometry_models;
+    bool m_geometry_models_dirty = true;
+    xr_unordered_map<xr_string, std::weak_ptr<GpuModel>> m_model_gpu_cache;
+    xr_vector<std::weak_ptr<GpuModel>> m_pending_model_uploads;
+    VulkanCameraState m_camera_state;
+    VulkanRenderContextState m_context_state;
+    VkDevice m_device{};
+    VkQueue m_queue{};
+    VkCommandPool m_pool{};
+    VkPhysicalDeviceMemoryProperties m_memory{};
+    BufferUploadDispatch m_upload{};
+    GameTextureFactory* m_textures{};
+    DeferredPass* m_pass{};
+    PFN_vkDeviceWaitIdle m_wait_idle{};
+    VulkanGameDevice* m_game_device{};
+    SDL_Window* m_window{};
+    VulkanSurfaceLifecycle m_surface_state;
+    xr_unique_ptr<VulkanGameDevice> m_owned_game_device;
+    VulkanGameDevice* m_external_game_device{};
+    xr_vector<VulkanLight*> m_lights;
+    xr_unordered_map<IRenderVisual*, std::pair<const VulkanModelVisual*, const void*>> m_model_visual_index;
+    CLight_DB m_light_database;
+    VulkanHemiLightGrid m_object_scene_lights;
+    xr_vector<VulkanGlow*> m_glows;
+    IRender_Sector::sector_id_t m_last_camera_sector{ IRender_Sector::INVALID_SECTOR_ID };
     // World glows use screen-space UI quads. Cache static-geometry visibility
     // briefly so they do not shine through walls without a ray test per frame.
-    xr_unordered_map<const VulkanGlow*, std::pair<u32, bool>> glow_visibility_;
-    xr_vector<VulkanObjectSpecific*> object_specifics_;
+    xr_unordered_map<const VulkanGlow*, std::pair<u32, bool>> m_glow_visibility;
+    xr_vector<VulkanObjectSpecific*> m_object_specifics;
 
     struct Wallmark
     {
@@ -305,25 +305,25 @@ private:
         xr_string texture;
     };
 
-    xr_vector<Wallmark> wallmarks_;
-    VulkanDeviceResourceState device_resource_state_;
-    bool reset_in_progress_{};
-    bool device_loss_reported_{};
-    VulkanFrameMetrics metrics_;
-    VulkanFrameBenchmark benchmark_;
-    VulkanFrameBenchmark::ScenePreparation scene_preparation_;
-    xr_string benchmark_context_;
+    xr_vector<Wallmark> m_wallmarks;
+    VulkanDeviceResourceState m_device_resource_state;
+    bool m_reset_in_progress{};
+    bool m_device_loss_reported{};
+    VulkanFrameMetrics m_metrics;
+    VulkanFrameBenchmark m_benchmark;
+    VulkanFrameBenchmark::ScenePreparation m_scene_preparation;
+    xr_string m_benchmark_context;
     void save_benchmark();
-    std::chrono::steady_clock::time_point last_metric_frame_{};
-    VulkanFramePhaseState frame_phase_;
-    bool clear_target_pending_{};
-    bool frame_clear_target_{};
-    bool deferred_load_{}, model_logging_{};
-    bool assets_dirty_{};
-    u32 frame_draw_calls_{}, frame_triangles_{};
-    float gamma_{ 1.f }, brightness_{ 1.f }, contrast_{ 1.f }, gray_{};
-    PostProcessConstants postprocess_{};
-    xr_string color_map_a_, color_map_b_;
+    std::chrono::steady_clock::time_point m_last_metric_frame{};
+    VulkanFramePhaseState m_frame_phase;
+    bool m_clear_target_pending{};
+    bool m_frame_clear_target{};
+    bool m_deferred_load{}, m_model_logging{};
+    bool m_assets_dirty{};
+    u32 m_frame_draw_calls{}, m_frame_triangles{};
+    float m_gamma{ 1.f }, m_brightness{ 1.f }, m_contrast{ 1.f }, m_gray{};
+    PostProcessConstants m_postprocess{};
+    xr_string m_color_map_a, m_color_map_b;
 
     struct ImGuiTexture
     {
@@ -331,7 +331,7 @@ private:
         VkExtent2D extent{};
     };
 
-    xr_unordered_map<xr_string, ImGuiTexture> imgui_textures_;
+    xr_unordered_map<xr_string, ImGuiTexture> m_imgui_textures;
 
     struct ScreenshotRequest
     {
@@ -339,7 +339,7 @@ private:
         xr_string name;
     };
 
-    xr_unique_ptr<ScreenshotRequest> screenshot_;
+    xr_unique_ptr<ScreenshotRequest> m_screenshot;
     void save_screenshot();
 };
 } // namespace xray::render::vulkan

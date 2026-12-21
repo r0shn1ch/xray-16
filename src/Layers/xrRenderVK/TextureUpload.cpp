@@ -127,7 +127,7 @@ TextureStagingBuffer* staging_slot(TextureStagingCache* cache, VkDeviceSize size
 {
     if (!cache)
         return nullptr;
-    const auto& capacities = TextureStagingCache::capacities;
+    const auto& capacities = TextureStagingCache::CAPACITIES;
     const auto capacity = std::lower_bound(capacities.begin(), capacities.end(), size);
     return capacity == capacities.end() ? nullptr : &cache->idle[capacity - capacities.begin()];
 }
@@ -153,8 +153,8 @@ void release_staging(VkDevice device, const TextureUploadDispatch& vk, TextureSt
     staging = {};
 }
 
-constexpr VkMemoryPropertyFlags coherent_staging = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-constexpr VkMemoryPropertyFlags cached_staging = coherent_staging | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+constexpr VkMemoryPropertyFlags COHERENT_STAGING = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+constexpr VkMemoryPropertyFlags CACHED_STAGING = COHERENT_STAGING | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
 
 pcstr allocate_native_staging(VkDevice device, const TextureUploadDispatch& vk, const VkPhysicalDeviceMemoryProperties& memory_types, VkDeviceSize bytes,
     VkMemoryPropertyFlags properties, TextureStagingBuffer& staging)
@@ -322,9 +322,9 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool, const Vk
     {
         // The staging cache is used for Android DDS uploads. Prefer a cached
         // coherent mapping for CPU writes when the buffer's memory mask allows it.
-        if (idle_staging && memory_index(memory_types, UINT32_MAX, cached_staging) != VK_MAX_MEMORY_TYPES)
+        if (idle_staging && memory_index(memory_types, UINT32_MAX, CACHED_STAGING) != VK_MAX_MEMORY_TYPES)
         {
-            if (allocate_native_staging(device, vk, memory_types, next_bytes, cached_staging, staging))
+            if (allocate_native_staging(device, vk, memory_types, next_bytes, CACHED_STAGING, staging))
                 release_staging(device, vk, staging);
             else
                 staging.preferred_cached = true;
@@ -333,7 +333,7 @@ bool upload_texture(VkDevice device, VkQueue queue, VkCommandPool pool, const Vk
             !create_nvrhi_staging_buffer(vk.nvrhi_device, device, memory_types, vk, next_bytes, "xrRenderVK DDS upload staging", staging.nvrhi_buffer,
                 staging.buffer, staging.mapped))
         {
-            if (pcstr reason = allocate_native_staging(device, vk, memory_types, next_bytes, coherent_staging, staging))
+            if (pcstr reason = allocate_native_staging(device, vk, memory_types, next_bytes, COHERENT_STAGING, staging))
                 return fail(reason);
         }
     }

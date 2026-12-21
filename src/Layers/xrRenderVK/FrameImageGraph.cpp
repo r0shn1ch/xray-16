@@ -150,12 +150,12 @@ bool FrameImageGraph::import_buffer(VkBuffer buffer, VkDeviceSize offset, VkDevi
     xr_string& error, FrameSubmissionGraph::Queue initial_queue, uint64_t initial_submission, VkSharingMode sharing_mode,
     xr_vector<uint32_t> sharing_queue_families, FrameSubmissionGraph::Pass initial_producer_pass, nvrhi::IBuffer* native_buffer)
 {
-    if (initial_submission && initial_producer_pass != FrameSubmissionGraph::InvalidPass)
+    if (initial_submission && initial_producer_pass != FrameSubmissionGraph::INVALID_PASS)
     {
         error = "Frame image graph: buffer import has both a submission token and a producer pass";
         return false;
     }
-    if (initial_producer_pass != FrameSubmissionGraph::InvalidPass &&
+    if (initial_producer_pass != FrameSubmissionGraph::INVALID_PASS &&
         (initial_use == BufferUse::Undefined || initial_use == BufferUse::HostWrite || initial_use == BufferUse::HostRead))
     {
         error = "Frame image graph: buffer producer pass has no queue-owned terminal use";
@@ -211,11 +211,11 @@ bool FrameImageGraph::import_buffer(VkBuffer buffer, VkDeviceSize offset, VkDevi
             existing.nvrhi_buffer = native_buffer;
     if (repeated != m_buffers.size())
     {
-        resource = { uint32_t(repeated), uint32_t(m_buffers[repeated].versions.size() - 1), generation_ };
+        resource = { uint32_t(repeated), uint32_t(m_buffers[repeated].versions.size() - 1), m_generation };
         error.clear();
         return true;
     }
-    resource = { uint32_t(m_buffers.size()), 0, generation_ };
+    resource = { uint32_t(m_buffers.size()), 0, m_generation };
     m_buffers.push_back({ buffer, offset, size, initial_use, initial_queue, initial_submission, initial_producer_pass, sharing_mode,
         std::move(sharing_queue_families), framegraph::ResourceVersionSequence{ true } });
     m_buffers.back().nvrhi_buffer = native_buffer;
@@ -234,9 +234,9 @@ bool FrameImageGraph::declare_buffer(const BufferDescription& description, Buffe
     buffer.versions = framegraph::ResourceVersionSequence{ false };
     buffer.size = description.size;
     buffer.transient_description = description;
-    buffer.initial_queue = default_queue_;
+    buffer.initial_queue = m_default_queue;
     m_buffers.push_back(std::move(buffer));
-    resource = { uint32_t(m_buffers.size() - 1), 0, generation_ };
+    resource = { uint32_t(m_buffers.size() - 1), 0, m_generation };
     error.clear();
     return true;
 }
@@ -328,7 +328,7 @@ void FrameImageGraph::bind_buffers(PendingBuffers& allocations, const ResourceLi
 
 VkBuffer FrameImageGraph::buffer_handle(BufferResource resource) const
 {
-    if (resource.generation != generation_ || resource.index >= m_buffers.size())
+    if (resource.generation != m_generation || resource.index >= m_buffers.size())
         return VK_NULL_HANDLE;
     const Buffer& buffer = m_buffers[resource.index];
     return resource.version < buffer.versions.size() ? buffer.buffer : VK_NULL_HANDLE;
@@ -389,7 +389,7 @@ void FrameImageGraph::retire_allocations(framegraph::ResourceRetirement& retirem
 bool FrameImageGraph::valid_buffer(Pass pass, BufferResource resource, xr_string& error) const
 {
     if (pass >= m_passes.size() ||
-        resource.generation != generation_ ||
+        resource.generation != m_generation ||
         resource.index >= m_buffers.size() ||
         m_buffers[resource.index].shared_slot ||
         resource.version >= m_buffers[resource.index].versions.size())
@@ -560,7 +560,7 @@ bool FrameImageGraph::write_buffer(Pass pass, BufferResource resource, BufferUse
         error = "Frame image graph: invalid buffer version write";
         return false;
     }
-    next = { resource.index, version, generation_ };
+    next = { resource.index, version, m_generation };
     m_passes[pass].buffer_writes.push_back({ next, use });
     return true;
 }
@@ -603,7 +603,7 @@ bool FrameImageGraph::read_write_buffer(Pass pass, BufferResource resource, Buff
         error = "Frame image graph: invalid buffer version read/write";
         return false;
     }
-    next = { resource.index, version, generation_ };
+    next = { resource.index, version, m_generation };
     m_passes[pass].buffer_writes.push_back({ next, use });
     return true;
 }
@@ -612,12 +612,12 @@ bool FrameImageGraph::import_image(VkImage image, const VkImageSubresourceRange&
     FrameSubmissionGraph::Queue initial_queue, uint64_t initial_submission, VkSharingMode sharing_mode, xr_vector<uint32_t> sharing_queue_families,
     ImageUse initial_use, FrameSubmissionGraph::Pass initial_producer_pass, nvrhi::ITexture* native_texture)
 {
-    if (initial_submission && initial_producer_pass != FrameSubmissionGraph::InvalidPass)
+    if (initial_submission && initial_producer_pass != FrameSubmissionGraph::INVALID_PASS)
     {
         error = "Frame image graph: image import has both a submission token and a producer pass";
         return false;
     }
-    if (initial_producer_pass != FrameSubmissionGraph::InvalidPass && initial_use == ImageUse::Undefined)
+    if (initial_producer_pass != FrameSubmissionGraph::INVALID_PASS && initial_use == ImageUse::Undefined)
     {
         error = "Frame image graph: image producer pass has no terminal use";
         return false;
@@ -684,11 +684,11 @@ bool FrameImageGraph::import_image(VkImage image, const VkImageSubresourceRange&
             existing.nvrhi_texture = native_texture;
     if (repeated != m_images.size())
     {
-        resource = { uint32_t(repeated), uint32_t(m_images[repeated].versions.size() - 1), generation_ };
+        resource = { uint32_t(repeated), uint32_t(m_images[repeated].versions.size() - 1), m_generation };
         error.clear();
         return true;
     }
-    resource = { uint32_t(m_images.size()), 0, generation_ };
+    resource = { uint32_t(m_images.size()), 0, m_generation };
     m_images.push_back({ image, range, initial_queue, initial_use, initial_submission, initial_producer_pass, sharing_mode, std::move(sharing_queue_families),
         framegraph::ResourceVersionSequence{ true } });
     m_images.back().nvrhi_texture = native_texture;
@@ -717,7 +717,7 @@ bool FrameImageGraph::declare_image(const VkImageCreateInfo& info, VkImageAspect
     Image image;
     image.versions = framegraph::ResourceVersionSequence{ false };
     image.range = { aspects, 0, info.mipLevels, 0, info.arrayLayers };
-    image.initial_queue = default_queue_;
+    image.initial_queue = m_default_queue;
     image.sharing_mode = info.sharingMode;
     if (info.queueFamilyIndexCount)
         image.sharing_queue_families.assign(info.pQueueFamilyIndices, info.pQueueFamilyIndices + info.queueFamilyIndexCount);
@@ -729,7 +729,7 @@ bool FrameImageGraph::declare_image(const VkImageCreateInfo& info, VkImageAspect
     image.transient_info = info;
     image.transient_info.pQueueFamilyIndices = nullptr;
     m_images.push_back(std::move(image));
-    resource = { uint32_t(m_images.size() - 1), 0, generation_ };
+    resource = { uint32_t(m_images.size() - 1), 0, m_generation };
     error.clear();
     return true;
 }
@@ -821,7 +821,7 @@ void FrameImageGraph::bind_images(PendingImages& allocations, const ResourceLife
 
 VkImage FrameImageGraph::image_handle(Resource resource) const
 {
-    if (resource.generation != generation_ || resource.index >= m_images.size())
+    if (resource.generation != m_generation || resource.index >= m_images.size())
         return VK_NULL_HANDLE;
     const Image& image = m_images[resource.index];
     return resource.version < image.versions.size() ? image.image : VK_NULL_HANDLE;
@@ -853,7 +853,7 @@ bool FrameImageGraph::materialize_resources(const AllocateBuffer& allocate_buffe
 
 FrameImageGraph::Pass FrameImageGraph::add_pass(pcstr name, Record record)
 {
-    return add_pass(name, default_queue_, std::move(record));
+    return add_pass(name, m_default_queue, std::move(record));
 }
 
 FrameImageGraph::Pass FrameImageGraph::add_pass(pcstr name, FrameSubmissionGraph::Queue queue, Record record)
@@ -865,7 +865,7 @@ FrameImageGraph::Pass FrameImageGraph::add_pass(pcstr name, FrameSubmissionGraph
 
 FrameImageGraph::Pass FrameImageGraph::add_checked_pass(pcstr name, CheckedRecord record)
 {
-    return add_checked_pass(name, default_queue_, std::move(record));
+    return add_checked_pass(name, m_default_queue, std::move(record));
 }
 
 FrameImageGraph::Pass FrameImageGraph::add_checked_pass(pcstr name, FrameSubmissionGraph::Queue queue, CheckedRecord record)
@@ -877,7 +877,7 @@ FrameImageGraph::Pass FrameImageGraph::add_checked_pass(pcstr name, FrameSubmiss
 
 FrameImageGraph::Pass FrameImageGraph::add_command_pass(pcstr name, CommandRecord record)
 {
-    return add_command_pass(name, default_queue_, std::move(record));
+    return add_command_pass(name, m_default_queue, std::move(record));
 }
 
 FrameImageGraph::Pass FrameImageGraph::add_command_pass(pcstr name, FrameSubmissionGraph::Queue queue, CommandRecord record)
@@ -889,7 +889,7 @@ FrameImageGraph::Pass FrameImageGraph::add_command_pass(pcstr name, FrameSubmiss
 
 FrameImageGraph::Pass FrameImageGraph::add_checked_command_pass(pcstr name, CheckedCommandRecord record)
 {
-    return add_checked_command_pass(name, default_queue_, std::move(record));
+    return add_checked_command_pass(name, m_default_queue, std::move(record));
 }
 
 FrameImageGraph::Pass FrameImageGraph::add_checked_command_pass(pcstr name, FrameSubmissionGraph::Queue queue, CheckedCommandRecord record)
@@ -920,7 +920,7 @@ bool FrameImageGraph::depends_on(Pass after, Pass before, xr_string& error)
 bool FrameImageGraph::valid(Pass pass, Resource resource, xr_string& error) const
 {
     if (pass >= m_passes.size() ||
-        resource.generation != generation_ ||
+        resource.generation != m_generation ||
         resource.index >= m_images.size() ||
         m_images[resource.index].shared_slot ||
         resource.version >= m_images[resource.index].versions.size())
@@ -1094,7 +1094,7 @@ bool FrameImageGraph::write(Pass pass, Resource resource, ImageUse use, Resource
         error = "Frame image graph: invalid image version write";
         return false;
     }
-    next = { resource.index, version, generation_ };
+    next = { resource.index, version, m_generation };
     m_passes[pass].writes.push_back({ next, use });
     return true;
 }
@@ -1151,7 +1151,7 @@ bool FrameImageGraph::write_render_pass(Pass pass, Resource resource, ImageUse a
         error = "Frame image graph: invalid render-pass version write";
         return false;
     }
-    next = { resource.index, version, generation_ };
+    next = { resource.index, version, m_generation };
     const bool discard_attachment = initial_use == ImageUse::Undefined;
     // The final layout does not change the depth writes into shader reads.
     // Keep the producer access for a later barrier or queue ownership release.
@@ -1202,7 +1202,7 @@ bool FrameImageGraph::read_write(Pass pass, Resource resource, Resource& next, x
         error = "Frame image graph: invalid image version read/write";
         return false;
     }
-    next = { resource.index, version, generation_ };
+    next = { resource.index, version, m_generation };
     m_passes[pass].writes.push_back({ next, use });
     return true;
 }
@@ -1327,7 +1327,7 @@ bool FrameImageGraph::validate_transient_usage(xr_string& error) const
 
 bool FrameImageGraph::allow_reuse(Resource resource)
 {
-    if (resource.generation != generation_ || resource.index >= m_images.size())
+    if (resource.generation != m_generation || resource.index >= m_images.size())
         return false;
     auto& image = m_images[resource.index];
     if (resource.version >= image.versions.size() || image.image || image.versions.imported())
@@ -1338,7 +1338,7 @@ bool FrameImageGraph::allow_reuse(Resource resource)
 
 bool FrameImageGraph::allow_reuse(BufferResource resource)
 {
-    if (resource.generation != generation_ || resource.index >= m_buffers.size())
+    if (resource.generation != m_generation || resource.index >= m_buffers.size())
         return false;
     auto& buffer = m_buffers[resource.index];
     if (resource.version >= buffer.versions.size() || buffer.buffer || buffer.versions.imported())
@@ -1349,7 +1349,7 @@ bool FrameImageGraph::allow_reuse(BufferResource resource)
 
 bool FrameImageGraph::retain(Resource resource, Retention reason)
 {
-    if (resource.generation != generation_ || resource.index >= m_images.size() || resource.version >= m_images[resource.index].versions.size())
+    if (resource.generation != m_generation || resource.index >= m_images.size() || resource.version >= m_images[resource.index].versions.size())
         return false;
     auto& image = m_images[resource.index];
     if (image.shared_slot)
@@ -1360,7 +1360,7 @@ bool FrameImageGraph::retain(Resource resource, Retention reason)
 
 bool FrameImageGraph::retain(BufferResource resource, Retention reason)
 {
-    if (resource.generation != generation_ || resource.index >= m_buffers.size() || resource.version >= m_buffers[resource.index].versions.size())
+    if (resource.generation != m_generation || resource.index >= m_buffers.size() || resource.version >= m_buffers[resource.index].versions.size())
         return false;
     auto& buffer = m_buffers[resource.index];
     if (buffer.shared_slot)
@@ -1614,13 +1614,13 @@ bool FrameImageGraph::generate_submission_groups(FrameSubmissionGraph& submissio
         return false;
 
     FrameSubmissionGraph candidate_submissions = submissions;
-    xr_vector<FrameSubmissionGraph::Pass> candidate_mapping(m_passes.size(), FrameSubmissionGraph::InvalidPass);
-    std::array<FrameSubmissionGraph::Pass, 3> last_submission_for_queue{ FrameSubmissionGraph::InvalidPass, FrameSubmissionGraph::InvalidPass,
-        FrameSubmissionGraph::InvalidPass };
+    xr_vector<FrameSubmissionGraph::Pass> candidate_mapping(m_passes.size(), FrameSubmissionGraph::INVALID_PASS);
+    std::array<FrameSubmissionGraph::Pass, 3> last_submission_for_queue{ FrameSubmissionGraph::INVALID_PASS, FrameSubmissionGraph::INVALID_PASS,
+        FrameSubmissionGraph::INVALID_PASS };
     for (QueueGroup& group : candidate_groups)
     {
         const uint32_t family = queue_family_for_queue(group.queue);
-        if (family == VK_QUEUE_FAMILY_IGNORED || family == FrameSubmissionGraph::InvalidQueueFamily)
+        if (family == VK_QUEUE_FAMILY_IGNORED || family == FrameSubmissionGraph::INVALID_QUEUE_FAMILY)
         {
             error = "Frame image graph: queue family is unavailable for generated " + group.name;
             return false;
@@ -1629,7 +1629,7 @@ bool FrameImageGraph::generate_submission_groups(FrameSubmissionGraph& submissio
         const auto submission = candidate_submissions.add_pass(group.name.c_str(), group.queue, family);
         group.submission = submission;
         const size_t queue_index = static_cast<size_t>(group.queue);
-        if (last_submission_for_queue[queue_index] != FrameSubmissionGraph::InvalidPass &&
+        if (last_submission_for_queue[queue_index] != FrameSubmissionGraph::INVALID_PASS &&
             !candidate_submissions.depends_on(submission, last_submission_for_queue[queue_index], error))
             return false;
         last_submission_for_queue[queue_index] = submission;
@@ -1639,7 +1639,7 @@ bool FrameImageGraph::generate_submission_groups(FrameSubmissionGraph& submissio
 
     const SubmissionForPass map_pass = [&candidate_mapping](Pass pass)
     {
-        return pass < candidate_mapping.size() ? candidate_mapping[pass] : FrameSubmissionGraph::InvalidPass;
+        return pass < candidate_mapping.size() ? candidate_mapping[pass] : FrameSubmissionGraph::INVALID_PASS;
     };
     if (!connect_submission_dependencies(candidate_submissions, map_pass, error, ProducerHandoffMode::DeferToGeneratedGroups) ||
         !add_generated_ownership_transfers(candidate_submissions, candidate_groups, candidate_mapping, queue_family_for_queue, error))
@@ -1654,8 +1654,8 @@ bool FrameImageGraph::generate_submission_groups(FrameSubmissionGraph& submissio
     std::stable_sort(candidate_groups.begin(), candidate_groups.end(),
         [&candidate_mapping, &submission_rank](const QueueGroup& first, const QueueGroup& second)
         {
-            const auto first_submission = first.submission != FrameSubmissionGraph::InvalidPass ? first.submission : candidate_mapping[first.passes.front()];
-            const auto second_submission = second.submission != FrameSubmissionGraph::InvalidPass ? second.submission : candidate_mapping[second.passes.front()];
+            const auto first_submission = first.submission != FrameSubmissionGraph::INVALID_PASS ? first.submission : candidate_mapping[first.passes.front()];
+            const auto second_submission = second.submission != FrameSubmissionGraph::INVALID_PASS ? second.submission : candidate_mapping[second.passes.front()];
             return submission_rank[first_submission] < submission_rank[second_submission];
         });
 
@@ -1682,7 +1682,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
     for (uint32_t group_index = 0; group_index < groups.size(); ++group_index)
     {
         const QueueGroup& group = groups[group_index];
-        if (group.queue_family == FrameSubmissionGraph::InvalidQueueFamily)
+        if (group.queue_family == FrameSubmissionGraph::INVALID_QUEUE_FAMILY)
         {
             error = "Frame image graph: generated queue group has no queue family";
             return false;
@@ -1707,7 +1707,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
 
     const auto family_for_pass = [&](Pass pass)
     {
-        return pass < group_for_pass.size() ? groups[group_for_pass[pass]].queue_family : FrameSubmissionGraph::InvalidQueueFamily;
+        return pass < group_for_pass.size() ? groups[group_for_pass[pass]].queue_family : FrameSubmissionGraph::INVALID_QUEUE_FAMILY;
     };
     const auto validate_concurrent_families =
         [&](VkSharingMode sharing_mode, const xr_vector<uint32_t>& sharing_queue_families, const xr_set<uint32_t>& families, pcstr kind, size_t resource_index)
@@ -1728,7 +1728,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
     {
         const FrameSubmissionGraph::Pass source_submission = submission_for_pass[source];
         const FrameSubmissionGraph::Pass destination_submission = submission_for_pass[destination];
-        if (source_submission == FrameSubmissionGraph::InvalidPass || destination_submission == FrameSubmissionGraph::InvalidPass)
+        if (source_submission == FrameSubmissionGraph::INVALID_PASS || destination_submission == FrameSubmissionGraph::INVALID_PASS)
         {
             error = "Frame image graph: exclusive ownership chain maps to no submission";
             return false;
@@ -1769,7 +1769,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
             group.queue_family = source_family;
             group.external_submission = source_submission;
             group.submission = submissions.add_pass(group.name.c_str(), source_queue, source_family);
-            if (source_producer_pass != FrameSubmissionGraph::InvalidPass)
+            if (source_producer_pass != FrameSubmissionGraph::INVALID_PASS)
             {
                 if (submissions.queue(source_producer_pass) != source_queue || submissions.queue_family(source_producer_pass) != source_family)
                 {
@@ -1794,7 +1794,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
         release_group.ownership_releases.push_back(transfer);
         groups[group_for_pass[first_use]].ownership_acquires.push_back(transfer);
         const FrameSubmissionGraph::Pass destination_submission = submission_for_pass[first_use];
-        if (destination_submission == FrameSubmissionGraph::InvalidPass || !submissions.depends_on(destination_submission, release_group.submission, error))
+        if (destination_submission == FrameSubmissionGraph::INVALID_PASS || !submissions.depends_on(destination_submission, release_group.submission, error))
             return false;
         for (Pass consumer : initial_consumers)
         {
@@ -1805,7 +1805,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
             }
             const FrameSubmissionGraph::Pass consumer_submission = submission_for_pass[consumer];
             if (source_submission &&
-                consumer_submission != FrameSubmissionGraph::InvalidPass &&
+                consumer_submission != FrameSubmissionGraph::INVALID_PASS &&
                 !submissions.remove_dependency_on_submission(consumer_submission, source_queue, source_submission, error))
                 return false;
         }
@@ -1929,20 +1929,20 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
                     xr_set<uint32_t> families;
                     for (const ImagePassUse& access : accesses)
                         families.insert(family_for_pass(access.pass));
-                    const bool has_initial_producer = initial.initial_submission || initial.initial_producer_pass != FrameSubmissionGraph::InvalidPass;
+                    const bool has_initial_producer = initial.initial_submission || initial.initial_producer_pass != FrameSubmissionGraph::INVALID_PASS;
                     if (has_initial_producer || initial.initial_use != ImageUse::Undefined)
                     {
-                        const uint32_t initial_family = initial.initial_producer_pass != FrameSubmissionGraph::InvalidPass ?
+                        const uint32_t initial_family = initial.initial_producer_pass != FrameSubmissionGraph::INVALID_PASS ?
                             submissions.queue_family(initial.initial_producer_pass) :
                             queue_family_for_queue(initial.initial_queue);
-                        if (initial.initial_producer_pass != FrameSubmissionGraph::InvalidPass &&
+                        if (initial.initial_producer_pass != FrameSubmissionGraph::INVALID_PASS &&
                             submissions.queue(initial.initial_producer_pass) != initial.initial_queue)
                         {
                             error = "Frame image graph: initial image producer queue does not "
                                     "match its import metadata";
                             return false;
                         }
-                        if (initial_family == FrameSubmissionGraph::InvalidQueueFamily || initial_family == VK_QUEUE_FAMILY_IGNORED)
+                        if (initial_family == FrameSubmissionGraph::INVALID_QUEUE_FAMILY || initial_family == VK_QUEUE_FAMILY_IGNORED)
                         {
                             error = "Frame image graph: initial queue family is unavailable for image " + xr_to_string(active_resources.front());
                             return false;
@@ -1954,7 +1954,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
                     if (initial.sharing_mode == VK_SHARING_MODE_CONCURRENT || families.size() < 2)
                         continue;
 
-                    const uint32_t initial_family = initial.initial_producer_pass != FrameSubmissionGraph::InvalidPass ?
+                    const uint32_t initial_family = initial.initial_producer_pass != FrameSubmissionGraph::INVALID_PASS ?
                         submissions.queue_family(initial.initial_producer_pass) :
                         queue_family_for_queue(initial.initial_queue);
                     if (has_initial_producer && family_for_pass(accesses.front().pass) != initial_family)
@@ -2092,19 +2092,19 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
             xr_set<uint32_t> families;
             for (const BufferPassUse& access : accesses)
                 families.insert(family_for_pass(access.pass));
-            const bool has_initial_producer = initial.initial_submission || initial.initial_producer_pass != FrameSubmissionGraph::InvalidPass;
+            const bool has_initial_producer = initial.initial_submission || initial.initial_producer_pass != FrameSubmissionGraph::INVALID_PASS;
             if (has_initial_producer || !host_initial_use)
             {
-                const uint32_t initial_family = initial.initial_producer_pass != FrameSubmissionGraph::InvalidPass ?
+                const uint32_t initial_family = initial.initial_producer_pass != FrameSubmissionGraph::INVALID_PASS ?
                     submissions.queue_family(initial.initial_producer_pass) :
                     queue_family_for_queue(initial.initial_queue);
-                if (initial.initial_producer_pass != FrameSubmissionGraph::InvalidPass &&
+                if (initial.initial_producer_pass != FrameSubmissionGraph::INVALID_PASS &&
                     submissions.queue(initial.initial_producer_pass) != initial.initial_queue)
                 {
                     error = "Frame image graph: initial buffer producer queue does not match its import metadata";
                     return false;
                 }
-                if (initial_family == FrameSubmissionGraph::InvalidQueueFamily || initial_family == VK_QUEUE_FAMILY_IGNORED)
+                if (initial_family == FrameSubmissionGraph::INVALID_QUEUE_FAMILY || initial_family == VK_QUEUE_FAMILY_IGNORED)
                 {
                     error = "Frame image graph: initial queue family is unavailable for buffer " + xr_to_string(active_resources.front());
                     return false;
@@ -2116,7 +2116,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
             if (initial.sharing_mode == VK_SHARING_MODE_CONCURRENT || families.size() < 2)
                 continue;
 
-            const uint32_t initial_family = initial.initial_producer_pass != FrameSubmissionGraph::InvalidPass ?
+            const uint32_t initial_family = initial.initial_producer_pass != FrameSubmissionGraph::INVALID_PASS ?
                 submissions.queue_family(initial.initial_producer_pass) :
                 queue_family_for_queue(initial.initial_queue);
             if (has_initial_producer && family_for_pass(accesses.front().pass) != initial_family)
@@ -2206,7 +2206,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
     for (Pass producer = 0; producer < edges.size(); ++producer)
     {
         const FrameSubmissionGraph::Pass source = submission_for_pass(producer);
-        if (source != FrameSubmissionGraph::InvalidPass && submissions.queue(source) != m_passes[producer].queue)
+        if (source != FrameSubmissionGraph::INVALID_PASS && submissions.queue(source) != m_passes[producer].queue)
         {
             error = "Frame image graph: pass queue does not match its mapped submission";
             return false;
@@ -2214,12 +2214,12 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
         for (Pass consumer : edges[producer])
         {
             const FrameSubmissionGraph::Pass destination = submission_for_pass(consumer);
-            if (destination != FrameSubmissionGraph::InvalidPass && submissions.queue(destination) != m_passes[consumer].queue)
+            if (destination != FrameSubmissionGraph::INVALID_PASS && submissions.queue(destination) != m_passes[consumer].queue)
             {
                 error = "Frame image graph: pass queue does not match its mapped submission";
                 return false;
             }
-            if (source == FrameSubmissionGraph::InvalidPass || destination == FrameSubmissionGraph::InvalidPass || source == destination)
+            if (source == FrameSubmissionGraph::INVALID_PASS || destination == FrameSubmissionGraph::INVALID_PASS || source == destination)
                 continue;
             if (!submissions.depends_on(destination, source, error))
                 return false;
@@ -2228,7 +2228,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
     const auto add_external_wait = [&](Pass pass, FrameSubmissionGraph::Queue queue, uint64_t submission)
     {
         const FrameSubmissionGraph::Pass consumer = submission_for_pass(pass);
-        if (consumer == FrameSubmissionGraph::InvalidPass)
+        if (consumer == FrameSubmissionGraph::INVALID_PASS)
         {
             error = "Frame image graph: an imported resource with an external producer maps to no submission";
             return false;
@@ -2244,12 +2244,12 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
                                        const xr_vector<uint32_t>& sharing_queue_families)
     {
         const FrameSubmissionGraph::Pass consumer = submission_for_pass(pass);
-        if (consumer == FrameSubmissionGraph::InvalidPass)
+        if (consumer == FrameSubmissionGraph::INVALID_PASS)
         {
             error = "Frame image graph: an imported resource with an in-frame producer maps to no submission";
             return false;
         }
-        if (producer == FrameSubmissionGraph::InvalidPass)
+        if (producer == FrameSubmissionGraph::INVALID_PASS)
             return true;
         if (submissions.queue(producer) != producer_queue)
         {
@@ -2260,7 +2260,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
             return true;
         const uint32_t producer_family = submissions.queue_family(producer);
         const uint32_t consumer_family = submissions.queue_family(consumer);
-        if (producer_family != FrameSubmissionGraph::InvalidQueueFamily && consumer_family != FrameSubmissionGraph::InvalidQueueFamily)
+        if (producer_family != FrameSubmissionGraph::INVALID_QUEUE_FAMILY && consumer_family != FrameSubmissionGraph::INVALID_QUEUE_FAMILY)
         {
             if (sharing_mode == VK_SHARING_MODE_EXCLUSIVE && producer_family != consumer_family)
             {
@@ -2288,7 +2288,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
     };
     for (const Image& image : m_images)
     {
-        if (image.initial_producer_pass != FrameSubmissionGraph::InvalidPass)
+        if (image.initial_producer_pass != FrameSubmissionGraph::INVALID_PASS)
         {
             for (Pass reader : image.versions.front().readers)
                 if (!add_in_graph_wait(reader, image.initial_producer_pass, image.initial_queue, image.sharing_mode, image.sharing_queue_families))
@@ -2307,7 +2307,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
     }
     for (const Buffer& buffer : m_buffers)
     {
-        if (buffer.initial_producer_pass != FrameSubmissionGraph::InvalidPass)
+        if (buffer.initial_producer_pass != FrameSubmissionGraph::INVALID_PASS)
         {
             for (Pass reader : buffer.versions.front().readers)
                 if (!add_in_graph_wait(reader, buffer.initial_producer_pass, buffer.initial_queue, buffer.sharing_mode, buffer.sharing_queue_families))
@@ -2342,7 +2342,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
     }
     const SubmissionForPass submission_for_pass = [&](Pass pass)
     {
-        return pass < m_passes.size() ? submission_for_queue(m_passes[pass].queue) : FrameSubmissionGraph::InvalidPass;
+        return pass < m_passes.size() ? submission_for_queue(m_passes[pass].queue) : FrameSubmissionGraph::INVALID_PASS;
     };
     return connect_submission_dependencies(submissions, submission_for_pass, queue_family_for_queue, error);
 }
@@ -2359,12 +2359,12 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
     const auto queue_family_for_pass = [&](Pass pass)
     {
         if (pass >= m_passes.size())
-            return FrameSubmissionGraph::InvalidQueueFamily;
+            return FrameSubmissionGraph::INVALID_QUEUE_FAMILY;
         const FrameSubmissionGraph::Pass submission = submission_for_pass(pass);
-        if (submission != FrameSubmissionGraph::InvalidPass)
+        if (submission != FrameSubmissionGraph::INVALID_PASS)
         {
             const uint32_t family = submissions.queue_family(submission);
-            if (family != FrameSubmissionGraph::InvalidQueueFamily)
+            if (family != FrameSubmissionGraph::INVALID_QUEUE_FAMILY)
                 return family;
         }
         return queue_family_for_queue(m_passes[pass].queue);
@@ -2390,7 +2390,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
         const auto include_pass = [&](Pass pass)
         {
             const uint32_t family = queue_family_for_pass(pass);
-            if (family == VK_QUEUE_FAMILY_IGNORED || family == FrameSubmissionGraph::InvalidQueueFamily)
+            if (family == VK_QUEUE_FAMILY_IGNORED || family == FrameSubmissionGraph::INVALID_QUEUE_FAMILY)
             {
                 error = "Frame image graph: queue family is unavailable for " + xr_string(resource_kind) + " " + xr_to_string(resource_index);
                 return false;
@@ -2398,7 +2398,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
             families.insert(family);
             return true;
         };
-        if ((initial_submission || initial_producer_pass != FrameSubmissionGraph::InvalidPass) && !include_queue(initial_queue))
+        if ((initial_submission || initial_producer_pass != FrameSubmissionGraph::INVALID_PASS) && !include_queue(initial_queue))
             return false;
         for (const Version& version : versions)
         {
@@ -2466,7 +2466,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
                 const auto include_pass = [&](Pass pass)
                 {
                     const uint32_t family = queue_family_for_pass(pass);
-                    if (family == VK_QUEUE_FAMILY_IGNORED || family == FrameSubmissionGraph::InvalidQueueFamily)
+                    if (family == VK_QUEUE_FAMILY_IGNORED || family == FrameSubmissionGraph::INVALID_QUEUE_FAMILY)
                     {
                         error = "Frame image graph: queue family is unavailable for overlapping image subresources";
                         return false;
@@ -2474,7 +2474,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
                     families.insert(family);
                     return true;
                 };
-                if ((image.initial_submission || image.initial_producer_pass != FrameSubmissionGraph::InvalidPass) && !include_queue(image.initial_queue))
+                if ((image.initial_submission || image.initial_producer_pass != FrameSubmissionGraph::INVALID_PASS) && !include_queue(image.initial_queue))
                     return false;
                 for (const Version& version : image.versions)
                 {
@@ -2528,7 +2528,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
                 const auto include_pass = [&](Pass pass)
                 {
                     const uint32_t family = queue_family_for_pass(pass);
-                    if (family == VK_QUEUE_FAMILY_IGNORED || family == FrameSubmissionGraph::InvalidQueueFamily)
+                    if (family == VK_QUEUE_FAMILY_IGNORED || family == FrameSubmissionGraph::INVALID_QUEUE_FAMILY)
                     {
                         error = "Frame image graph: queue family is unavailable for overlapping buffer ranges";
                         return false;
@@ -2536,7 +2536,7 @@ bool FrameImageGraph::connect_submission_dependencies(FrameSubmissionGraph& subm
                     families.insert(family);
                     return true;
                 };
-                if ((buffer.initial_submission || buffer.initial_producer_pass != FrameSubmissionGraph::InvalidPass) && !include_queue(buffer.initial_queue))
+                if ((buffer.initial_submission || buffer.initial_producer_pass != FrameSubmissionGraph::INVALID_PASS) && !include_queue(buffer.initial_queue))
                     return false;
                 for (const Version& version : buffer.versions)
                 {
@@ -2681,7 +2681,7 @@ bool FrameImageGraph::execute_group(const QueueGroup& group, VkCommandBuffer com
             error = "Frame image graph: command group contains an invalid pass";
             return false;
         }
-    if (group.queue_family == FrameSubmissionGraph::InvalidQueueFamily && (!group.ownership_releases.empty() || !group.ownership_acquires.empty()))
+    if (group.queue_family == FrameSubmissionGraph::INVALID_QUEUE_FAMILY && (!group.ownership_releases.empty() || !group.ownership_acquires.empty()))
     {
         error = "Frame image graph: command group has no queue-family ownership metadata";
         return false;
@@ -2917,10 +2917,10 @@ bool FrameImageGraph::execute_internal(VkCommandBuffer command, ImageStateTracke
                     segment.use = transfer.destination_buffer_use;
                     segment.queue = recording_queue;
                     segment.queue_family = transfer.destination_family;
-                    segment.pending_destination_family = FrameSubmissionGraph::InvalidQueueFamily;
+                    segment.pending_destination_family = FrameSubmissionGraph::INVALID_QUEUE_FAMILY;
                 }
             }
-            else if (segment.pending_destination_family != FrameSubmissionGraph::InvalidQueueFamily)
+            else if (segment.pending_destination_family != FrameSubmissionGraph::INVALID_QUEUE_FAMILY)
             {
                 error = "Frame image graph: buffer access is missing its ownership acquire";
                 return false;
@@ -3037,11 +3037,11 @@ bool FrameImageGraph::execute_internal(VkCommandBuffer command, ImageStateTracke
                     error = "Frame image graph: buffer ownership release range does not match tracked segments";
                     return false;
                 }
-                if (segment.queue_family == FrameSubmissionGraph::InvalidQueueFamily && segment.queue == selected_group->queue)
+                if (segment.queue_family == FrameSubmissionGraph::INVALID_QUEUE_FAMILY && segment.queue == selected_group->queue)
                     segment.queue_family = transfer.source_family;
                 if (segment.use != transfer.source_buffer_use ||
                     segment.queue_family != transfer.source_family ||
-                    segment.pending_destination_family != FrameSubmissionGraph::InvalidQueueFamily)
+                    segment.pending_destination_family != FrameSubmissionGraph::INVALID_QUEUE_FAMILY)
                 {
                     error = "Frame image graph: buffer release source state does not match its tracked state";
                     return false;

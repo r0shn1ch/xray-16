@@ -18,7 +18,7 @@ class VulkanGameDevice;
 class VulkanEnvironmentRender final : public IEnvironmentRender
 {
 public:
-    explicit VulkanEnvironmentRender(VulkanGameDevice& device) : device_(device) {}
+    explicit VulkanEnvironmentRender(VulkanGameDevice& device) : m_device(device) {}
 
     ~VulkanEnvironmentRender() override
     {
@@ -35,7 +35,7 @@ public:
 
     particles_systems::library_interface const& particles_systems_library() override
     {
-        return particles_;
+        return m_particles;
     }
 
 public:
@@ -55,21 +55,21 @@ public:
         void clear();
 
     private:
-        ParticleCatalog catalog_;
-        xr_vector<shared_str> ids_;
-        xr_vector<xr_unique_ptr<particles_systems::PS::CPGDef>> definitions_;
-        xr_vector<particles_systems::PS::CPGDef const*> pointers_;
+        ParticleCatalog m_catalog;
+        xr_vector<shared_str> m_ids;
+        xr_vector<xr_unique_ptr<particles_systems::PS::CPGDef>> m_definitions;
+        xr_vector<particles_systems::PS::CPGDef const*> m_pointers;
     };
 
 private:
-    Library particles_;
-    VulkanGameDevice& device_;
+    Library m_particles;
+    VulkanGameDevice& m_device;
     bool prepare_weather(const std::array<VkImageView, 6>& views);
     void release_weather();
-    WeatherTextures requested_{};
-    WeatherTextures weather_{};
-    VkDescriptorSet weather_set_{};
-    WeatherLighting lighting_{};
-    bool weather_error_reported_{};
+    WeatherTextures m_requested{};
+    WeatherTextures m_weather{};
+    VkDescriptorSet m_weather_set{};
+    WeatherLighting m_lighting{};
+    bool m_weather_error_reported{};
 };
 } // namespace xray::render::vulkan

@@ -30,25 +30,25 @@ public:
 
     VkDeviceSize capacity() const
     {
-        return staging_.size();
+        return m_staging.size();
     }
 
     VkBuffer staging_buffer() const
     {
-        return staging_.handle();
+        return m_staging.handle();
     }
 
     nvrhi::IBuffer* nvrhi_staging_buffer() const
     {
-        return nvrhi_staging_.Get();
+        return m_nvrhi_staging.Get();
     }
 
     void destroy();
 
 private:
-    BufferResource staging_;
-    nvrhi::BufferHandle nvrhi_staging_;
-    PFN_vkCmdCopyBuffer copy_{};
-    PFN_vkCmdPipelineBarrier barrier_{};
+    BufferResource m_staging;
+    nvrhi::BufferHandle m_nvrhi_staging;
+    PFN_vkCmdCopyBuffer m_copy{};
+    PFN_vkCmdPipelineBarrier m_barrier{};
 };
 } // namespace xray::render::vulkan

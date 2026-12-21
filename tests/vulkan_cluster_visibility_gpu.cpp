@@ -241,7 +241,7 @@ int main(int argc, char** argv)
     const auto first_packet = visibility.compact_offset(0, 0);
     const auto second_packet = visibility.compact_offset(0, 2);
     require(first_packet == visibility.command_offset(visibility.shadow_capacity(0) + 1, 0) &&
-            second_packet == first_packet + sizeof(uint32_t) + 2 * ClusterVisibility::CompactEntryBytes &&
+            second_packet == first_packet + sizeof(uint32_t) + 2 * ClusterVisibility::COMPACT_ENTRY_BYTES &&
             visibility.compact_offset(0, 1) == VK_WHOLE_SIZE &&
             visibility.command_buffer(0) != visibility.command_buffer(1) &&
             visibility.compact_offset(1, 0) != VK_WHOLE_SIZE,
@@ -251,7 +251,7 @@ int main(int argc, char** argv)
     BufferResource depth_upload;
     FrameImagePool hiz_pool;
     HiZSampling hiz_sampling{ fixture.device };
-    const VkDeviceSize readback_bytes = second_packet + sizeof(uint32_t) + 2 * ClusterVisibility::CompactEntryBytes;
+    const VkDeviceSize readback_bytes = second_packet + sizeof(uint32_t) + 2 * ClusterVisibility::COMPACT_ENTRY_BYTES;
     require(readback.initialize(fixture.device, readback_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, buffers, error),
         error);
@@ -336,7 +336,7 @@ int main(int argc, char** argv)
             {
                 VkDrawIndexedIndirectCommand draw{};
                 uint32_t source{};
-                static_assert(ClusterVisibility::CompactStride == sizeof(draw));
+                static_assert(ClusterVisibility::COMPACT_STRIDE == sizeof(draw));
                 const auto entry = offset + sizeof(count) + j * sizeof(draw);
                 const auto ids = offset + sizeof(count) + 2 * sizeof(draw);
                 require(readback.read(entry, &draw, sizeof(draw), error) && readback.read(ids + j * sizeof(source), &source, sizeof(source), error), error);

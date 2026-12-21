@@ -301,10 +301,10 @@ int main()
     assert(generated.asynchronous_copy_available && generated.semaphore_handoff);
     assert(generated.previous_graphics_submission == 77);
     assert(!generated.submission_graph && !generated.request_submission_command_buffer);
-    assert(generated.compute_submission_pass == FrameSubmissionGraph::InvalidPass);
-    assert(generated.graphics_prepass_pass == FrameSubmissionGraph::InvalidPass);
-    assert(generated.graphics_continuation_pass == FrameSubmissionGraph::InvalidPass);
-    assert(generated.geometry_motion_submission_pass == FrameSubmissionGraph::InvalidPass);
+    assert(generated.compute_submission_pass == FrameSubmissionGraph::INVALID_PASS);
+    assert(generated.graphics_prepass_pass == FrameSubmissionGraph::INVALID_PASS);
+    assert(generated.graphics_continuation_pass == FrameSubmissionGraph::INVALID_PASS);
+    assert(generated.geometry_motion_submission_pass == FrameSubmissionGraph::INVALID_PASS);
     assert(!generated.ray_visibility_submission_pass);
 
     const auto copy_recording = make_frame_recording_context(source, handle<VkCommandBuffer>(301), VK_NULL_HANDLE, VK_NULL_HANDLE, generated_extent, 0, {},

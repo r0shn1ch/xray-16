@@ -16,20 +16,20 @@ class UploadListCache
 public:
     nvrhi::CommandListHandle take()
     {
-        std::lock_guard lock(mutex_);
-        return std::move(idle_);
+        std::lock_guard lock(m_mutex);
+        return std::move(m_idle);
     }
 
     void recycle(nvrhi::CommandListHandle list)
     {
-        std::lock_guard lock(mutex_);
-        if (!idle_)
-            idle_ = std::move(list);
+        std::lock_guard lock(m_mutex);
+        if (!m_idle)
+            m_idle = std::move(list);
     }
 
 private:
-    std::mutex mutex_;
-    nvrhi::CommandListHandle idle_;
+    std::mutex m_mutex;
+    nvrhi::CommandListHandle m_idle;
 };
 
 inline UploadTimeline upload_timeline(nvrhi::IDevice* device, VkDevice native, PFN_vkGetDeviceProcAddr get)
@@ -68,14 +68,14 @@ public:
             try
             {
                 if (vk.timeline.lists)
-                    list_ = vk.timeline.lists->take();
-                if (!list_)
-                    list_ = vk.timeline.owner->createCommandList();
-                if (!list_)
+                    m_list = vk.timeline.lists->take();
+                if (!m_list)
+                    m_list = vk.timeline.owner->createCommandList();
+                if (!m_list)
                     return false;
-                list_->open();
-                list_->setEnableAutomaticBarriers(false);
-                command = static_cast<VkCommandBuffer>(list_->getNativeObject(nvrhi::ObjectTypes::VK_CommandBuffer).pointer);
+                m_list->open();
+                m_list->setEnableAutomaticBarriers(false);
+                command = static_cast<VkCommandBuffer>(m_list->getNativeObject(nvrhi::ObjectTypes::VK_CommandBuffer).pointer);
                 return command != VK_NULL_HANDLE;
             }
             catch (...)
@@ -100,11 +100,11 @@ public:
     template <class Dispatch>
     VkResult end(const Dispatch& vk, VkCommandBuffer command)
     {
-        if (!list_)
+        if (!m_list)
             return vk.end_command_buffer(command);
         try
         {
-            list_->close();
+            m_list->close();
         }
         catch (...)
         {
@@ -115,17 +115,17 @@ public:
 
     nvrhi::ICommandList* list() const
     {
-        return list_.Get();
+        return m_list.Get();
     }
 
     template <class Dispatch>
     VkResult submit(VkQueue queue, const Dispatch& vk, VkCommandBuffer command, VkFence fence, uint64_t& serial)
     {
-        if (list_)
+        if (m_list)
         {
             try
             {
-                serial = vk.timeline.owner->executeCommandList(list_);
+                serial = vk.timeline.owner->executeCommandList(m_list);
             }
             catch (const NvrhiDeviceLost&)
             {
@@ -138,7 +138,7 @@ public:
             if (!serial)
                 return VK_ERROR_UNKNOWN;
             if (vk.timeline.lists)
-                vk.timeline.lists->recycle(std::move(list_));
+                vk.timeline.lists->recycle(std::move(m_list));
             return VK_SUCCESS;
         }
         VkSubmitInfo info{};
@@ -149,7 +149,7 @@ public:
     }
 
 private:
-    nvrhi::CommandListHandle list_;
+    nvrhi::CommandListHandle m_list;
 };
 
 inline void retire_upload_commands(const UploadTimeline& timeline)
@@ -217,26 +217,26 @@ public:
     {
         if (!upload.serial)
             return vk.get_fence_status(device, upload.fence);
-        if (!queried_)
+        if (!m_queried)
         {
-            result_ = vk.timeline.counter(device, vk.timeline.semaphore, &completed_);
-            queried_ = true;
+            m_result = vk.timeline.counter(device, vk.timeline.semaphore, &m_completed);
+            m_queried = true;
         }
-        if (result_ != VK_SUCCESS)
-            return result_;
-        if (upload.serial > completed_)
+        if (m_result != VK_SUCCESS)
+            return m_result;
+        if (upload.serial > m_completed)
             return VK_NOT_READY;
-        if (!retired_)
+        if (!m_retired)
         {
             retire_upload_commands(vk.timeline);
-            retired_ = true;
+            m_retired = true;
         }
         return VK_SUCCESS;
     }
 
 private:
-    VkResult result_{ VK_SUCCESS };
-    uint64_t completed_{};
-    bool queried_{}, retired_{};
+    VkResult m_result{ VK_SUCCESS };
+    uint64_t m_completed{};
+    bool m_queried{}, m_retired{};
 };
 } // namespace xray::render::vulkan

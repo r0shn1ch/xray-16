@@ -248,11 +248,11 @@ int main()
     padded_result.destroy();
 
     fence_status = VK_NOT_READY;
-    xr_vector<BufferResource> bounded_results(MaxPendingBufferUploads + 1);
+    xr_vector<BufferResource> bounded_results(MAX_PENDING_BUFFER_UPLOADS + 1);
     const auto retired_before_bound = destroyed_fences;
     for (auto& buffer : bounded_results)
         assert(upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, buffer, pending, error));
-    assert(pending.size() == MaxPendingBufferUploads && destroyed_fences == retired_before_bound + 1);
+    assert(pending.size() == MAX_PENDING_BUFFER_UPLOADS && destroyed_fences == retired_before_bound + 1);
     fence_status = VK_SUCCESS;
     assert(wait_for_buffer_uploads(device, pool, dispatch, pending));
     for (auto& buffer : bounded_results)
@@ -262,11 +262,11 @@ int main()
     for (size_t i = 0; i + 1 < bounded_results.size(); ++i)
         assert(upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, bounded_results[i], pending,
             error));
-    assert(pending.size() == MaxPendingBufferUploads);
+    assert(pending.size() == MAX_PENDING_BUFFER_UPLOADS);
     wait_result = VK_ERROR_DEVICE_LOST;
     BufferResource failed_wait_result;
     assert(!upload_buffer(device, queue, pool, memory, dispatch, source, sizeof(source), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, failed_wait_result, pending, error));
-    assert(!failed_wait_result.handle() && pending.size() == MaxPendingBufferUploads && error.find("fence wait failed") != xr_string::npos);
+    assert(!failed_wait_result.handle() && pending.size() == MAX_PENDING_BUFFER_UPLOADS && error.find("fence wait failed") != xr_string::npos);
     wait_result = VK_SUCCESS;
     fence_status = VK_SUCCESS;
     assert(wait_for_buffer_uploads(device, pool, dispatch, pending));

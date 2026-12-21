@@ -37,7 +37,7 @@ public:
 
     void set_distortion(bool enabled)
     {
-        distortion_ = enabled;
+        m_distortion = enabled;
     }
 
     bool has_distortion() const;
@@ -45,17 +45,17 @@ public:
 
     VulkanUIShader* current_shader() const
     {
-        return shader_;
+        return m_shader;
     }
 
     u32 draw_calls() const
     {
-        return static_cast<u32>(batches_.size());
+        return static_cast<u32>(m_batches.size());
     }
 
     u32 triangles() const
     {
-        return static_cast<u32>(indices_.size() / 3);
+        return static_cast<u32>(m_indices.size() / 3);
     }
 
     void CreateUIGeom() override;
@@ -99,33 +99,33 @@ private:
     void add_line(u32 a, u32 b);
     void add_triangle(u32 a, u32 b, u32 c);
 
-    VkDevice device_{};
-    VkPhysicalDeviceMemoryProperties memory_{};
-    BufferResourceDispatch dispatch_{};
-    const ScenePass* pass_{};
-    UiDescriptorLeases leases_;
-    std::array<FrameBuffers, FrameContext::FramesInFlight> frames_{};
-    xr_vector<UiVertex> vertices_;
-    xr_vector<Fvector> world_positions_;
-    xr_vector<u8> visible_;
-    xr_vector<u32> indices_;
-    xr_vector<Batch> batches_;
-    u64 revision_{};
-    VkDescriptorSet texture_{};
-    VulkanUIShader* shader_{};
-    VkRect2D scissor_{};
-    bool has_scissor_{};
-    ePrimitiveType primitive_{ ptNone };
-    ePointType point_type_{ pttNone };
-    u32 first_vertex_{}, limit_{};
-    int alpha_ref_{};
-    int blend_mode_{ 1 };
-    bool world_depth_override_{};
-    bool distortion_{};
-    int material_alpha_ref_{};
-    CullMode cull_{ cmNONE };
-    Fmatrix world_{};
-    Fmatrix world_view_projection_{};
-    bool has_world_view_projection_{};
+    VkDevice m_device{};
+    VkPhysicalDeviceMemoryProperties m_memory{};
+    BufferResourceDispatch m_dispatch{};
+    const ScenePass* m_pass{};
+    UiDescriptorLeases m_leases;
+    std::array<FrameBuffers, FrameContext::FRAMES_IN_FLIGHT> m_frames{};
+    xr_vector<UiVertex> m_vertices;
+    xr_vector<Fvector> m_world_positions;
+    xr_vector<u8> m_visible;
+    xr_vector<u32> m_indices;
+    xr_vector<Batch> m_batches;
+    u64 m_revision{};
+    VkDescriptorSet m_texture{};
+    VulkanUIShader* m_shader{};
+    VkRect2D m_scissor{};
+    bool m_has_scissor{};
+    ePrimitiveType m_primitive{ ptNone };
+    ePointType m_point_type{ pttNone };
+    u32 m_first_vertex{}, m_limit{};
+    int m_alpha_ref{};
+    int m_blend_mode{ 1 };
+    bool m_world_depth_override{};
+    bool m_distortion{};
+    int m_material_alpha_ref{};
+    CullMode m_cull{ cmNONE };
+    Fmatrix m_world{};
+    Fmatrix m_world_view_projection{};
+    bool m_has_world_view_projection{};
 };
 } // namespace xray::render::vulkan

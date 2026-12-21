@@ -18,8 +18,8 @@ struct alignas(16) WaterSceneUniform
 };
 
 static_assert(sizeof(WaterSceneUniform) == 112);
-constexpr size_t WaterUniformRange = sizeof(WaterSceneUniform) + 16 + sizeof(WaterWaveUpload::layers);
-static_assert(WaterUniformRange <= 16384);
+constexpr size_t WATER_UNIFORM_RANGE = sizeof(WaterSceneUniform) + 16 + sizeof(WaterWaveUpload::layers);
+static_assert(WATER_UNIFORM_RANGE <= 16384);
 static_assert(sizeof(WaterWaveUpload::Layer) == 16 + 450 * 16);
 
 // The opaque snapshot serves water refraction. After
@@ -27,7 +27,7 @@ static_assert(sizeof(WaterWaveUpload::Layer) == 16 + 450 * 16);
 class WaterTargets
 {
 public:
-    WaterWaveUpload wave_upload_;
+    WaterWaveUpload m_wave_upload;
 
     ~WaterTargets()
     {
@@ -67,12 +67,12 @@ private:
     bool make_image(Image& image, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, VkImageAspectFlags aspect, xr_string& error);
     void release_image(Image& image);
     bool capture_images(VkCommandBuffer command, VkImage source, uint32_t index, bool distortion);
-    VkDevice device_{};
-    VkFormat format_{ VK_FORMAT_UNDEFINED };
-    VkExtent2D extent_{};
-    VkPhysicalDeviceMemoryProperties memory_{};
-    FrameDispatch vk_{};
-    FrameImagePool* image_pool_{};
-    xr_vector<Target> targets_;
+    VkDevice m_device{};
+    VkFormat m_format{ VK_FORMAT_UNDEFINED };
+    VkExtent2D m_extent{};
+    VkPhysicalDeviceMemoryProperties m_memory{};
+    FrameDispatch m_vk{};
+    FrameImagePool* m_image_pool{};
+    xr_vector<Target> m_targets;
 };
 } // namespace xray::render::vulkan

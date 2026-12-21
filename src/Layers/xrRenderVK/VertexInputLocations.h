@@ -11,11 +11,11 @@ constexpr uint32_t location(uint32_t index)
     return 1u << index;
 }
 
-constexpr uint32_t Geometry = location(0) | location(1) | location(2);
-constexpr uint32_t GBuffer = Geometry | location(7) | location(8);
-constexpr uint32_t Shadow = location(0) | location(2) | location(11);
-constexpr uint32_t ShadowSkin = location(0) | location(2) | location(3) | location(4);
-constexpr uint32_t Distortion = location(0) | location(2) | location(6);
+constexpr uint32_t GEOMETRY = location(0) | location(1) | location(2);
+constexpr uint32_t G_BUFFER = GEOMETRY | location(7) | location(8);
+constexpr uint32_t SHADOW = location(0) | location(2) | location(11);
+constexpr uint32_t SHADOW_SKIN = location(0) | location(2) | location(3) | location(4);
+constexpr uint32_t DISTORTION = location(0) | location(2) | location(6);
 
 inline uint32_t declared(const ShaderReflection& shader)
 {

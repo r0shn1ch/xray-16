@@ -90,7 +90,7 @@ bool parse_skeleton_bones(LevelBytes ogf, SkeletonBones& result, xr_string& erro
         return false;
     }
     const uint32_t count = u32(names.data);
-    if (!count || count > MaxVulkanSkeletonBones)
+    if (!count || count > MAX_VULKAN_SKELETON_BONES)
     {
         error = "OGF skeleton bone count is outside 1..256";
         return false;

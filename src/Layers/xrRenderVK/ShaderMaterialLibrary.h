@@ -100,15 +100,15 @@ public:
 
     size_t size() const
     {
-        return entries_.size();
+        return m_entries.size();
     }
 
     void clear()
     {
-        entries_.clear();
+        m_entries.clear();
     }
 
 private:
-    xr_unordered_map<xr_string, MaterialDefinition> entries_;
+    xr_unordered_map<xr_string, MaterialDefinition> m_entries;
 };
 } // namespace xray::render::vulkan

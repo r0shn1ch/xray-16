@@ -19,7 +19,7 @@ namespace xray::render::vulkan
 {
 namespace
 {
-constexpr size_t max_motions = 0x3ffe, max_frames = 100000;
+constexpr size_t MAX_MOTIONS = 0x3ffe, MAX_FRAMES = 100000;
 
 struct Cursor
 {
@@ -206,7 +206,7 @@ bool read_params(LevelBytes bytes, const xr_vector<xr_string>& bones, MotionSlot
     if (std::find(remap.begin(), remap.end(), UINT16_MAX) != remap.end())
         return false;
     uint16_t count;
-    if (!r.u16(count) || count > max_motions)
+    if (!r.u16(count) || count > MAX_MOTIONS)
         return false;
     for (uint16_t i = 0; i < count; ++i)
     {
@@ -258,7 +258,7 @@ bool read_motions(LevelBytes bytes, const xr_vector<uint16_t>& remap, MotionSlot
         return false;
     Cursor header{ count_bytes };
     uint32_t count;
-    if (!header.u32(count) || !count || count > max_motions || count != slot.definitions.size())
+    if (!header.u32(count) || !count || count > MAX_MOTIONS || count != slot.definitions.size())
         return false;
     for (const auto& definition : slot.definitions)
         if (definition.motion >= count)
@@ -283,7 +283,7 @@ bool read_motions(LevelBytes bytes, const xr_vector<uint16_t>& remap, MotionSlot
             return false;
         Cursor r{ data };
         MotionClip clip;
-        if (!r.string_z(clip.name) || !r.u32(clip.frames) || !clip.frames || clip.frames > max_frames)
+        if (!r.string_z(clip.name) || !r.u32(clip.frames) || !clip.frames || clip.frames > MAX_FRAMES)
             return false;
         lowercase(clip.name);
         // Definition lookup indices follow the named motion chunks. The
@@ -372,7 +372,7 @@ bool parse_skeleton_motions(LevelBytes ogf, const xr_vector<xr_string>& bone_nam
         error = "motion source has no skeleton";
         return false;
     }
-    if (bone_names.size() > MaxVulkanSkeletonBones)
+    if (bone_names.size() > MAX_VULKAN_SKELETON_BONES)
     {
         error = "motion skeleton exceeds the Vulkan bone limit";
         return false;

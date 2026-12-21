@@ -28,7 +28,7 @@ class VulkanFrameMetrics
 public:
     uint64_t frame_count() const
     {
-        return total_frames_;
+        return m_total_frames;
     }
 
     struct Summary
@@ -51,28 +51,28 @@ public:
             return;
         if (sample.gpu_ms && (!std::isfinite(*sample.gpu_ms) || *sample.gpu_ms < 0.))
             sample.gpu_ms.reset();
-        if (samples_.size() == 36000)
-            samples_.pop_front();
-        samples_.push_back(sample);
-        ++total_frames_;
-        peak_texture_bytes_ = std::max(peak_texture_bytes_, sample.texture_bytes);
-        peak_geometry_bytes_ = std::max(peak_geometry_bytes_, sample.geometry_bytes);
+        if (m_samples.size() == 36000)
+            m_samples.pop_front();
+        m_samples.push_back(sample);
+        ++m_total_frames;
+        m_peak_texture_bytes = std::max(m_peak_texture_bytes, sample.texture_bytes);
+        m_peak_geometry_bytes = std::max(m_peak_geometry_bytes, sample.geometry_bytes);
     }
 
     Summary summary() const
     {
         Summary result;
-        result.frames = total_frames_;
-        result.peak_texture_bytes = peak_texture_bytes_;
-        result.peak_geometry_bytes = peak_geometry_bytes_;
-        if (samples_.empty())
+        result.frames = m_total_frames;
+        result.peak_texture_bytes = m_peak_texture_bytes;
+        result.peak_geometry_bytes = m_peak_geometry_bytes;
+        if (m_samples.empty())
             return result;
-        result.pools = samples_.back().pools;
-        result.texture_bytes = samples_.back().texture_bytes;
-        result.geometry_bytes = samples_.back().geometry_bytes;
+        result.pools = m_samples.back().pools;
+        result.texture_bytes = m_samples.back().texture_bytes;
+        result.geometry_bytes = m_samples.back().geometry_bytes;
         xr_vector<double> frame, cpu, gpu;
         double duration = 0.;
-        for (const auto& sample : samples_)
+        for (const auto& sample : m_samples)
         {
             duration += sample.frame_ms;
             frame.push_back(sample.frame_ms);
@@ -84,7 +84,7 @@ public:
             else
                 ++result.gpu_unavailable_frames;
         }
-        result.fps = 1000. * samples_.size() / duration;
+        result.fps = 1000. * m_samples.size() / duration;
         result.frame_p50_ms = percentile(frame, .5);
         result.frame_p95_ms = percentile(frame, .95);
         result.frame_p99_ms = percentile(frame, .99);
@@ -135,7 +135,7 @@ public:
             << ", \"idle_images\": " << stats.pools.idle_images << ", \"idle_buffers\": " << stats.pools.idle_buffers
             << ", \"peak_geometry\": " << stats.peak_geometry_bytes << "},\n  \"samples\": [\n";
         bool first = true;
-        for (const auto& sample : samples_)
+        for (const auto& sample : m_samples)
         {
             if (!first)
                 out << ",\n";
@@ -161,7 +161,7 @@ private:
         return values[static_cast<size_t>(std::ceil(values.size() * quantile)) - 1];
     }
 
-    xr_deque<VulkanFrameSample> samples_;
-    uint64_t total_frames_{}, peak_texture_bytes_{}, peak_geometry_bytes_{};
+    xr_deque<VulkanFrameSample> m_samples;
+    uint64_t m_total_frames{}, m_peak_texture_bytes{}, m_peak_geometry_bytes{};
 };
 } // namespace xray::render::vulkan

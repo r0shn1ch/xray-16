@@ -21,14 +21,14 @@ inline bool surface_linear_slot(size_t i, const SurfaceParameters& parameters)
         terrain_pbr_flag = 1u << (12 + (i - 28));
     else if (i < 36 && i >= 32)
         terrain_pbr_flag = 1u << (16 + (i - 32));
-    const bool pbr_data = (i == 19 && (surface_map_flags & SurfaceMapPackedPbr)) ||
-        (i == 16 && (surface_map_flags & SurfaceMapMetallic)) ||
-        (i == 17 && (surface_map_flags & SurfaceMapRoughness)) ||
-        (i == 18 && (surface_map_flags & SurfaceMapAo)) ||
-        (i == 36 && (surface_map_flags & SurfaceMapParallax)) ||
+    const bool pbr_data = (i == 19 && (surface_map_flags & SURFACE_MAP_PACKED_PBR)) ||
+        (i == 16 && (surface_map_flags & SURFACE_MAP_METALLIC)) ||
+        (i == 17 && (surface_map_flags & SURFACE_MAP_ROUGHNESS)) ||
+        (i == 18 && (surface_map_flags & SURFACE_MAP_AO)) ||
+        (i == 36 && (surface_map_flags & SURFACE_MAP_PARALLAX)) ||
         (i >= 37 && i < 41 && (terrain_map_flags & (1u << (20 + i - 37)))) ||
         (terrain_pbr_flag != 0u && (terrain_map_flags & terrain_pbr_flag) != 0u);
-    return pbr_data || (i == 15 && (surface_map_flags & SurfaceMapExternalNormal));
+    return pbr_data || (i == 15 && (surface_map_flags & SURFACE_MAP_EXTERNAL_NORMAL));
 }
 
 struct DdsSource
@@ -53,43 +53,43 @@ class LevelTextureSources
 public:
     void reset()
     {
-        aliases_.clear();
-        unique_.clear();
-        sources_.clear();
-        ++generation_;
+        m_aliases.clear();
+        m_unique.clear();
+        m_sources.clear();
+        ++m_generation;
     }
 
     void add(const xr_string& alias, DdsSource source)
     {
-        const auto key = source.job_key(generation_);
-        auto [it, first] = unique_.emplace(key, sources_.size());
-        aliases_.emplace(alias_key(alias, source.atlas, source.linear), it->second);
+        const auto key = source.job_key(m_generation);
+        auto [it, first] = m_unique.emplace(key, m_sources.size());
+        m_aliases.emplace(alias_key(alias, source.atlas, source.linear), it->second);
         if (first)
-            sources_.push_back(std::move(source));
+            m_sources.push_back(std::move(source));
     }
 
     const DdsSource* find(const xr_string& name, bool atlas, bool linear) const
     {
-        if (aliases_.empty())
+        if (m_aliases.empty())
             return nullptr;
-        const auto it = aliases_.find(alias_key(name, atlas, linear));
-        return it == aliases_.end() ? nullptr : &sources_[it->second];
+        const auto it = m_aliases.find(alias_key(name, atlas, linear));
+        return it == m_aliases.end() ? nullptr : &m_sources[it->second];
     }
 
     size_t index(const DdsSource& source) const
     {
-        const auto it = unique_.find(source.job_key(generation_));
-        return it == unique_.end() ? sources_.size() : it->second;
+        const auto it = m_unique.find(source.job_key(m_generation));
+        return it == m_unique.end() ? m_sources.size() : it->second;
     }
 
     const xr_vector<DdsSource>& sources() const
     {
-        return sources_;
+        return m_sources;
     }
 
     uint64_t generation() const
     {
-        return generation_;
+        return m_generation;
     }
 
 private:
@@ -98,9 +98,9 @@ private:
         return name + char('0' + unsigned(atlas) + 2u * unsigned(linear));
     }
 
-    uint64_t generation_{};
-    xr_unordered_map<xr_string, size_t> aliases_, unique_;
-    xr_vector<DdsSource> sources_;
+    uint64_t m_generation{};
+    xr_unordered_map<xr_string, size_t> m_aliases, m_unique;
+    xr_vector<DdsSource> m_sources;
 };
 
 struct MaterialTextureRequest
@@ -120,11 +120,11 @@ public:
         if (first == xr_string::npos)
             return;
         auto name = raw.substr(first, raw.find_last_not_of(" \t") - first + 1);
-        if (seen_[unsigned(atlas) + 2u * unsigned(linear)].insert(name).second)
-            items_.push_back({ std::move(name), atlas, linear });
+        if (m_seen[unsigned(atlas) + 2u * unsigned(linear)].insert(name).second)
+            m_items.push_back({ std::move(name), atlas, linear });
     }
 
-    void surface(const std::array<xr_string, SurfaceMaterialTextureCount>& names, const SurfaceParameters& parameters)
+    void surface(const std::array<xr_string, SURFACE_MATERIAL_TEXTURE_COUNT>& names, const SurfaceParameters& parameters)
     {
         for (size_t i = 0; i < names.size(); ++i)
             add(names[i].empty() ? names[0] : names[i], false, surface_linear_slot(i, parameters));
@@ -132,11 +132,11 @@ public:
 
     const xr_vector<MaterialTextureRequest>& items() const
     {
-        return items_;
+        return m_items;
     }
 
 private:
-    std::array<xr_unordered_set<xr_string>, 4> seen_;
-    xr_vector<MaterialTextureRequest> items_;
+    std::array<xr_unordered_set<xr_string>, 4> m_seen;
+    xr_vector<MaterialTextureRequest> m_items;
 };
 } // namespace xray::render::vulkan

@@ -33,47 +33,47 @@ bool GpuParticleDrawPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr ge
         return false;
     }
 #define GPU_PROC(type, name) reinterpret_cast<type>(get(device, name))
-    bind_pipeline_ = GPU_PROC(PFN_vkCmdBindPipeline, "vkCmdBindPipeline");
-    bind_sets_ = GPU_PROC(PFN_vkCmdBindDescriptorSets, "vkCmdBindDescriptorSets");
-    viewport_ = GPU_PROC(PFN_vkCmdSetViewport, "vkCmdSetViewport");
-    scissor_ = GPU_PROC(PFN_vkCmdSetScissor, "vkCmdSetScissor");
-    push_ = GPU_PROC(PFN_vkCmdPushConstants, "vkCmdPushConstants");
-    draw_ = GPU_PROC(PFN_vkCmdDrawIndirect, "vkCmdDrawIndirect");
+    m_bind_pipeline = GPU_PROC(PFN_vkCmdBindPipeline, "vkCmdBindPipeline");
+    m_bind_sets = GPU_PROC(PFN_vkCmdBindDescriptorSets, "vkCmdBindDescriptorSets");
+    m_viewport = GPU_PROC(PFN_vkCmdSetViewport, "vkCmdSetViewport");
+    m_scissor = GPU_PROC(PFN_vkCmdSetScissor, "vkCmdSetScissor");
+    m_push = GPU_PROC(PFN_vkCmdPushConstants, "vkCmdPushConstants");
+    m_draw = GPU_PROC(PFN_vkCmdDrawIndirect, "vkCmdDrawIndirect");
 #undef GPU_PROC
     if (!scene_api.create_pipeline_layout ||
         !scene_api.create_graphics_pipelines ||
         !scene_api.destroy_pipeline_layout ||
         !scene_api.destroy_pipeline ||
-        !bind_pipeline_ ||
-        !bind_sets_ ||
-        !viewport_ ||
-        !scissor_ ||
-        !push_ ||
-        !draw_)
+        !m_bind_pipeline ||
+        !m_bind_sets ||
+        !m_viewport ||
+        !m_scissor ||
+        !m_push ||
+        !m_draw)
     {
         error = "GPU particle graphics procedures unavailable";
         destroy();
         return false;
     }
-    device_ = device;
-    render_pass_ = render_pass;
-    has_scene_ = scene_layout != VK_NULL_HANDLE;
-    velocity_ = velocity;
+    m_device = device;
+    m_render_pass = render_pass;
+    m_has_scene = scene_layout != VK_NULL_HANDLE;
+    m_velocity = velocity;
     // Both the G-buffer and forward scene passes use the negotiated scene
     // sample count. The render pass determines whether this pipeline writes
     // zero, one or three color attachments; the sample count is shared.
-    samples_ = gbuffer_samples;
+    m_samples = gbuffer_samples;
     const VkDescriptorSetLayout sets[]{ material_layout, particle_layout, scene_layout };
     const VkPushConstantRange push_range{ VK_SHADER_STAGE_VERTEX_BIT, 0, 128 };
     VkPipelineLayoutCreateInfo li{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
-    li.setLayoutCount = has_scene_ ? 3 : 2;
+    li.setLayoutCount = m_has_scene ? 3 : 2;
     li.pSetLayouts = sets;
     li.pushConstantRangeCount = 1;
     li.pPushConstantRanges = &push_range;
-    api_ = scene_api;
+    m_api = scene_api;
     if (velocity)
-        api_.scene_color = VK_FORMAT_R16G16B16A16_SFLOAT;
-    if (rhi_commands::createLayout(api_, device, li, &layout_, owned) != VK_SUCCESS)
+        m_api.scene_color = VK_FORMAT_R16G16B16A16_SFLOAT;
+    if (rhi_commands::createLayout(m_api, device, li, &m_layout, owned) != VK_SUCCESS)
     {
         error = "GPU particle graphics pipeline layout failed";
         destroy();
@@ -98,7 +98,7 @@ bool GpuParticleDrawPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr ge
     rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
     rs.lineWidth = 1.f;
     VkPipelineMultisampleStateCreateInfo ms{ VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO };
-    ms.rasterizationSamples = samples_;
+    ms.rasterizationSamples = m_samples;
     VkPipelineDepthStencilStateCreateInfo ds{ VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
     ds.depthTestEnable = VK_TRUE;
     ds.depthWriteEnable = !velocity && target != ParticleTarget::Direct && (gbuffer || hud || mode == 0);
@@ -147,9 +147,9 @@ bool GpuParticleDrawPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr ge
     ci.pDepthStencilState = &ds;
     ci.pColorBlendState = &bs;
     ci.pDynamicState = &dy;
-    ci.layout = layout_;
+    ci.layout = m_layout;
     ci.renderPass = render_pass;
-    if (rhi_commands::createDeferred(api_, device, ci, pipeline_, target == ParticleTarget::Depth) != VK_SUCCESS)
+    if (rhi_commands::createDeferred(m_api, device, ci, m_pipeline, target == ParticleTarget::Depth) != VK_SUCCESS)
     {
         error = "GPU particle graphics pipeline creation failed";
         destroy();
@@ -165,10 +165,10 @@ bool GpuParticleDrawPass::record(const FrameRecordingContext& frame, const GpuPa
 {
     const auto& indirect = buffers.get(GpuParticleBuffers::DrawArguments);
     const VkDeviceSize offset = VkDeviceSize(bucket) * sizeof(VkDrawIndirectCommand);
-    if (!pipeline_ ||
-        !layout_ ||
+    if (!m_pipeline ||
+        !m_layout ||
         !frame.command_buffer ||
-        (!velocity_ && frame.render_pass != render_pass_) ||
+        (!m_velocity && frame.render_pass != m_render_pass) ||
         !frame.extent.width ||
         !frame.extent.height ||
         !material ||
@@ -176,39 +176,39 @@ bool GpuParticleDrawPass::record(const FrameRecordingContext& frame, const GpuPa
         !indirect.handle() ||
         offset > indirect.size() ||
         sizeof(VkDrawIndirectCommand) > indirect.size() - offset ||
-        (has_scene_ && !scene))
+        (m_has_scene && !scene))
     {
         error = "invalid GPU particle indirect draw";
         return false;
     }
-    if (!bindings.bind(frame.command_buffer, layout_, descriptor_slot, buffers, camera, material_params, error, lighting))
+    if (!bindings.bind(frame.command_buffer, m_layout, descriptor_slot, buffers, camera, material_params, error, lighting))
         return false;
-    rhi_commands::pipeline(bind_pipeline_, frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_, api_.deferred_pipelines.get());
+    rhi_commands::pipeline(m_bind_pipeline, frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline, m_api.deferred_pipelines.get());
     VkViewport viewport{ float(frame.viewport_offset.x), float(frame.viewport_offset.y), float(frame.extent.width), float(frame.extent.height), 0.f, 1.f };
     VkRect2D scissor{ frame.viewport_offset, frame.extent };
-    rhi_commands::rasterRegion(viewport_, scissor_, frame.command_buffer, &viewport, &scissor);
-    rhi_commands::sets(bind_sets_, frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &material, 0, nullptr);
-    if (has_scene_)
-        rhi_commands::sets(bind_sets_, frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 2, 1, &scene, 0, nullptr);
-    rhi_commands::constantRange(push_, frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT, 0, 128, constants);
-    rhi_commands::indirect(draw_, frame.command_buffer, indirect.handle(), offset, 1, sizeof(VkDrawIndirectCommand));
+    rhi_commands::rasterRegion(m_viewport, m_scissor, frame.command_buffer, &viewport, &scissor);
+    rhi_commands::sets(m_bind_sets, frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 0, 1, &material, 0, nullptr);
+    if (m_has_scene)
+        rhi_commands::sets(m_bind_sets, frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 2, 1, &scene, 0, nullptr);
+    rhi_commands::constantRange(m_push, frame.command_buffer, m_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 128, constants);
+    rhi_commands::indirect(m_draw, frame.command_buffer, indirect.handle(), offset, 1, sizeof(VkDrawIndirectCommand));
     error.clear();
     return true;
 }
 
 void GpuParticleDrawPass::destroy()
 {
-    if (device_ && pipeline_)
-        rhi_commands::destroyPipeline(api_, device_, pipeline_);
-    if (device_ && layout_)
-        rhi_commands::destroyLayout(api_, device_, layout_);
-    api_ = {};
-    device_ = VK_NULL_HANDLE;
-    render_pass_ = VK_NULL_HANDLE;
-    pipeline_ = VK_NULL_HANDLE;
-    layout_ = VK_NULL_HANDLE;
-    has_scene_ = false;
-    velocity_ = false;
-    samples_ = VK_SAMPLE_COUNT_1_BIT;
+    if (m_device && m_pipeline)
+        rhi_commands::destroyPipeline(m_api, m_device, m_pipeline);
+    if (m_device && m_layout)
+        rhi_commands::destroyLayout(m_api, m_device, m_layout);
+    m_api = {};
+    m_device = VK_NULL_HANDLE;
+    m_render_pass = VK_NULL_HANDLE;
+    m_pipeline = VK_NULL_HANDLE;
+    m_layout = VK_NULL_HANDLE;
+    m_has_scene = false;
+    m_velocity = false;
+    m_samples = VK_SAMPLE_COUNT_1_BIT;
 }
 } // namespace xray::render::vulkan

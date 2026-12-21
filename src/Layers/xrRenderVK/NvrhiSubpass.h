@@ -32,13 +32,13 @@ struct SubpassBindings
         IGraphicsPipeline* pipeline{};
     };
 
-    static constexpr unsigned cacheBits = 5;
-    PipelineEntry pipelines[1u << cacheBits]{};
+    static constexpr unsigned CACHE_BITS = 5;
+    PipelineEntry pipelines[1u << CACHE_BITS]{};
 
     PipelineEntry& entry(VkPipeline pipeline)
     {
         const auto key = uint64_t(pipeline);
-        return pipelines[(key * 0x9e3779b97f4a7c15ull) >> (64 - cacheBits)];
+        return pipelines[(key * 0x9e3779b97f4a7c15ull) >> (64 - CACHE_BITS)];
     }
 
     // Only sets retained by this command list may be cached. Their Vulkan
@@ -49,12 +49,12 @@ struct SubpassBindings
         IBindingSet* binding{};
     };
 
-    SetEntry sets[1u << cacheBits]{};
+    SetEntry sets[1u << CACHE_BITS]{};
 
     SetEntry& setEntry(VkDescriptorSet set)
     {
         const auto key = uint64_t(set);
-        return sets[(key * 0x9e3779b97f4a7c15ull) >> (64 - cacheBits)];
+        return sets[(key * 0x9e3779b97f4a7c15ull) >> (64 - CACHE_BITS)];
     }
 
     uint32_t dynamicMask{};

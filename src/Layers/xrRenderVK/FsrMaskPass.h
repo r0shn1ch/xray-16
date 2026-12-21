@@ -33,7 +33,7 @@ public:
 
     VkImage image(uint32_t index) const
     {
-        return index < targets_.size() ? targets_[index].image : VK_NULL_HANDLE;
+        return index < m_targets.size() ? m_targets[index].image : VK_NULL_HANDLE;
     }
 
     bool record(VkCommandBuffer command, uint32_t index, const FsrMaskSources& sources) const;
@@ -46,27 +46,27 @@ private:
         VkFramebuffer framebuffer{};
     };
 
-    VkDevice device_{};
-    PFN_vkGetDeviceProcAddr get_{};
-    VkExtent2D extent_{};
-    FrameImagePool* pool_{};
-    xr_vector<Target> targets_;
-    bool composition_{};
-    rhi_commands::Targets owners_;
-    ScenePassDispatch geometry_{};
-    PFN_vkCmdSetViewport viewport_{};
-    PFN_vkCmdSetScissor scissor_{};
-    VkRenderPass pass_{};
-    VkPipelineLayout layout_{};
-    VkPipeline sprite_{}, indirect_{};
-    PFN_vkCmdBeginRenderPass begin_{};
-    PFN_vkCmdEndRenderPass end_{};
-    PFN_vkCmdBindPipeline bind_pipeline_{};
-    PFN_vkCmdBindDescriptorSets bind_sets_{};
-    PFN_vkCmdBindVertexBuffers vertices_{};
-    PFN_vkCmdBindIndexBuffer indices_{};
-    PFN_vkCmdPushConstants push_{};
-    PFN_vkCmdDrawIndexed indexed_{};
-    PFN_vkCmdDrawIndirect indirect_draw_{};
+    VkDevice m_device{};
+    PFN_vkGetDeviceProcAddr m_get{};
+    VkExtent2D m_extent{};
+    FrameImagePool* m_pool{};
+    xr_vector<Target> m_targets;
+    bool m_composition{};
+    rhi_commands::Targets m_owners;
+    ScenePassDispatch m_geometry{};
+    PFN_vkCmdSetViewport m_viewport{};
+    PFN_vkCmdSetScissor m_scissor{};
+    VkRenderPass m_pass{};
+    VkPipelineLayout m_layout{};
+    VkPipeline m_sprite{}, m_indirect{};
+    PFN_vkCmdBeginRenderPass m_begin{};
+    PFN_vkCmdEndRenderPass m_end{};
+    PFN_vkCmdBindPipeline m_bind_pipeline{};
+    PFN_vkCmdBindDescriptorSets m_bind_sets{};
+    PFN_vkCmdBindVertexBuffers m_vertices{};
+    PFN_vkCmdBindIndexBuffer m_indices{};
+    PFN_vkCmdPushConstants m_push{};
+    PFN_vkCmdDrawIndexed m_indexed{};
+    PFN_vkCmdDrawIndirect m_indirect_draw{};
 };
 } // namespace xray::render::vulkan

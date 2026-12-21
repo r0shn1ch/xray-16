@@ -19,7 +19,7 @@ class ScenePass;
 class VulkanUIShader final : public IUIShader
 {
 public:
-    VulkanUIShader(GameTextureFactory& textures, ScenePass& pass) : textures_(&textures), pass_(&pass) {}
+    VulkanUIShader(GameTextureFactory& textures, ScenePass& pass) : m_textures(&textures), m_pass(&pass) {}
 
     ~VulkanUIShader() override
     {
@@ -31,7 +31,7 @@ public:
 
     bool inited() override
     {
-        return descriptor_ != VK_NULL_HANDLE;
+        return m_descriptor != VK_NULL_HANDLE;
     }
 
     void destroy() override;
@@ -41,49 +41,49 @@ public:
 
     VkDescriptorSet descriptor() const
     {
-        return descriptor_;
+        return m_descriptor;
     }
 
     int blend_mode() const
     {
-        return blend_mode_;
+        return m_blend_mode;
     }
 
     int alpha_ref() const
     {
-        return alpha_ref_;
+        return m_alpha_ref;
     }
 
     bool world_depth() const
     {
-        return world_depth_;
+        return m_world_depth;
     }
 
     const xr_string& texture_name() const
     {
-        return texture_;
+        return m_texture;
     }
 
     VkDescriptorSet current_descriptor(u32 time);
 
     xr_shared_ptr<VulkanVideoTexture> video() const
     {
-        return video_;
+        return m_video;
     }
 
 private:
     void use_transparent_fallback();
-    GameTextureFactory* textures_{};
-    ScenePass* pass_{};
-    xr_string shader_, texture_;
-    std::optional<u64> static_asset_generation_;
-    VkDescriptorSet descriptor_{};
-    VkExtent2D extent_{};
-    int blend_mode_{ 1 };
-    int alpha_ref_{};
-    bool clamp_{ true };
-    bool world_depth_{};
-    xr_shared_ptr<VulkanVideoTexture> video_;
+    GameTextureFactory* m_textures{};
+    ScenePass* m_pass{};
+    xr_string m_shader, m_texture;
+    std::optional<u64> m_static_asset_generation;
+    VkDescriptorSet m_descriptor{};
+    VkExtent2D m_extent{};
+    int m_blend_mode{ 1 };
+    int m_alpha_ref{};
+    bool m_clamp{ true };
+    bool m_world_depth{};
+    xr_shared_ptr<VulkanVideoTexture> m_video;
 
     struct SequenceFrame
     {
@@ -91,8 +91,8 @@ private:
         VkExtent2D extent;
     };
 
-    xr_vector<SequenceFrame> sequence_;
-    u32 sequence_ms_per_frame_{};
-    bool sequence_cycled_{};
+    xr_vector<SequenceFrame> m_sequence;
+    u32 m_sequence_ms_per_frame{};
+    bool m_sequence_cycled{};
 };
 } // namespace xray::render::vulkan

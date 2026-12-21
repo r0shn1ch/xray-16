@@ -197,7 +197,7 @@ int main()
     shadow_mesh.vertices[1].position[0] = -3.f;
     shadow_mesh.vertices[0].position[2] = shadow_mesh.vertices[1].position[2] = 1.f;
     for (uint32_t range = 0; range < 4; ++range)
-        shadow_mesh.indices.insert(shadow_mesh.indices.end(), SunShadowRangeIndices, range % 2);
+        shadow_mesh.indices.insert(shadow_mesh.indices.end(), SUN_SHADOW_RANGE_INDICES, range % 2);
     shadow_mesh.indices.insert(shadow_mesh.indices.end(), 3, 0);
     const auto range_bounds = sun_shadow_index_bounds(shadow_mesh);
     assert(range_bounds.size() == 5);
@@ -207,11 +207,11 @@ int main()
     };
     const SlideWindow full_window{ 0, static_cast<uint32_t>(shadow_mesh.indices.size()), 2 };
     const auto retained = trim_sun_shadow_indices(full_window, range_bounds, visible);
-    assert(retained.offset == SunShadowRangeIndices && retained.index_count == 3 * SunShadowRangeIndices);
-    const SlideWindow partial{ 3, 4 * SunShadowRangeIndices - 6, 2 };
+    assert(retained.offset == SUN_SHADOW_RANGE_INDICES && retained.index_count == 3 * SUN_SHADOW_RANGE_INDICES);
+    const SlideWindow partial{ 3, 4 * SUN_SHADOW_RANGE_INDICES - 6, 2 };
     const auto retained_partial = trim_sun_shadow_indices(partial, range_bounds, visible);
-    assert(retained_partial.offset == SunShadowRangeIndices);
-    assert(retained_partial.index_count == 3 * SunShadowRangeIndices - 3 && retained_partial.vertex_count == 2);
+    assert(retained_partial.offset == SUN_SHADOW_RANGE_INDICES);
+    assert(retained_partial.index_count == 3 * SUN_SHADOW_RANGE_INDICES - 3 && retained_partial.vertex_count == 2);
     const SlideWindow unaligned{ 1, full_window.index_count - 3, 2 };
     assert(trim_sun_shadow_indices(unaligned, range_bounds, visible).offset == unaligned.offset);
     assert(receivers.visible_box({ 1.f, 0.f, 1.f }, { wind_expanded_radius(.1f, 2.f, .7f), .1f, .1f }));

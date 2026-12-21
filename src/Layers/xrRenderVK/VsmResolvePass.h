@@ -42,15 +42,15 @@ public:
     void destroy();
 
 private:
-    VkDevice device_{};
-    VkExtent2D extent_{};
-    FrameKernel kernel_;
-    FrameBindings sets_;
-    xr_vector<VkImage> images_;
-    xr_vector<VkImageView> fallback_views_;
-    VkSampler fallback_sampler_{};
-    xr_vector<BufferResource*> static_tables_, dynamic_tables_, parameters_;
-    PFN_vkCmdPipelineBarrier barrier_{};
-    PFN_vkUpdateDescriptorSets update_sets_{};
+    VkDevice m_device{};
+    VkExtent2D m_extent{};
+    FrameKernel m_kernel;
+    FrameBindings m_sets;
+    xr_vector<VkImage> m_images;
+    xr_vector<VkImageView> m_fallback_views;
+    VkSampler m_fallback_sampler{};
+    xr_vector<BufferResource*> m_static_tables, m_dynamic_tables, m_parameters;
+    PFN_vkCmdPipelineBarrier m_barrier{};
+    PFN_vkUpdateDescriptorSets m_update_sets{};
 };
 } // namespace xray::render::vulkan

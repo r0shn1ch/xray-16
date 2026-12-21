@@ -84,8 +84,8 @@ float lod_for_distance(float radius, float distance_squared, float geometry_lod)
     // stays at full detail; past 1% it uses the coarsest available window.
     // Geometry detail scales projected area. Apply the ratio to squared
     // distance so the default preserves the original window transitions.
-    if (geometry_lod != DefaultGeometryLod && std::isfinite(geometry_lod) && geometry_lod > 0.f)
-        distance_squared *= DefaultGeometryLod / geometry_lod;
+    if (geometry_lod != DEFAULT_GEOMETRY_LOD && std::isfinite(geometry_lod) && geometry_lod > 0.f)
+        distance_squared *= DEFAULT_GEOMETRY_LOD / geometry_lod;
     const float projected = radius / std::sqrt(std::max(distance_squared, 0.0001f));
     return std::clamp((projected - 0.01f) / 0.09f, 0.f, 1.f);
 }

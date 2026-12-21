@@ -1,4 +1,5 @@
 #pragma once
+#include "GameDrawConstants.hpp"
 
 #include "DeferredPass.h"
 #include "ShaderReflection.h"
@@ -35,7 +36,7 @@ inline bool validate_game_shader_interface(const ShaderReflection& reflection, b
         error = "game shader push constant extent could not be reflected";
         return false;
     }
-    if (reflection.push_constants && reflection.push_constant_bytes > sizeof(float) * 64)
+    if (reflection.push_constants && reflection.push_constant_bytes > sizeof(GameDrawConstants))
     {
         error = "game shader push constants exceed the Vulkan material pipeline range";
         return false;
@@ -63,7 +64,7 @@ inline bool validate_game_shader_interface(const ShaderReflection& reflection, b
                 (descriptor.binding == 8 && descriptor.kind == ShaderResourceKind::UniformBuffer));
         bool accepted = false;
         if (descriptor.set == 0)
-            accepted = descriptor.binding < SurfaceMaterialTextureCount && descriptor.kind == ShaderResourceKind::CombinedImageSampler;
+            accepted = descriptor.binding < SURFACE_MATERIAL_TEXTURE_COUNT && descriptor.kind == ShaderResourceKind::CombinedImageSampler;
         else if (skinned && descriptor.set == 1)
             accepted = descriptor.binding == 0 && descriptor.kind == ShaderResourceKind::StorageBuffer;
         else if (descriptor.set == forward_set)
@@ -75,9 +76,9 @@ inline bool validate_game_shader_interface(const ShaderReflection& reflection, b
         const bool material_array_supported = descriptor.set == 0 &&
             count_available &&
             !descriptor.runtime_sized &&
-            descriptor.binding < SurfaceMaterialTextureCount &&
+            descriptor.binding < SURFACE_MATERIAL_TEXTURE_COUNT &&
             descriptor_count > 0 &&
-            descriptor_count <= SurfaceMaterialTextureCount - descriptor.binding;
+            descriptor_count <= SURFACE_MATERIAL_TEXTURE_COUNT - descriptor.binding;
         const bool weather_array_supported = descriptor.set == weather_set &&
             count_available &&
             !descriptor.runtime_sized &&

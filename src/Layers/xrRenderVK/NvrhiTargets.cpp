@@ -111,20 +111,20 @@ public:
 void Targets::initialize(nvrhi::IDevice* device)
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-    store_ = device ? std::allocate_shared<TargetStore>(xr_allocator<TargetStore>{}, *device) : nullptr;
+    m_store = device ? std::allocate_shared<TargetStore>(xr_allocator<TargetStore>{}, *device) : nullptr;
 #endif
 }
 
 VkResult Targets::create(PFN_vkCreateRenderPass fallback, VkDevice device, const VkRenderPassCreateInfo& info, VkRenderPass* out) const
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-    if (store_)
-        return store_->makePass(device, info, out,
+    if (m_store)
+        return m_store->makePass(device, info, out,
             [&](VkRenderPass* result)
             {
                 const vk::RenderPassCreateInfo desc(info);
                 vk::RenderPass pass;
-                auto status = store_->device.createRenderPass(&desc, nullptr, &pass);
+                auto status = m_store->device.createRenderPass(&desc, nullptr, &pass);
                 if (status == vk::Result::eSuccess)
                     *result = pass;
                 return VkResult(status);
@@ -137,8 +137,8 @@ VkResult Targets::create(PFN_vkCreateRenderPass2 createPass2, VkDevice device, c
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
     // The device negotiation chooses the core or KHR entry point.
-    if (store_)
-        return store_->makePass(device, info, out,
+    if (m_store)
+        return m_store->makePass(device, info, out,
             [&](VkRenderPass* result)
             {
                 return createPass2(device, &info, nullptr, result);
@@ -150,13 +150,13 @@ VkResult Targets::create(PFN_vkCreateRenderPass2 createPass2, VkDevice device, c
 VkResult Targets::create(PFN_vkCreateFramebuffer fallback, VkDevice device, const VkFramebufferCreateInfo& info, VkFramebuffer* out) const
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-    if (store_)
+    if (m_store)
     {
-        if (device != VkDevice(store_->device))
+        if (device != VkDevice(m_store->device))
             return VK_ERROR_INITIALIZATION_FAILED;
         auto* target = new Target;
         auto owner = nvrhi::FramebufferHandle::Create(target);
-        target->device = store_->device;
+        target->device = m_store->device;
         target->pass = info.renderPass;
         if (auto* parent = pass(info.renderPass))
         {
@@ -166,11 +166,11 @@ VkResult Targets::create(PFN_vkCreateFramebuffer fallback, VkDevice device, cons
         target->framebufferInfo.setWidth(info.width).setHeight(info.height).setArraySize(info.layers);
         const vk::FramebufferCreateInfo desc(info);
         vk::Framebuffer handle;
-        const auto status = store_->device.createFramebuffer(&desc, nullptr, &handle);
+        const auto status = m_store->device.createFramebuffer(&desc, nullptr, &handle);
         if (status != vk::Result::eSuccess)
             return VkResult(status);
         target->handle = handle;
-        store_->frames.emplace(VkFramebuffer(handle), std::move(owner));
+        m_store->frames.emplace(VkFramebuffer(handle), std::move(owner));
         *out = handle;
         return VK_SUCCESS;
     }
@@ -181,7 +181,7 @@ VkResult Targets::create(PFN_vkCreateFramebuffer fallback, VkDevice device, cons
 void Targets::destroy(PFN_vkDestroyRenderPass fallback, VkDevice device, VkRenderPass handle) const
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-    if (store_ && store_->passes.erase(handle))
+    if (m_store && m_store->passes.erase(handle))
         return;
 #endif
     fallback(device, handle, nullptr);
@@ -190,7 +190,7 @@ void Targets::destroy(PFN_vkDestroyRenderPass fallback, VkDevice device, VkRende
 void Targets::destroyFramebuffer(PFN_vkDestroyFramebuffer fallback, VkDevice device, VkFramebuffer handle) const
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-    if (store_ && store_->frames.erase(handle))
+    if (m_store && m_store->frames.erase(handle))
         return;
 #endif
     fallback(device, handle, nullptr);
@@ -199,10 +199,10 @@ void Targets::destroyFramebuffer(PFN_vkDestroyFramebuffer fallback, VkDevice dev
 nvrhi::IFramebuffer* Targets::framebuffer(VkFramebuffer handle) const
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-    if (store_)
+    if (m_store)
     {
-        const auto it = store_->frames.find(handle);
-        if (it != store_->frames.end())
+        const auto it = m_store->frames.find(handle);
+        if (it != m_store->frames.end())
             return it->second.Get();
     }
 #endif
@@ -212,10 +212,10 @@ nvrhi::IFramebuffer* Targets::framebuffer(VkFramebuffer handle) const
 nvrhi::IResource* Targets::pass(VkRenderPass handle) const
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-    if (store_)
+    if (m_store)
     {
-        const auto it = store_->passes.find(handle);
-        if (it != store_->passes.end())
+        const auto it = m_store->passes.find(handle);
+        if (it != m_store->passes.end())
             return it->second.Get();
     }
 #endif
@@ -225,8 +225,8 @@ nvrhi::IResource* Targets::pass(VkRenderPass handle) const
 size_t Targets::framebufferCount() const
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-    if (store_)
-        return store_->frames.size();
+    if (m_store)
+        return m_store->frames.size();
 #endif
     return 0;
 }
@@ -234,8 +234,8 @@ size_t Targets::framebufferCount() const
 size_t Targets::passCount() const
 {
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-    if (store_)
-        return store_->passes.size();
+    if (m_store)
+        return m_store->passes.size();
 #endif
     return 0;
 }

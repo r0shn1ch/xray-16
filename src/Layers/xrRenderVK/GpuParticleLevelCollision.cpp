@@ -15,7 +15,7 @@ bool GpuParticleLevelCollision::update(bool& changed, xr_string& error)
     const Fvector* vertices = model ? model->get_verts() : nullptr;
     const uint32_t triangle_count = model ? model->get_tris_count() : 0;
     const uint32_t vertex_count = model ? model->get_verts_count() : 0;
-    if (level == level_ && model == model_ && triangles == triangles_ && vertices == vertices_ && triangle_count == triangle_count_ && vertex_count == vertex_count_)
+    if (level == m_level && model == m_model && triangles == m_triangles && vertices == m_vertices && triangle_count == m_triangle_count && vertex_count == m_vertex_count)
     {
         changed = false;
         error.clear();
@@ -46,14 +46,14 @@ bool GpuParticleLevelCollision::update(bool& changed, xr_string& error)
         }
         converted.push_back(out);
     }
-    if (!build_gpu_particle_static_collision(converted, data_, error))
+    if (!build_gpu_particle_static_collision(converted, m_data, error))
         return false;
-    level_ = level;
-    model_ = model;
-    triangles_ = triangles;
-    vertices_ = vertices;
-    triangle_count_ = triangle_count;
-    vertex_count_ = vertex_count;
+    m_level = level;
+    m_model = model;
+    m_triangles = triangles;
+    m_vertices = vertices;
+    m_triangle_count = triangle_count;
+    m_vertex_count = vertex_count;
     changed = true;
     error.clear();
     return true;
@@ -61,13 +61,13 @@ bool GpuParticleLevelCollision::update(bool& changed, xr_string& error)
 
 void GpuParticleLevelCollision::clear()
 {
-    level_ = model_ = triangles_ = vertices_ = nullptr;
-    triangle_count_ = vertex_count_ = 0;
-    data_ = {};
+    m_level = m_model = m_triangles = m_vertices = nullptr;
+    m_triangle_count = m_vertex_count = 0;
+    m_data = {};
 }
 
 bool GpuParticleLevelCollision::update_dynamic(bool enabled, bool& changed, xr_string& error)
 {
-    return update_gpu_particle_dynamic_collision(data_, enabled, changed, error);
+    return update_gpu_particle_dynamic_collision(m_data, enabled, changed, error);
 }
 } // namespace xray::render::vulkan

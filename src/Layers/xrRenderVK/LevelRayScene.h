@@ -11,7 +11,7 @@
 
 namespace xray::render::vulkan
 {
-inline constexpr uint32_t RayMaterialEmissive = 1u << 0;
+inline constexpr uint32_t RAY_MATERIAL_EMISSIVE = 1u << 0;
 
 struct RayGeometryBatch
 {
@@ -117,74 +117,74 @@ public:
 
     VkAccelerationStructureKHR handle() const
     {
-        return ray_tlas_ ? ray_tlas_->handle() : VK_NULL_HANDLE;
+        return m_ray_tlas ? m_ray_tlas->handle() : VK_NULL_HANDLE;
     }
 
     VkDeviceAddress address() const
     {
-        return ray_tlas_ ? ray_tlas_->address() : 0;
+        return m_ray_tlas ? m_ray_tlas->address() : 0;
     }
 
     size_t blas_count() const
     {
-        return ray_blas_.size();
+        return m_ray_blas.size();
     }
 
     VkDeviceAddress batch_blas_address(size_t batch) const
     {
-        return batch < batch_blas_addresses_.size() ? batch_blas_addresses_[batch] : 0;
+        return batch < m_batch_blas_addresses.size() ? m_batch_blas_addresses[batch] : 0;
     }
 
     const xr_vector<uint32_t>& instance_batch_indices() const
     {
-        return instance_batch_indices_;
+        return m_instance_batch_indices;
     }
 
     const BufferResource& hit_batch_buffer() const
     {
-        return hit_batches_;
+        return m_hit_batches;
     }
 
     const BufferResource& hit_geometry_buffer() const
     {
-        return hit_geometries_;
+        return m_hit_geometries;
     }
 
     size_t hit_batch_count() const
     {
-        return hit_batch_count_;
+        return m_hit_batch_count;
     }
 
     size_t hit_geometry_count() const
     {
-        return hit_geometry_count_;
+        return m_hit_geometry_count;
     }
 
-    static constexpr uint32_t FrameSlots = 2;
+    static constexpr uint32_t FRAME_SLOTS = 2;
 
     const BufferResource& texture_transform_buffer(uint32_t slot) const
     {
-        return texture_transforms_.at(slot);
+        return m_texture_transforms.at(slot);
     }
 
     bool write_texture_transforms(uint32_t slot, const xr_vector<RayTextureTransform>& transforms, xr_string& error) const;
 
 private:
-    xr_vector<xr_unique_ptr<AccelerationStructure>> ray_blas_;
-    xr_unique_ptr<AccelerationStructure> ray_tlas_;
-    BufferResource ray_instances_;
-    BufferResource hit_batches_;
-    BufferResource hit_geometries_;
-    mutable std::array<BufferResource, FrameSlots> texture_transforms_;
-    size_t hit_batch_count_{};
-    size_t hit_geometry_count_{};
-    xr_vector<uint32_t> instance_batch_indices_;
-    xr_vector<VkDeviceAddress> batch_blas_addresses_;
-    xr_vector<VkAccelerationStructureInstanceKHR> instance_data_;
-    xr_vector<RayHitBatchInfo> batch_data_;
-    VkDeviceAddress instance_address_{};
-    PFN_vkCmdPipelineBarrier update_barrier_{};
-    bool transform_updates_{};
+    xr_vector<xr_unique_ptr<AccelerationStructure>> m_ray_blas;
+    xr_unique_ptr<AccelerationStructure> m_ray_tlas;
+    BufferResource m_ray_instances;
+    BufferResource m_hit_batches;
+    BufferResource m_hit_geometries;
+    mutable std::array<BufferResource, FRAME_SLOTS> m_texture_transforms;
+    size_t m_hit_batch_count{};
+    size_t m_hit_geometry_count{};
+    xr_vector<uint32_t> m_instance_batch_indices;
+    xr_vector<VkDeviceAddress> m_batch_blas_addresses;
+    xr_vector<VkAccelerationStructureInstanceKHR> m_instance_data;
+    xr_vector<RayHitBatchInfo> m_batch_data;
+    VkDeviceAddress m_instance_address{};
+    PFN_vkCmdPipelineBarrier m_update_barrier{};
+    bool m_transform_updates{};
 };
 
 // One independently writable TLAS and hit table per in-flight frame. The
@@ -217,6 +217,6 @@ private:
         bool valid{};
     };
 
-    std::array<Slot, LevelRayScene::FrameSlots> slots_;
+    std::array<Slot, LevelRayScene::FRAME_SLOTS> m_slots;
 };
 } // namespace xray::render::vulkan

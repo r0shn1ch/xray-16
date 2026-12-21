@@ -36,12 +36,12 @@ public:
 
     Image& image(uint32_t index)
     {
-        return images_.at(index);
+        return m_images.at(index);
     }
 
     uint32_t count() const
     {
-        return static_cast<uint32_t>(images_.size());
+        return static_cast<uint32_t>(m_images.size());
     }
 
     VsmAtlas static_atlas, dynamic_atlas;
@@ -52,9 +52,9 @@ public:
     VsmResolvePass resolve;
 
 private:
-    VkDevice device_{};
-    FrameDispatch dispatch_{};
-    FrameImagePool* pool_{};
-    xr_vector<Image> images_;
+    VkDevice m_device{};
+    FrameDispatch m_dispatch{};
+    FrameImagePool* m_pool{};
+    xr_vector<Image> m_images;
 };
 } // namespace xray::render::vulkan

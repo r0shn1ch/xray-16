@@ -174,9 +174,9 @@ struct FrameRecordingContext
     VkQueueFlags copy_queue_flags = VK_QUEUE_TRANSFER_BIT;
     bool semaphore_handoff = false;
     FrameSubmissionGraph* submission_graph = nullptr;
-    FrameSubmissionGraph::Pass compute_submission_pass = FrameSubmissionGraph::InvalidPass;
-    FrameSubmissionGraph::Pass graphics_prepass_pass = FrameSubmissionGraph::InvalidPass;
-    FrameSubmissionGraph::Pass graphics_continuation_pass = FrameSubmissionGraph::InvalidPass;
+    FrameSubmissionGraph::Pass compute_submission_pass = FrameSubmissionGraph::INVALID_PASS;
+    FrameSubmissionGraph::Pass graphics_prepass_pass = FrameSubmissionGraph::INVALID_PASS;
+    FrameSubmissionGraph::Pass graphics_continuation_pass = FrameSubmissionGraph::INVALID_PASS;
     // Last graphics producer that may still own persistent data imported by the
     // current frame graph. Zero means the resource has no submitted predecessor.
     uint64_t previous_graphics_submission{};
@@ -205,7 +205,7 @@ struct FrameRecordingContext
     std::function<bool(FrameSubmissionGraph::Pass, FrameSubmissionGraph::Queue, VkCommandBuffer&, xr_string&)> request_submission_command_buffer;
     // Generated producer for current-frame motion vectors and object velocity.
     // Consumers such as Hi-Z and RTGI must wait for this pass before sampling.
-    FrameSubmissionGraph::Pass geometry_motion_submission_pass = FrameSubmissionGraph::InvalidPass;
+    FrameSubmissionGraph::Pass geometry_motion_submission_pass = FrameSubmissionGraph::INVALID_PASS;
     // Ray visibility is recorded into the graphics prepass command list.
     // Consumers must not substitute the later RTGI compute submission here.
     FrameSubmissionGraph::Pass* ray_visibility_submission_pass = nullptr;
@@ -278,19 +278,19 @@ struct FrameRecordingContext
         LightGridPrepare,
         Count
     };
-    static constexpr size_t SampledPassCount = static_cast<size_t>(SampledPass::Count);
-    static constexpr std::array<pcstr, SampledPassCount> PassNames{ "sun-shadow", "detail-preparation", "gbuffer", "gbuffer-load", "gbuffer-drain",
+    static constexpr size_t SAMPLED_PASS_COUNT = static_cast<size_t>(SampledPass::Count);
+    static constexpr std::array<pcstr, SAMPLED_PASS_COUNT> PASS_NAMES{ "sun-shadow", "detail-preparation", "gbuffer", "gbuffer-load", "gbuffer-drain",
         "gbuffer-clear-albedo", "gbuffer-clear-normal", "gbuffer-clear-surface", "gbuffer-clear-depth", "gbuffer-level", "gbuffer-details",
         "gbuffer-visibility-resolve", "gbuffer-models", "gbuffer-store", "shadow-maps", "rain-shadow", "depth-copy", "camera-motion", "object-motion",
         "individual-lights", "lighting-combine", "light-grid-shade", "lighting-inputs", "lighting-load", "lighting-drain", "lighting-store",
         "lighting-inline-forward", "lighting-scene", "water-capture", "water-overlay", "rain-foreground", "postprocess-copy", "temporal-upscale",
         "fsr3-upscale", "exposure", "bloom", "spatial-fxaa", "composite", "hiz", "local-shadow-raster", "local-shadow-overlay", "water-surface",
         "transparent-particles", "refractive-glass", "pre-geometry-particles", "light-grid-prepare" };
-    std::array<TimestampRange, SampledPassCount> pass_timestamps;
+    std::array<TimestampRange, SAMPLED_PASS_COUNT> pass_timestamps;
     PFN_vkCmdSetCheckpointNV cmd_set_checkpoint{};
     uint32_t checkpoint_frame{};
-    static constexpr uintptr_t CheckpointPassBits = 7;
-    static_assert(SampledPassCount * 2 <= (uintptr_t{ 1 } << CheckpointPassBits));
+    static constexpr uintptr_t CHECKPOINT_PASS_BITS = 7;
+    static_assert(SAMPLED_PASS_COUNT * 2 <= (uintptr_t{ 1 } << CHECKPOINT_PASS_BITS));
     PassBeginProbe* pass_begin_probe{};
 
     bool probe_mode(PassBeginProbeMode mode) const
@@ -338,7 +338,7 @@ struct FrameRecordingContext
         if (!cmd_set_checkpoint)
             return;
         // The driver stores this opaque value without dereferencing it.
-        const uintptr_t marker = (uintptr_t{ checkpoint_frame } << CheckpointPassBits) | (static_cast<uintptr_t>(pass) * 2 + boundary);
+        const uintptr_t marker = (uintptr_t{ checkpoint_frame } << CHECKPOINT_PASS_BITS) | (static_cast<uintptr_t>(pass) * 2 + boundary);
         cmd_set_checkpoint(commands ? commands : command_buffer, reinterpret_cast<const void*>(marker));
     }
 
@@ -386,11 +386,11 @@ inline FrameRecordingContext make_frame_recording_context(const FrameRecordingCo
     case FrameSubmissionGraph::Queue::Copy:     result.command_queue_flags = result.copy_queue_flags; break;
     }
     result.submission_graph = nullptr;
-    result.compute_submission_pass = FrameSubmissionGraph::InvalidPass;
-    result.graphics_prepass_pass = FrameSubmissionGraph::InvalidPass;
-    result.graphics_continuation_pass = FrameSubmissionGraph::InvalidPass;
+    result.compute_submission_pass = FrameSubmissionGraph::INVALID_PASS;
+    result.graphics_prepass_pass = FrameSubmissionGraph::INVALID_PASS;
+    result.graphics_continuation_pass = FrameSubmissionGraph::INVALID_PASS;
     result.request_submission_command_buffer = {};
-    result.geometry_motion_submission_pass = FrameSubmissionGraph::InvalidPass;
+    result.geometry_motion_submission_pass = FrameSubmissionGraph::INVALID_PASS;
     result.ray_visibility_submission_pass = nullptr;
     return result;
 }
@@ -417,7 +417,7 @@ struct FrameSampledImage
     VkImageSubresourceRange range{};
     ImageUse use = ImageUse::Undefined;
     FrameImageSharing sharing{};
-    FrameSubmissionGraph::Pass producer_pass = FrameSubmissionGraph::InvalidPass;
+    FrameSubmissionGraph::Pass producer_pass = FrameSubmissionGraph::INVALID_PASS;
     // Terminal image state written by producer_pass.
     ImageUse producer_use = ImageUse::Undefined;
 };
@@ -431,7 +431,7 @@ bool load_frame_dispatch(VkInstance instance, PFN_vkGetInstanceProcAddr get_inst
 class FrameContext
 {
 public:
-    static constexpr uint32_t FramesInFlight = 2;
+    static constexpr uint32_t FRAMES_IN_FLIGHT = 2;
 
     FrameContext() = default;
     ~FrameContext();
@@ -880,9 +880,9 @@ private:
     VkDevice m_device = VK_NULL_HANDLE;
     nvrhi::vulkan::DeviceHandle m_nvrhi_device;
     xr_shared_ptr<rhi_commands::Cache> m_command_cache;
-    std::array<std::array<nvrhi::CommandListHandle, 3>, FramesInFlight> m_nvrhi_command_lists{};
-    std::array<nvrhi::CommandListHandle, FramesInFlight> m_nvrhi_compute_command_lists{};
-    std::array<std::array<xr_vector<nvrhi::CommandListHandle>, 3>, FramesInFlight> m_nvrhi_frame_graph_command_lists{};
+    std::array<std::array<nvrhi::CommandListHandle, 3>, FRAMES_IN_FLIGHT> m_nvrhi_command_lists{};
+    std::array<nvrhi::CommandListHandle, FRAMES_IN_FLIGHT> m_nvrhi_compute_command_lists{};
+    std::array<std::array<xr_vector<nvrhi::CommandListHandle>, 3>, FRAMES_IN_FLIGHT> m_nvrhi_frame_graph_command_lists{};
     bool m_async_compute_available = false;
     bool m_async_copy_available = false;
     bool m_async_compute_enabled = false;
@@ -922,22 +922,22 @@ private:
     VkRenderPass m_distortion_pass = VK_NULL_HANDLE;
     VkCommandPool m_command_pool = VK_NULL_HANDLE;
     GBufferQueries m_gbuffer_queries;
-    std::array<OpaqueFramePools, FramesInFlight> m_opaque_pools;
+    std::array<OpaqueFramePools, FRAMES_IN_FLIGHT> m_opaque_pools;
     VkQueryPool m_timestamp_pool = VK_NULL_HANDLE;
-    static constexpr uint32_t TimestampCount = 6;
-    static constexpr uint32_t TimestampStride = TimestampCount + 2 * FrameRecordingContext::SampledPassCount;
+    static constexpr uint32_t TIMESTAMP_COUNT = 6;
+    static constexpr uint32_t TIMESTAMP_STRIDE = TIMESTAMP_COUNT + 2 * FrameRecordingContext::SAMPLED_PASS_COUNT;
     float m_timestamp_period_ns{};
     uint32_t m_timestamp_valid_bits{};
-    std::array<bool, FramesInFlight> m_timestamp_submitted{};
+    std::array<bool, FRAMES_IN_FLIGHT> m_timestamp_submitted{};
     bool m_capture_cpu_recording{};
-    std::array<std::optional<uint32_t>, FramesInFlight> m_gpu_pass_sample_submitted{};
-    std::array<std::array<bool, FrameRecordingContext::SampledPassCount>, FramesInFlight> m_gpu_compute_pass_submitted{};
+    std::array<std::optional<uint32_t>, FRAMES_IN_FLIGHT> m_gpu_pass_sample_submitted{};
+    std::array<std::array<bool, FrameRecordingContext::SAMPLED_PASS_COUNT>, FRAMES_IN_FLIGHT> m_gpu_compute_pass_submitted{};
     std::optional<uint32_t> m_sample_gpu_passes_frame;
     PassBeginProbeMode m_sample_pass_begin_probe{};
     std::optional<double> m_last_gpu_ms;
     std::optional<GpuTiming> m_last_gpu_timing;
     std::optional<uint32_t> m_sampled_gpu_timing_frame;
-    std::array<std::optional<PassTiming>, FrameRecordingContext::SampledPassCount> m_last_gpu_pass_timings{};
+    std::array<std::optional<PassTiming>, FrameRecordingContext::SAMPLED_PASS_COUNT> m_last_gpu_pass_timings{};
     CpuTiming m_cpu_timing{};
     VkExtent2D m_extent{};
     VkExtent2D m_presentation_extent{};
@@ -1040,12 +1040,12 @@ private:
     xr_vector<VkFramebuffer> m_frame_generation_ui_framebuffers;
     xr_vector<VkCommandBuffer> m_commands;
     xr_vector<VkSemaphore> m_render_finished;
-    std::array<VkSemaphore, FramesInFlight> m_image_available{};
-    std::array<VkFence, FramesInFlight> m_frame_fences{};
+    std::array<VkSemaphore, FRAMES_IN_FLIGHT> m_image_available{};
+    std::array<VkFence, FRAMES_IN_FLIGHT> m_frame_fences{};
     VkSemaphore m_completion_timeline{}; // Borrowed from the NVRHI graphics queue.
-    std::array<uint64_t, FramesInFlight> m_frame_completion_values{};
-    std::array<bool, FramesInFlight> m_completion_pending{};
-    std::array<uint32_t, FramesInFlight> m_completion_images{};
+    std::array<uint64_t, FRAMES_IN_FLIGHT> m_frame_completion_values{};
+    std::array<bool, FRAMES_IN_FLIGHT> m_completion_pending{};
+    std::array<uint32_t, FRAMES_IN_FLIGHT> m_completion_images{};
     FrameCompleted m_frame_completed{};
     void* m_frame_completed_data{};
     PrepareFrameResources m_prepare_resources{};

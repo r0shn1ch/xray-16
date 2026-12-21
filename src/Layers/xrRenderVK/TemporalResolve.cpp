@@ -36,26 +36,26 @@ bool TemporalResolve::create_target(Target& target, const VkPhysicalDeviceMemory
     VkImageCreateInfo info{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
     info.imageType = VK_IMAGE_TYPE_2D;
     info.format = VK_FORMAT_R16G16B16A16_SFLOAT;
-    info.extent = { extent_.width, extent_.height, 1 };
+    info.extent = { m_extent.width, m_extent.height, 1 };
     info.mipLevels = info.arrayLayers = 1;
     info.samples = VK_SAMPLE_COUNT_1_BIT;
     info.tiling = VK_IMAGE_TILING_OPTIMAL;
     info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    sharing_.apply(info);
-    if (image_pool_)
+    m_sharing.apply(info);
+    if (m_image_pool)
     {
-        if (!image_pool_->acquire(info, target.image, error, ImageOwner::History))
+        if (!m_image_pool->acquire(info, target.image, error, ImageOwner::History))
             return false;
     }
     else
     {
-        if (images_.create_image(device_, &info, nullptr, &target.image) != VK_SUCCESS)
+        if (m_images.create_image(m_device, &info, nullptr, &target.image) != VK_SUCCESS)
         {
             error = "temporal resolve image creation failed";
             return false;
         }
         VkMemoryRequirements requirements{};
-        images_.get_image_memory_requirements(device_, target.image, &requirements);
+        m_images.get_image_memory_requirements(m_device, target.image, &requirements);
         uint32_t type = UINT32_MAX;
         for (uint32_t i = 0; i < memory.memoryTypeCount; ++i)
             if ((requirements.memoryTypeBits & (1u << i)) && (memory.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
@@ -71,8 +71,8 @@ bool TemporalResolve::create_target(Target& target, const VkPhysicalDeviceMemory
         VkMemoryAllocateInfo allocation{ VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
         allocation.allocationSize = requirements.size;
         allocation.memoryTypeIndex = type;
-        if (images_.allocate_memory(device_, &allocation, nullptr, &target.memory) != VK_SUCCESS ||
-            images_.bind_image_memory(device_, target.image, target.memory, 0) != VK_SUCCESS)
+        if (m_images.allocate_memory(m_device, &allocation, nullptr, &target.memory) != VK_SUCCESS ||
+            m_images.bind_image_memory(m_device, target.image, target.memory, 0) != VK_SUCCESS)
         {
             error = "temporal resolve image allocation failed";
             return false;
@@ -83,7 +83,7 @@ bool TemporalResolve::create_target(Target& target, const VkPhysicalDeviceMemory
     view.viewType = VK_IMAGE_VIEW_TYPE_2D;
     view.format = info.format;
     view.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    if (images_.create_image_view(device_, &view, nullptr, &target.view) != VK_SUCCESS)
+    if (m_images.create_image_view(m_device, &view, nullptr, &target.view) != VK_SUCCESS)
     {
         error = "temporal resolve image view creation failed";
         return false;
@@ -97,10 +97,10 @@ bool TemporalResolve::initialize(VkPhysicalDevice physical, VkDevice device, PFN
     bool reprojected_depth, bool indirect, bool upscale, FrameImageSharing sharing)
 {
     destroy();
-    reprojected_depth_ = reprojected_depth;
-    indirect_ = indirect;
-    upscale_ = upscale;
-    sharing_ = std::move(sharing);
+    m_reprojected_depth = reprojected_depth;
+    m_indirect = indirect;
+    m_upscale = upscale;
+    m_sharing = std::move(sharing);
     if (!physical ||
         !device ||
         !get ||
@@ -147,23 +147,23 @@ bool TemporalResolve::initialize(VkPhysicalDevice physical, VkDevice device, PFN
         error = "RGBA16F temporal history format features unavailable";
         return false;
     }
-    device_ = device;
-    extent_ = extent;
-    images_ = images;
-    image_pool_ = image_pool;
+    m_device = device;
+    m_extent = extent;
+    m_images = images;
+    m_image_pool = image_pool;
     auto create_sampler = procedure<PFN_vkCreateSampler>(device, get, "vkCreateSampler");
-    destroy_sampler_ = procedure<PFN_vkDestroySampler>(device, get, "vkDestroySampler");
+    m_destroy_sampler = procedure<PFN_vkDestroySampler>(device, get, "vkDestroySampler");
     auto update_sets = procedure<PFN_vkUpdateDescriptorSets>(device, get, "vkUpdateDescriptorSets");
-    barrier_ = procedure<PFN_vkCmdPipelineBarrier>(device, get, "vkCmdPipelineBarrier");
+    m_barrier = procedure<PFN_vkCmdPipelineBarrier>(device, get, "vkCmdPipelineBarrier");
     const auto fail = [&](pcstr message)
     {
         error = message;
         destroy();
         return false;
     };
-    if (!create_sampler || !destroy_sampler_ || !update_sets || !barrier_)
+    if (!create_sampler || !m_destroy_sampler || !update_sets || !m_barrier)
         return fail("temporal resolve compute procedures unavailable");
-    for (Target& target : targets_)
+    for (Target& target : m_targets)
         if (!create_target(target, memory, error))
         {
             destroy();
@@ -174,7 +174,7 @@ bool TemporalResolve::initialize(VkPhysicalDevice physical, VkDevice device, PFN
     sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
     sampler.addressModeU = sampler.addressModeV = sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     sampler.maxLod = VK_LOD_CLAMP_NONE;
-    if (create_sampler(device_, &sampler, nullptr, &sampler_) != VK_SUCCESS)
+    if (create_sampler(m_device, &sampler, nullptr, &m_sampler) != VK_SUCCESS)
         return fail("temporal resolve sampler creation failed");
     const VkDescriptorSetLayoutBinding bindings[]{
         { 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
@@ -187,9 +187,9 @@ bool TemporalResolve::initialize(VkPhysicalDevice physical, VkDevice device, PFN
     set_info.bindingCount = 5;
     set_info.pBindings = bindings;
     const uint32_t count = uint32_t(scene_views.size() * 2);
-    if (!sets_.initialize(images.compute_device, device_, get, set_info, count, sizeof(Parameters)))
+    if (!m_sets.initialize(images.compute_device, m_device, get, set_info, count, sizeof(Parameters)))
         return fail("TemporalResolve descriptor allocation failed");
-    if (!pipeline_.initialize(images.compute_device, device_, get, cache, sets_, sizeof(Parameters), temporal_resolve_shaders::Resolve,
+    if (!m_pipeline.initialize(images.compute_device, m_device, get, cache, m_sets, sizeof(Parameters), temporal_resolve_shaders::Resolve,
             sizeof(temporal_resolve_shaders::Resolve), error))
     {
         destroy();
@@ -199,13 +199,13 @@ bool TemporalResolve::initialize(VkPhysicalDevice physical, VkDevice device, PFN
         for (uint32_t output = 0; output < 2; ++output)
         {
             const VkDescriptorImageInfo infos[]{
-                {       sampler_,        scene_views[image], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
-                {       sampler_,       motion_views[image], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
-                {       sampler_, targets_[output ^ 1].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
-                { VK_NULL_HANDLE,     targets_[output].view,                  VK_IMAGE_LAYOUT_GENERAL },
-                {       sampler_,        depth_views[image], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }
+                {       m_sampler,        scene_views[image], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+                {       m_sampler,       motion_views[image], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+                {       m_sampler, m_targets[output ^ 1].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+                { VK_NULL_HANDLE,     m_targets[output].view,                  VK_IMAGE_LAYOUT_GENERAL },
+                {       m_sampler,        depth_views[image], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }
             };
-            sets_.write(update_sets, image * 2 + output,
+            m_sets.write(update_sets, image * 2 + output,
                 {
                     { 0, infos[0] },
                     { 1, infos[1] },
@@ -215,59 +215,59 @@ bool TemporalResolve::initialize(VkPhysicalDevice physical, VkDevice device, PFN
             });
         }
     reset_history();
-    output_slot_ = 0;
+    m_output_slot = 0;
     error.clear();
     return true;
 }
 
 void TemporalResolve::set_history_weight(float weight)
 {
-    history_weight_ = std::isfinite(weight) ? std::clamp(weight, 0.f, .95f) : .9f;
+    m_history_weight = std::isfinite(weight) ? std::clamp(weight, 0.f, .95f) : .9f;
 }
 
 void TemporalResolve::set_jitter(float x, float y)
 {
-    current_jitter_ = { std::isfinite(x) ? x : 0.f, std::isfinite(y) ? y : 0.f };
+    m_current_jitter = { std::isfinite(x) ? x : 0.f, std::isfinite(y) ? y : 0.f };
 }
 
 bool TemporalResolve::record(const FrameRecordingContext& frame)
 {
-    if (!ready() || !active_ || !frame.command_buffer || frame.image_index * 2 + output_slot_ >= sets_.size())
+    if (!ready() || !m_active || !frame.command_buffer || frame.image_index * 2 + m_output_slot >= m_sets.size())
         return false;
-    const Parameters params{ history_weight_, history_valid_ ? 1u : 0u, (reprojected_depth_ ? 1u : 0u) | (indirect_ ? 2u : 0u) | (upscale_ ? 4u : 0u),
-        current_jitter_[0], current_jitter_[1], previous_jitter_[0], previous_jitter_[1] };
-    pipeline_.record(frame.command_buffer, sets_.binding(frame.image_index * 2 + output_slot_), &params, (extent_.width + 7) / 8, (extent_.height + 7) / 8);
-    recorded_ = true;
+    const Parameters params{ m_history_weight, m_history_valid ? 1u : 0u, (m_reprojected_depth ? 1u : 0u) | (m_indirect ? 2u : 0u) | (m_upscale ? 4u : 0u),
+        m_current_jitter[0], m_current_jitter[1], m_previous_jitter[0], m_previous_jitter[1] };
+    m_pipeline.record(frame.command_buffer, m_sets.binding(frame.image_index * 2 + m_output_slot), &params, (m_extent.width + 7) / 8, (m_extent.height + 7) / 8);
+    m_recorded = true;
     return true;
 }
 
 bool TemporalResolve::record_standalone(const FrameRecordingContext& frame)
 {
-    if (!ready() || !active_ || !frame.command_buffer || frame.image_index * 2 + output_slot_ >= sets_.size())
+    if (!ready() || !m_active || !frame.command_buffer || frame.image_index * 2 + m_output_slot >= m_sets.size())
         return false;
     VkImageMemoryBarrier images[2]{};
     for (uint32_t slot = 0; slot < 2; ++slot)
     {
         auto& image = images[slot];
         image.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        image.srcAccessMask = layouts_initialized_ ? VK_ACCESS_SHADER_READ_BIT : 0;
-        image.dstAccessMask = slot == output_slot_ ? VK_ACCESS_SHADER_WRITE_BIT : VK_ACCESS_SHADER_READ_BIT;
-        image.oldLayout = layouts_initialized_ ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
-        image.newLayout = slot == output_slot_ ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        image.srcAccessMask = m_layouts_initialized ? VK_ACCESS_SHADER_READ_BIT : 0;
+        image.dstAccessMask = slot == m_output_slot ? VK_ACCESS_SHADER_WRITE_BIT : VK_ACCESS_SHADER_READ_BIT;
+        image.oldLayout = m_layouts_initialized ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
+        image.newLayout = slot == m_output_slot ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         image.srcQueueFamilyIndex = image.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        image.image = targets_[slot].image;
+        image.image = m_targets[slot].image;
         image.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
     }
-    rhi_commands::barriers(barrier_, frame.command_buffer, layouts_initialized_ ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+    rhi_commands::barriers(m_barrier, frame.command_buffer, m_layouts_initialized ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 2, images);
     if (!record(frame))
         return false;
-    auto& output = images[output_slot_];
+    auto& output = images[m_output_slot];
     output.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
     output.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
     output.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
     output.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    rhi_commands::barriers(barrier_, frame.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+    rhi_commands::barriers(m_barrier, frame.command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &output);
     return true;
 }
@@ -290,7 +290,7 @@ bool TemporalResolve::history_valid_callback(void* user)
 
 bool TemporalResolve::active_callback(void* user)
 {
-    return user && static_cast<TemporalResolve*>(user)->active_;
+    return user && static_cast<TemporalResolve*>(user)->m_active;
 }
 
 uint32_t TemporalResolve::output_slot_callback(void* user)
@@ -300,42 +300,42 @@ uint32_t TemporalResolve::output_slot_callback(void* user)
 
 void TemporalResolve::destroy()
 {
-    if (device_)
+    if (m_device)
     {
-        pipeline_.destroy();
-        sets_.clear();
-        if (sampler_ && destroy_sampler_)
-            destroy_sampler_(device_, sampler_, nullptr);
-        for (Target& target : targets_)
+        m_pipeline.destroy();
+        m_sets.clear();
+        if (m_sampler && m_destroy_sampler)
+            m_destroy_sampler(m_device, m_sampler, nullptr);
+        for (Target& target : m_targets)
         {
-            if (target.view && images_.destroy_image_view)
-                images_.destroy_image_view(device_, target.view, nullptr);
+            if (target.view && m_images.destroy_image_view)
+                m_images.destroy_image_view(m_device, target.view, nullptr);
             if (target.image)
             {
-                if (image_pool_)
-                    image_pool_->release(target.image);
-                else if (images_.destroy_image)
-                    images_.destroy_image(device_, target.image, nullptr);
+                if (m_image_pool)
+                    m_image_pool->release(target.image);
+                else if (m_images.destroy_image)
+                    m_images.destroy_image(m_device, target.image, nullptr);
             }
-            if (target.memory && images_.free_memory)
-                images_.free_memory(device_, target.memory, nullptr);
+            if (target.memory && m_images.free_memory)
+                m_images.free_memory(m_device, target.memory, nullptr);
         }
     }
-    targets_ = {};
-    device_ = VK_NULL_HANDLE;
-    extent_ = {};
-    images_ = {};
-    image_pool_ = nullptr;
-    sharing_ = {};
-    sampler_ = VK_NULL_HANDLE;
-    output_slot_ = 0;
-    active_ = false;
-    reprojected_depth_ = false;
-    indirect_ = false;
-    upscale_ = false;
-    current_jitter_ = {};
-    previous_jitter_ = {};
-    layouts_initialized_ = false;
+    m_targets = {};
+    m_device = VK_NULL_HANDLE;
+    m_extent = {};
+    m_images = {};
+    m_image_pool = nullptr;
+    m_sharing = {};
+    m_sampler = VK_NULL_HANDLE;
+    m_output_slot = 0;
+    m_active = false;
+    m_reprojected_depth = false;
+    m_indirect = false;
+    m_upscale = false;
+    m_current_jitter = {};
+    m_previous_jitter = {};
+    m_layouts_initialized = false;
     reset_history();
 }
 } // namespace xray::render::vulkan

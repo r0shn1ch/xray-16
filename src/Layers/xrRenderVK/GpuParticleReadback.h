@@ -25,9 +25,9 @@ public:
     void destroy();
 
 private:
-    BufferResource buffer_;
-    uint32_t roots_{};
-    PFN_vkCmdCopyBuffer copy_{};
-    PFN_vkCmdPipelineBarrier barrier_{};
+    BufferResource m_buffer;
+    uint32_t m_roots{};
+    PFN_vkCmdCopyBuffer m_copy{};
+    PFN_vkCmdPipelineBarrier m_barrier{};
 };
 } // namespace xray::render::vulkan

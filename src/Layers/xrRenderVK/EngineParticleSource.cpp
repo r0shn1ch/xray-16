@@ -22,7 +22,7 @@ void particle_chunk(xr_vector<u8>& out, u32 id, const void* data, size_t size)
 
 bool copy_editor_chunks(IReader& source, unsigned depth, xr_vector<u8>& result)
 {
-    if (source.length() > editor_library_limit)
+    if (source.length() > EDITOR_LIBRARY_LIMIT)
         return false;
     source.rewind();
     while (source.elapsed())
@@ -39,7 +39,7 @@ bool copy_editor_chunks(IReader& source, unsigned depth, xr_vector<u8>& result)
                 return false;
             const auto* header = static_cast<const u8*>(source.pointer());
             const u32 decoded = u32(header[0]) | u32(header[1]) << 8 | u32(header[2]) << 16 | u32(header[3]) << 24;
-            if (!decoded || decoded > editor_library_limit)
+            if (!decoded || decoded > EDITOR_LIBRARY_LIMIT)
                 return false;
         }
         source.advance(size);
@@ -57,7 +57,7 @@ bool copy_editor_chunks(IReader& source, unsigned depth, xr_vector<u8>& result)
             return false;
         }
         const size_t size = container ? descendants.size() : child->length();
-        if (result.size() > editor_library_limit - 8 || size > editor_library_limit - 8 - result.size())
+        if (result.size() > EDITOR_LIBRARY_LIMIT - 8 || size > EDITOR_LIBRARY_LIMIT - 8 - result.size())
         {
             child->close();
             return false;
@@ -116,10 +116,10 @@ xr_vector<u8> particle_library_bytes(IReader& source)
                 }
             };
             if (kind == 3)
-                for (u32 field : particle_effect_chunk_ids)
+                for (u32 field : PARTICLE_EFFECT_CHUNK_IDS)
                     append_field(field);
             else
-                for (u32 field : particle_group_chunk_ids)
+                for (u32 field : PARTICLE_GROUP_CHUNK_IDS)
                     append_field(field);
             particle_chunk(definitions, index, fields.data(), fields.size());
             definition->close();

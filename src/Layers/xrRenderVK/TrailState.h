@@ -20,7 +20,7 @@ static_assert(sizeof(TrailControlPoint) == 32);
 class TrailState
 {
 public:
-    static constexpr size_t MaxPoints = 256;
+    static constexpr size_t MAX_POINTS = 256;
 
     struct Group
     {
@@ -31,7 +31,7 @@ public:
 
     void break_group()
     {
-        ++group_;
+        ++m_group;
     }
 
     bool update(float dt, const float* position, float half_width, float max_age = 3.f)
@@ -40,45 +40,45 @@ public:
             return false;
         if (position && (!std::isfinite(position[0]) || !std::isfinite(position[1]) || !std::isfinite(position[2])))
             return false;
-        for (auto& point : points_)
+        for (auto& point : m_points)
             point.age += dt;
-        points_.erase(std::remove_if(points_.begin(), points_.end(),
+        m_points.erase(std::remove_if(m_points.begin(), m_points.end(),
                           [&](const Point& point)
                           {
                               return point.age >= max_age;
                           }),
-            points_.end());
-        max_age_ = max_age;
+            m_points.end());
+        m_max_age = max_age;
         if (!position)
             return true;
-        if (!points_.empty() && points_[0].group == group_)
+        if (!m_points.empty() && m_points[0].group == m_group)
         {
-            const float dx = position[0] - points_[0].position[0], dy = position[1] - points_[0].position[1];
-            const float dz = position[2] - points_[0].position[2];
+            const float dx = position[0] - m_points[0].position[0], dy = position[1] - m_points[0].position[1];
+            const float dz = position[2] - m_points[0].position[2];
             if (dx * dx + dy * dy + dz * dz < .025f * .025f)
                 return true;
         }
         Point point{};
-        point.group = group_;
+        point.group = m_group;
         std::copy_n(position, 3, point.position.begin());
         point.direction = { half_width, 0.f, 0.f };
-        if (!points_.empty() && points_[0].group == group_)
+        if (!m_points.empty() && m_points[0].group == m_group)
         {
-            const float dx = position[0] - points_[0].position[0], dz = position[2] - points_[0].position[2];
+            const float dx = position[0] - m_points[0].position[0], dz = position[2] - m_points[0].position[2];
             const float length = std::sqrt(dx * dx + dz * dz);
             if (length > .0001f)
                 point.direction = { -dz * half_width / length, 0.f, dx * half_width / length };
         }
-        if (points_.size() == MaxPoints)
-            points_.pop_back();
-        points_.insert(points_.begin(), point);
+        if (m_points.size() == MAX_POINTS)
+            m_points.pop_back();
+        m_points.insert(m_points.begin(), point);
         return true;
     }
 
     xr_vector<Group> groups() const
     {
         xr_vector<Group> result;
-        for (const auto& point : points_)
+        for (const auto& point : m_points)
         {
             if (result.empty() || result.back().id != point.group)
                 result.push_back({ point.group, {} });
@@ -86,7 +86,7 @@ public:
             TrailControlPoint packed{};
             std::copy(point.position.begin(), point.position.end(), packed.position);
             std::copy(point.direction.begin(), point.direction.end(), packed.direction);
-            packed.age = point.age / max_age_;
+            packed.age = point.age / m_max_age;
             if (!group.points.empty())
             {
                 const auto& previous = group.points.back();
@@ -101,14 +101,14 @@ public:
 
     size_t size() const
     {
-        return points_.size();
+        return m_points.size();
     }
 
     void clear()
     {
-        points_.clear();
-        group_ = 0;
-        max_age_ = 3.f;
+        m_points.clear();
+        m_group = 0;
+        m_max_age = 3.f;
     }
 
 private:
@@ -119,8 +119,8 @@ private:
         uint32_t group{};
     };
 
-    xr_vector<Point> points_;
-    uint32_t group_{};
-    float max_age_{ 3.f };
+    xr_vector<Point> m_points;
+    uint32_t m_group{};
+    float m_max_age{ 3.f };
 };
 } // namespace xray::render::vulkan

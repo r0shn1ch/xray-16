@@ -66,7 +66,7 @@ int main()
     assert(lod_for_distance(0.f, 10000.f) == 1.f);
     const float normal = lod_for_distance(1.f, 400.f);
     assert(std::abs(normal - (0.05f - 0.01f) / 0.09f) < 1e-6f);
-    assert(lod_for_distance(1.f, 400.f, DefaultGeometryLod) == normal);
+    assert(lod_for_distance(1.f, 400.f, DEFAULT_GEOMETRY_LOD) == normal);
     assert(lod_for_distance(1.f, 400.f, 0.1f) < normal);
     assert(lod_for_distance(1.f, 400.f, 2.f) > normal);
     assert(select_slide_window_index(windows, lod_for_distance(1.f, 400.f, 0.1f)) == 1);

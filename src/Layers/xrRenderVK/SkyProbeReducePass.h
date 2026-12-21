@@ -36,8 +36,8 @@ public:
         }
         xr_vector<uint32_t> words(binary.size() / sizeof(uint32_t));
         std::memcpy(words.data(), binary.data(), binary.size());
-        max_groups_ = limits.maxComputeWorkGroupCount[0];
-        return pass_.initialize(device, get, frame_slots, 2, sizeof(Slice), limits.maxStorageBufferRange, cache, words.data(), binary.size(), error, rhi);
+        m_max_groups = limits.maxComputeWorkGroupCount[0];
+        return m_pass.initialize(device, get, frame_slots, 2, sizeof(Slice), limits.maxStorageBufferRange, cache, words.data(), binary.size(), error, rhi);
     }
 
     bool record(VkCommandBuffer command, uint32_t slot, const BufferResource& hits, const BufferResource& probes, uint32_t first, uint32_t count,
@@ -47,7 +47,7 @@ public:
         const uint64_t ray_stride = uint64_t(rays_per_face) * 6;
         if (!count ||
             !ray_stride ||
-            groups > max_groups_ ||
+            groups > m_max_groups ||
             ray_stride > hits.size() / sizeof(RayQueryHit) / count ||
             uint64_t(first) + count > probes.size() / sizeof(SkyProbeVisibility))
         {
@@ -55,7 +55,7 @@ public:
             return false;
         }
         const Slice slice{ first, count, rays_per_face };
-        return pass_.record(command, slot,
+        return m_pass.record(command, slot,
             {
                 {   hits.handle(), 0,   hits.size() },
                 { probes.handle(), 0, probes.size() }
@@ -69,7 +69,7 @@ private:
         uint32_t first, count, rays_per_face;
     };
 
-    StorageComputePass pass_;
-    uint32_t max_groups_{};
+    StorageComputePass m_pass;
+    uint32_t m_max_groups{};
 };
 } // namespace xray::render::vulkan

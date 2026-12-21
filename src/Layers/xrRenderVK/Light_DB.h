@@ -16,21 +16,21 @@ public:
 
     const auto& DynamicLights() const
     {
-        return dynamic_;
+        return m_dynamic;
     }
 
     const auto& SceneLights() const
     {
-        return scene_;
+        return m_scene;
     }
 
     const auto& HemiLights() const
     {
-        return hemi_;
+        return m_hemi;
     }
 
 private:
-    xr_vector<VulkanLightSnapshot> static_, dynamic_, scene_;
-    VulkanHemiLightGrid hemi_;
+    xr_vector<VulkanLightSnapshot> m_static, m_dynamic, m_scene;
+    VulkanHemiLightGrid m_hemi;
 };
 } // namespace xray::render::vulkan

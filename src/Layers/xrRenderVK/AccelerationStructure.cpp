@@ -130,38 +130,38 @@ bool AccelerationStructure::initialize(VkDevice device, VkAccelerationStructureT
         error = "invalid acceleration structure build size";
         return false;
     }
-    vk_ = dispatch;
-    device_ = device;
-    type_ = type;
-    flags_ = flags;
-    max_primitives_ = primitive_counts;
-    if (!storage_.initialize(device, sizes.accelerationStructureSize,
+    m_vk = dispatch;
+    m_device = device;
+    m_type = type;
+    m_flags = flags;
+    m_max_primitives = primitive_counts;
+    if (!m_storage.initialize(device, sizes.accelerationStructureSize,
             VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory,
             dispatch.buffers, error) ||
-        !scratch_.initialize(device, scratch_size + scratch_alignment - 1, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+        !m_scratch.initialize(device, scratch_size + scratch_alignment - 1, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory, dispatch.buffers, error))
     {
         destroy();
         return false;
     }
     VkAccelerationStructureCreateInfoKHR create{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR };
-    create.buffer = storage_.handle();
+    create.buffer = m_storage.handle();
     create.size = sizes.accelerationStructureSize;
     create.type = type;
-    if (dispatch.create(device, &create, nullptr, &as_) != VK_SUCCESS)
+    if (dispatch.create(device, &create, nullptr, &m_as) != VK_SUCCESS)
     {
         error = "vkCreateAccelerationStructureKHR failed";
         destroy();
         return false;
     }
     VkBufferDeviceAddressInfo scratch_info{ VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO };
-    scratch_info.buffer = scratch_.handle();
+    scratch_info.buffer = m_scratch.handle();
     const VkDeviceAddress raw_scratch = dispatch.get_buffer_address(device, &scratch_info);
-    scratch_address_ = (raw_scratch + scratch_alignment - 1) & ~(scratch_alignment - 1);
+    m_scratch_address = (raw_scratch + scratch_alignment - 1) & ~(scratch_alignment - 1);
     VkAccelerationStructureDeviceAddressInfoKHR address_info{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR };
-    address_info.accelerationStructure = as_;
-    address_ = dispatch.get_address(device, &address_info);
-    if (!raw_scratch || !address_ || scratch_address_ < raw_scratch)
+    address_info.accelerationStructure = m_as;
+    m_address = dispatch.get_address(device, &address_info);
+    if (!raw_scratch || !m_address || m_scratch_address < raw_scratch)
     {
         error = "acceleration structure or scratch device address unavailable";
         destroy();
@@ -181,61 +181,61 @@ bool AccelerationStructure::record_build(VkCommandBuffer command_buffer, const x
     const xr_vector<uint32_t>& primitive_counts, bool update, xr_string& error) const
 {
     if (!command_buffer ||
-        !as_ ||
-        !scratch_address_ ||
-        geometries.size() != max_primitives_.size() ||
-        primitive_counts.size() != max_primitives_.size() ||
-        (update && !(flags_ & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR)) ||
-        (type_ == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR && geometries.size() != 1))
+        !m_as ||
+        !m_scratch_address ||
+        geometries.size() != m_max_primitives.size() ||
+        primitive_counts.size() != m_max_primitives.size() ||
+        (update && !(m_flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR)) ||
+        (m_type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR && geometries.size() != 1))
     {
         error = "invalid acceleration structure build request";
         return false;
     }
     for (size_t i = 0; i < geometries.size(); ++i)
         if (!primitive_counts[i] ||
-            primitive_counts[i] > max_primitives_[i] ||
-            ((type_ == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR) != (geometries[i].geometryType == VK_GEOMETRY_TYPE_INSTANCES_KHR)))
+            primitive_counts[i] > m_max_primitives[i] ||
+            ((m_type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR) != (geometries[i].geometryType == VK_GEOMETRY_TYPE_INSTANCES_KHR)))
         {
             error = "invalid acceleration structure geometry or primitive count";
             return false;
         }
     VkAccelerationStructureBuildGeometryInfoKHR build{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR };
-    build.type = type_;
-    build.flags = flags_;
+    build.type = m_type;
+    build.flags = m_flags;
     build.mode = update ? VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR : VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
-    build.srcAccelerationStructure = update ? as_ : VK_NULL_HANDLE;
-    build.dstAccelerationStructure = as_;
+    build.srcAccelerationStructure = update ? m_as : VK_NULL_HANDLE;
+    build.dstAccelerationStructure = m_as;
     build.geometryCount = static_cast<uint32_t>(geometries.size());
     build.pGeometries = geometries.data();
-    build.scratchData.deviceAddress = scratch_address_;
+    build.scratchData.deviceAddress = m_scratch_address;
     xr_vector<VkAccelerationStructureBuildRangeInfoKHR> ranges(geometries.size());
     for (size_t i = 0; i < ranges.size(); ++i)
         ranges[i].primitiveCount = primitive_counts[i];
-    rhi_commands::buildAcceleration(vk_.cmd_build, command_buffer, build, ranges.data());
+    rhi_commands::buildAcceleration(m_vk.cmd_build, command_buffer, build, ranges.data());
     error.clear();
     return true;
 }
 
 void AccelerationStructure::destroy()
 {
-    if (device_ && as_ && vk_.destroy)
-        vk_.destroy(device_, as_, nullptr);
-    as_ = VK_NULL_HANDLE;
-    address_ = 0;
-    scratch_address_ = 0;
-    scratch_.destroy();
-    storage_.destroy();
-    device_ = VK_NULL_HANDLE;
-    type_ = VK_ACCELERATION_STRUCTURE_TYPE_GENERIC_KHR;
-    flags_ = 0;
-    max_primitives_.clear();
-    vk_ = {};
+    if (m_device && m_as && m_vk.destroy)
+        m_vk.destroy(m_device, m_as, nullptr);
+    m_as = VK_NULL_HANDLE;
+    m_address = 0;
+    m_scratch_address = 0;
+    m_scratch.destroy();
+    m_storage.destroy();
+    m_device = VK_NULL_HANDLE;
+    m_type = VK_ACCELERATION_STRUCTURE_TYPE_GENERIC_KHR;
+    m_flags = 0;
+    m_max_primitives.clear();
+    m_vk = {};
 }
 
 void AccelerationStructure::release_scratch()
 {
-    scratch_.destroy();
-    scratch_address_ = 0;
+    m_scratch.destroy();
+    m_scratch_address = 0;
 }
 
 bool build_ray_blas_sync(VkDevice device, VkQueue queue, VkCommandPool pool, const BufferUploadDispatch& upload, AccelerationStructure& structure,

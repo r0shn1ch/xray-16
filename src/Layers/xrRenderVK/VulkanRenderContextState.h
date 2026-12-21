@@ -8,32 +8,32 @@ namespace xray::render::vulkan
 class VulkanRenderContextState
 {
 public:
-    static constexpr int NoContext = -1;
-    static constexpr int PrimaryContext = 0;
-    static constexpr int HelperContext = 1;
+    static constexpr int NO_CONTEXT = -1;
+    static constexpr int PRIMARY_CONTEXT = 0;
+    static constexpr int HELPER_CONTEXT = 1;
 
-    void device_created() noexcept { current_ = PrimaryContext; }
-    void device_destroyed() noexcept { current_ = NoContext; }
+    void device_created() noexcept { m_current = PRIMARY_CONTEXT; }
+    void device_destroyed() noexcept { m_current = NO_CONTEXT; }
 
     bool make_current(int context) noexcept
     {
         switch (context)
         {
-        case NoContext:
-            current_ = NoContext;
+        case NO_CONTEXT:
+            m_current = NO_CONTEXT;
             return true;
-        case PrimaryContext:
-        case HelperContext:
-            current_ = PrimaryContext;
+        case PRIMARY_CONTEXT:
+        case HELPER_CONTEXT:
+            m_current = PRIMARY_CONTEXT;
             return true;
         default:
             return false;
         }
     }
 
-    int current() const noexcept { return current_; }
+    int current() const noexcept { return m_current; }
 
 private:
-    int current_{NoContext};
+    int m_current{NO_CONTEXT};
 };
 }

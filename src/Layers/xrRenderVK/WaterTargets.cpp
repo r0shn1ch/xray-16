@@ -11,7 +11,7 @@ namespace xray::render::vulkan
 {
 bool WaterTargets::make_image(Image& target, xr_string& error, bool attachment)
 {
-    return make_image(target, format_, extent_,
+    return make_image(target, m_format, m_extent,
         VK_IMAGE_USAGE_SAMPLED_BIT | (attachment ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : VK_IMAGE_USAGE_TRANSFER_DST_BIT), VK_IMAGE_ASPECT_COLOR_BIT, error);
 }
 
@@ -32,9 +32,9 @@ static VkImageCreateInfo water_image_info(VkFormat format, VkExtent2D extent, Vk
 bool WaterTargets::make_image(Image& target, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, VkImageAspectFlags aspect, xr_string& error)
 {
     const auto image = water_image_info(format, extent, usage);
-    if (image_pool_)
+    if (m_image_pool)
     {
-        if (!image_pool_->acquire(image, target.image, error, ImageOwner::Water))
+        if (!m_image_pool->acquire(image, target.image, error, ImageOwner::Water))
         {
             error = "water color target: " + error;
             return false;
@@ -42,16 +42,16 @@ bool WaterTargets::make_image(Image& target, VkFormat format, VkExtent2D extent,
     }
     else
     {
-        if (vk_.create_image(device_, &image, nullptr, &target.image) != VK_SUCCESS)
+        if (m_vk.create_image(m_device, &image, nullptr, &target.image) != VK_SUCCESS)
         {
             error = "cannot create water color target";
             return false;
         }
         VkMemoryRequirements requirements{};
-        vk_.get_image_memory_requirements(device_, target.image, &requirements);
+        m_vk.get_image_memory_requirements(m_device, target.image, &requirements);
         uint32_t type = UINT32_MAX;
-        for (uint32_t i = 0; i < memory_.memoryTypeCount; ++i)
-            if ((requirements.memoryTypeBits & (1u << i)) && (memory_.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
+        for (uint32_t i = 0; i < m_memory.memoryTypeCount; ++i)
+            if ((requirements.memoryTypeBits & (1u << i)) && (m_memory.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
             {
                 type = i;
                 break;
@@ -64,8 +64,8 @@ bool WaterTargets::make_image(Image& target, VkFormat format, VkExtent2D extent,
         VkMemoryAllocateInfo allocation{ VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
         allocation.allocationSize = requirements.size;
         allocation.memoryTypeIndex = type;
-        if (vk_.allocate_memory(device_, &allocation, nullptr, &target.memory) != VK_SUCCESS ||
-            vk_.bind_image_memory(device_, target.image, target.memory, 0) != VK_SUCCESS)
+        if (m_vk.allocate_memory(m_device, &allocation, nullptr, &target.memory) != VK_SUCCESS ||
+            m_vk.bind_image_memory(m_device, target.image, target.memory, 0) != VK_SUCCESS)
         {
             error = "cannot allocate water color target";
             return false;
@@ -77,7 +77,7 @@ bool WaterTargets::make_image(Image& target, VkFormat format, VkExtent2D extent,
     view.format = format;
     view.subresourceRange.aspectMask = aspect;
     view.subresourceRange.levelCount = view.subresourceRange.layerCount = 1;
-    if (vk_.create_image_view(device_, &view, nullptr, &target.view) != VK_SUCCESS)
+    if (m_vk.create_image_view(m_device, &view, nullptr, &target.view) != VK_SUCCESS)
     {
         error = "cannot create water color view";
         return false;
@@ -125,20 +125,20 @@ bool WaterTargets::initialize(VkPhysicalDevice physical, VkDevice device, VkForm
         dispatch.create_framebuffer &&
         dispatch.destroy_framebuffer &&
         (properties.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT);
-    device_ = device;
-    format_ = format;
-    extent_ = extent;
-    memory_ = memory;
-    vk_ = dispatch;
-    image_pool_ = image_pool;
-    targets_.resize(count);
+    m_device = device;
+    m_format = format;
+    m_extent = extent;
+    m_memory = memory;
+    m_vk = dispatch;
+    m_image_pool = image_pool;
+    m_targets.resize(count);
     for (uint32_t index = 0; index < count; ++index)
     {
-        auto& target = targets_[index];
+        auto& target = m_targets[index];
         if (!make_image(target.refraction, error) ||
             (!refraction_only &&
                 (!make_image(target.field, error, direct_mask) ||
-                    !target.constants.initialize(device, WaterUniformRange, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                    !target.constants.initialize(device, WATER_UNIFORM_RANGE, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, buffers, error))))
         {
             destroy();
@@ -154,7 +154,7 @@ bool WaterTargets::initialize(VkPhysicalDevice physical, VkDevice device, VkForm
             framebuffer.width = extent.width;
             framebuffer.height = extent.height;
             framebuffer.layers = 1;
-            if (vk_.targets.create(vk_.create_framebuffer, device_, framebuffer, &target.mask_framebuffer) != VK_SUCCESS)
+            if (m_vk.targets.create(m_vk.create_framebuffer, m_device, framebuffer, &target.mask_framebuffer) != VK_SUCCESS)
             {
                 error = "cannot create the Vulkan distortion field framebuffer";
                 destroy();
@@ -168,13 +168,13 @@ bool WaterTargets::initialize(VkPhysicalDevice physical, VkDevice device, VkForm
 
 bool WaterTargets::write_uniform(uint32_t index, const WaterSceneUniform& value, xr_string& error)
 {
-    if (index >= targets_.size())
+    if (index >= m_targets.size())
         return false;
-    auto& buffer = targets_[index].constants;
-    const uint32_t header[4]{ uint32_t(wave_upload_.count) };
+    auto& buffer = m_targets[index].constants;
+    const uint32_t header[4]{ uint32_t(m_wave_upload.count) };
     return buffer.write(0, &value, sizeof(value), error) &&
         buffer.write(sizeof(value), header, sizeof(header), error) &&
-        (!wave_upload_.count || buffer.write(sizeof(value) + sizeof(header), wave_upload_.layers, wave_upload_.count * sizeof(WaterWaveUpload::Layer), error));
+        (!m_wave_upload.count || buffer.write(sizeof(value) + sizeof(header), m_wave_upload.layers, m_wave_upload.count * sizeof(WaterWaveUpload::Layer), error));
 }
 
 bool WaterTargets::capture(VkCommandBuffer command, VkImage source, uint32_t index)
@@ -189,7 +189,7 @@ bool WaterTargets::capture_distortion(VkCommandBuffer command, VkImage source, u
 
 VkFramebuffer WaterTargets::distortion_framebuffer(uint32_t index) const
 {
-    return index < targets_.size() ? targets_[index].mask_framebuffer : VK_NULL_HANDLE;
+    return index < m_targets.size() ? m_targets[index].mask_framebuffer : VK_NULL_HANDLE;
 }
 
 void WaterTargets::finish_distortion_field(VkCommandBuffer command, uint32_t index) const
@@ -202,17 +202,17 @@ void WaterTargets::finish_distortion_field(VkCommandBuffer command, uint32_t ind
     barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.image = targets_[index].field.image;
+    barrier.image = m_targets[index].field.image;
     barrier.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    rhi_commands::barriers(vk_.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0,
+    rhi_commands::barriers(m_vk.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0,
         nullptr, 0, nullptr, 1, &barrier);
 }
 
 bool WaterTargets::capture_images(VkCommandBuffer command, VkImage source, uint32_t index, bool distortion)
 {
-    if (!command || !source || index >= targets_.size() || (distortion && (!targets_[index].field.image || targets_[index].mask_framebuffer)))
+    if (!command || !source || index >= m_targets.size() || (distortion && (!m_targets[index].field.image || m_targets[index].mask_framebuffer)))
         return false;
-    const auto& target = targets_[index];
+    const auto& target = m_targets[index];
     const VkImage destination = distortion ? target.field.image : target.refraction.image;
     // The caller transitions the source. We replace every pixel of the
     // destination after any earlier fragment reads on this queue finish.
@@ -223,67 +223,67 @@ bool WaterTargets::capture_images(VkCommandBuffer command, VkImage source, uint3
     barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.image = destination;
     barrier.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    rhi_commands::barriers(vk_.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr,
+    rhi_commands::barriers(m_vk.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr,
         1, &barrier);
 
-    rhi_commands::copyColor(vk_.cmd_copy_image, command, source, destination, format_, extent_);
+    rhi_commands::copyColor(m_vk.cmd_copy_image, command, source, destination, m_format, m_extent);
 
     barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
     barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    rhi_commands::barriers(vk_.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr,
+    rhi_commands::barriers(m_vk.cmd_pipeline_barrier, command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr,
         1, &barrier);
     return true;
 }
 
 VkImageView WaterTargets::refraction(uint32_t index) const
 {
-    return index < targets_.size() ? targets_[index].refraction.view : VK_NULL_HANDLE;
+    return index < m_targets.size() ? m_targets[index].refraction.view : VK_NULL_HANDLE;
 }
 
 VkImageView WaterTargets::distortion_field(uint32_t index) const
 {
-    return index < targets_.size() ? targets_[index].field.view : VK_NULL_HANDLE;
+    return index < m_targets.size() ? m_targets[index].field.view : VK_NULL_HANDLE;
 }
 
 VkBuffer WaterTargets::uniform(uint32_t index) const
 {
-    return index < targets_.size() ? targets_[index].constants.handle() : VK_NULL_HANDLE;
+    return index < m_targets.size() ? m_targets[index].constants.handle() : VK_NULL_HANDLE;
 }
 
 void WaterTargets::release_image(Image& image)
 {
     if (image.view)
-        vk_.destroy_image_view(device_, image.view, nullptr);
+        m_vk.destroy_image_view(m_device, image.view, nullptr);
     if (image.image)
     {
-        if (image_pool_)
-            image_pool_->release(image.image);
+        if (m_image_pool)
+            m_image_pool->release(image.image);
         else
-            vk_.destroy_image(device_, image.image, nullptr);
+            m_vk.destroy_image(m_device, image.image, nullptr);
     }
     if (image.memory)
-        vk_.free_memory(device_, image.memory, nullptr);
+        m_vk.free_memory(m_device, image.memory, nullptr);
     image = {};
 }
 
 void WaterTargets::destroy()
 {
-    if (device_)
-        for (auto& target : targets_)
+    if (m_device)
+        for (auto& target : m_targets)
         {
             if (target.mask_framebuffer)
-                vk_.targets.destroyFramebuffer(vk_.destroy_framebuffer, device_, target.mask_framebuffer);
+                m_vk.targets.destroyFramebuffer(m_vk.destroy_framebuffer, m_device, target.mask_framebuffer);
             target.constants.destroy();
             release_image(target.refraction);
             release_image(target.field);
         }
-    targets_.clear();
-    device_ = VK_NULL_HANDLE;
-    format_ = VK_FORMAT_UNDEFINED;
-    extent_ = {};
-    vk_ = {};
-    image_pool_ = nullptr;
+    m_targets.clear();
+    m_device = VK_NULL_HANDLE;
+    m_format = VK_FORMAT_UNDEFINED;
+    m_extent = {};
+    m_vk = {};
+    m_image_pool = nullptr;
 }
 } // namespace xray::render::vulkan

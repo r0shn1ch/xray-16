@@ -45,14 +45,14 @@ bool RayFrameResources::initialize(VkPhysicalDevice physical, VkDevice device, P
         return false;
     }
     const uint64_t bytes = pixels * sizeof(RayQueryInput);
-    device_ = device;
-    image_dispatch_ = images;
-    pool_ = &pool;
-    rays_.resize(depth.size());
-    hits_.resize(depth.size());
-    images_.resize(depth.size());
-    views_.resize(depth.size());
-    layouts_.assign(depth.size(), VK_IMAGE_LAYOUT_UNDEFINED);
+    m_device = device;
+    m_image_dispatch = images;
+    m_pool = &pool;
+    m_rays.resize(depth.size());
+    m_hits.resize(depth.size());
+    m_images.resize(depth.size());
+    m_views.resize(depth.size());
+    m_layouts.assign(depth.size(), VK_IMAGE_LAYOUT_UNDEFINED);
     xr_vector<BufferResource*> rays, hits;
     VkImageCreateInfo info{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
     info.imageType = VK_IMAGE_TYPE_2D;
@@ -64,31 +64,31 @@ bool RayFrameResources::initialize(VkPhysicalDevice physical, VkDevice device, P
     info.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     for (size_t i = 0; i < depth.size(); ++i)
     {
-        if (!rays_[i].initialize(device, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory, buffers, error) ||
-            !hits_[i].initialize(device, pixels * sizeof(RayQueryHit), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory, buffers,
+        if (!m_rays[i].initialize(device, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory, buffers, error) ||
+            !m_hits[i].initialize(device, pixels * sizeof(RayQueryHit), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory, buffers,
                 error) ||
-            !pool.acquire(info, images_[i], error, ImageOwner::Shadow))
+            !pool.acquire(info, m_images[i], error, ImageOwner::Shadow))
         {
             destroy();
             return false;
         }
         VkImageViewCreateInfo view{ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
-        view.image = images_[i];
+        view.image = m_images[i];
         view.viewType = VK_IMAGE_VIEW_TYPE_2D;
         view.format = info.format;
         view.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        if (images.create_image_view(device, &view, nullptr, &views_[i]) != VK_SUCCESS)
+        if (images.create_image_view(device, &view, nullptr, &m_views[i]) != VK_SUCCESS)
         {
             error = "ray visibility view creation failed";
             destroy();
             return false;
         }
-        rays.push_back(&rays_[i]);
-        hits.push_back(&hits_[i]);
+        rays.push_back(&m_rays[i]);
+        hits.push_back(&m_hits[i]);
     }
-    if (!generator_.initialize(device, get, extent, depth, normal, sampler, rays, cache, error, RayGeneratePass::Mode::Sun, {}, buffers.nvrhi_device,
+    if (!m_generator.initialize(device, get, extent, depth, normal, sampler, rays, cache, error, RayGeneratePass::Mode::Sun, {}, buffers.nvrhi_device,
             reconstruct_normals) ||
-        !visibility_.initialize(device, get, extent, images_, views_, hits, cache, error, RayVisibilityPass::Mode::Visibility, buffers.nvrhi_device))
+        !m_visibility.initialize(device, get, extent, m_images, m_views, hits, cache, error, RayVisibilityPass::Mode::Visibility, buffers.nvrhi_device))
     {
         destroy();
         return false;
@@ -99,23 +99,23 @@ bool RayFrameResources::initialize(VkPhysicalDevice physical, VkDevice device, P
 
 void RayFrameResources::destroy()
 {
-    visibility_.destroy();
-    generator_.destroy();
-    if (device_ && image_dispatch_.destroy_image_view)
-        for (VkImageView view : views_)
+    m_visibility.destroy();
+    m_generator.destroy();
+    if (m_device && m_image_dispatch.destroy_image_view)
+        for (VkImageView view : m_views)
             if (view)
-                image_dispatch_.destroy_image_view(device_, view, nullptr);
-    if (pool_)
-        for (VkImage image : images_)
+                m_image_dispatch.destroy_image_view(m_device, view, nullptr);
+    if (m_pool)
+        for (VkImage image : m_images)
             if (image)
-                pool_->release(image);
-    views_.clear();
-    images_.clear();
-    layouts_.clear();
-    rays_.clear();
-    hits_.clear();
-    device_ = VK_NULL_HANDLE;
-    pool_ = nullptr;
-    image_dispatch_ = {};
+                m_pool->release(image);
+    m_views.clear();
+    m_images.clear();
+    m_layouts.clear();
+    m_rays.clear();
+    m_hits.clear();
+    m_device = VK_NULL_HANDLE;
+    m_pool = nullptr;
+    m_image_dispatch = {};
 }
 } // namespace xray::render::vulkan

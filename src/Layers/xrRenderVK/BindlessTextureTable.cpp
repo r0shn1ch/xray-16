@@ -39,14 +39,14 @@ bool BindlessTextureTable::initialize_layout(VkDevice device, PFN_vkGetDevicePro
         error = "bindless texture table needs a device and nonzero capacity";
         return false;
     }
-    device_ = device;
-    capacity_ = capacity;
-    secondary_capacity_ = secondary_capacity;
-    separate_ = separate;
+    m_device = device;
+    m_capacity = capacity;
+    m_secondary_capacity = secondary_capacity;
+    m_separate = separate;
     if (rhi)
     {
-        table_ = rhi_commands::createTextureTable(*rhi, layout_, set_, capacity, secondary_capacity, separate);
-        if (!table_)
+        m_table = rhi_commands::createTextureTable(*rhi, m_layout, m_set, capacity, secondary_capacity, separate);
+        if (!m_table)
         {
             error = "NVRHI texture table allocation failed";
             destroy();
@@ -56,18 +56,18 @@ bool BindlessTextureTable::initialize_layout(VkDevice device, PFN_vkGetDevicePro
         return true;
     }
     const auto create_layout = procedure<PFN_vkCreateDescriptorSetLayout>(device, get, "vkCreateDescriptorSetLayout");
-    destroy_layout_ = procedure<PFN_vkDestroyDescriptorSetLayout>(device, get, "vkDestroyDescriptorSetLayout");
+    m_destroy_layout = procedure<PFN_vkDestroyDescriptorSetLayout>(device, get, "vkDestroyDescriptorSetLayout");
     const auto create_pool = procedure<PFN_vkCreateDescriptorPool>(device, get, "vkCreateDescriptorPool");
-    destroy_pool_ = procedure<PFN_vkDestroyDescriptorPool>(device, get, "vkDestroyDescriptorPool");
+    m_destroy_pool = procedure<PFN_vkDestroyDescriptorPool>(device, get, "vkDestroyDescriptorPool");
     const auto allocate = procedure<PFN_vkAllocateDescriptorSets>(device, get, "vkAllocateDescriptorSets");
-    update_sets_ = procedure<PFN_vkUpdateDescriptorSets>(device, get, "vkUpdateDescriptorSets");
+    m_update_sets = procedure<PFN_vkUpdateDescriptorSets>(device, get, "vkUpdateDescriptorSets");
     const auto fail = [&](const char* message)
     {
         error = message;
         destroy();
         return false;
     };
-    if (!create_layout || !destroy_layout_ || !create_pool || !destroy_pool_ || !allocate || !update_sets_)
+    if (!create_layout || !m_destroy_layout || !create_pool || !m_destroy_pool || !allocate || !m_update_sets)
         return fail("bindless texture descriptor procedures unavailable");
 
     constexpr auto combined = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -86,7 +86,7 @@ bool BindlessTextureTable::initialize_layout(VkDevice device, PFN_vkGetDevicePro
     layout_info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
     layout_info.bindingCount = binding_flags.bindingCount;
     layout_info.pBindings = bindings;
-    if (create_layout(device, &layout_info, nullptr, &layout_) != VK_SUCCESS)
+    if (create_layout(device, &layout_info, nullptr, &m_layout) != VK_SUCCESS)
         return fail("bindless texture descriptor layout creation failed");
 
     const VkDescriptorPoolSize pool_sizes[]{
@@ -98,14 +98,14 @@ bool BindlessTextureTable::initialize_layout(VkDevice device, PFN_vkGetDevicePro
     pool_info.maxSets = 1;
     pool_info.poolSizeCount = separate ? 2u : 1u;
     pool_info.pPoolSizes = pool_sizes;
-    if (create_pool(device, &pool_info, nullptr, &pool_) != VK_SUCCESS)
+    if (create_pool(device, &pool_info, nullptr, &m_pool) != VK_SUCCESS)
         return fail("bindless texture descriptor pool creation failed");
 
     VkDescriptorSetAllocateInfo allocate_info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
-    allocate_info.descriptorPool = pool_;
+    allocate_info.descriptorPool = m_pool;
     allocate_info.descriptorSetCount = 1;
-    allocate_info.pSetLayouts = &layout_;
-    if (allocate(device, &allocate_info, &set_) != VK_SUCCESS)
+    allocate_info.pSetLayouts = &m_layout;
+    if (allocate(device, &allocate_info, &m_set) != VK_SUCCESS)
         return fail("bindless texture descriptor allocation failed");
     error.clear();
     return true;
@@ -125,8 +125,8 @@ std::optional<uint32_t> BindlessTextureTable::intern(const VkDescriptorImageInfo
 {
     if (full)
         *full = false;
-    if (!separate_ ||
-        !set_ ||
+    if (!m_separate ||
+        !m_set ||
         !image.imageView ||
         !image.sampler ||
         (image.imageLayout != VK_IMAGE_LAYOUT_GENERAL && image.imageLayout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL))
@@ -135,12 +135,12 @@ std::optional<uint32_t> BindlessTextureTable::intern(const VkDescriptorImageInfo
         return std::nullopt;
     }
 
-    auto& views = images_[image.imageLayout == VK_IMAGE_LAYOUT_GENERAL ? 0 : 1];
+    auto& views = m_images[image.imageLayout == VK_IMAGE_LAYOUT_GENERAL ? 0 : 1];
     const auto view = views.find(image.imageView);
-    const auto sampler = samplers_.find(image.sampler);
-    const auto image_index = view == views.end() ? uint32_t(images_[0].size() + images_[1].size()) : view->second;
-    const auto sampler_index = sampler == samplers_.end() ? uint32_t(samplers_.size()) : sampler->second;
-    if (image_index >= capacity_ || sampler_index >= secondary_capacity_)
+    const auto sampler = m_samplers.find(image.sampler);
+    const auto image_index = view == views.end() ? uint32_t(m_images[0].size() + m_images[1].size()) : view->second;
+    const auto sampler_index = sampler == m_samplers.end() ? uint32_t(m_samplers.size()) : sampler->second;
+    if (image_index >= m_capacity || sampler_index >= m_secondary_capacity)
     {
         if (full)
             *full = true;
@@ -154,7 +154,7 @@ std::optional<uint32_t> BindlessTextureTable::intern(const VkDescriptorImageInfo
     {
         auto& write = writes[count++];
         write = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
-        write.dstSet = set_;
+        write.dstSet = m_set;
         write.dstBinding = binding;
         write.dstArrayElement = index;
         write.descriptorCount = 1;
@@ -166,10 +166,10 @@ std::optional<uint32_t> BindlessTextureTable::intern(const VkDescriptorImageInfo
         append(0, image_index, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
         views.emplace(image.imageView, image_index);
     }
-    if (sampler == samplers_.end())
+    if (sampler == m_samplers.end())
     {
         append(1, sampler_index, VK_DESCRIPTOR_TYPE_SAMPLER);
-        samplers_.emplace(image.sampler, sampler_index);
+        m_samplers.emplace(image.sampler, sampler_index);
     }
     error.clear();
     if (count)
@@ -180,10 +180,10 @@ std::optional<uint32_t> BindlessTextureTable::intern(const VkDescriptorImageInfo
 bool BindlessTextureTable::write_binding(uint32_t binding, uint32_t index, VkDescriptorType type, const VkDescriptorImageInfo& image, xr_string& error)
 {
     const auto combined = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    const auto expected = !separate_ ? combined : binding ? VK_DESCRIPTOR_TYPE_SAMPLER : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-    const auto capacity = binding ? secondary_capacity_ : capacity_;
+    const auto expected = !m_separate ? combined : binding ? VK_DESCRIPTOR_TYPE_SAMPLER : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    const auto capacity = binding ? m_secondary_capacity : m_capacity;
     const bool valid_view = image.imageView && (image.imageLayout == VK_IMAGE_LAYOUT_GENERAL || image.imageLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    if (!set_ ||
+    if (!m_set ||
         index >= capacity ||
         type != expected ||
         (type != VK_DESCRIPTOR_TYPE_SAMPLER && !valid_view) ||
@@ -193,7 +193,7 @@ bool BindlessTextureTable::write_binding(uint32_t binding, uint32_t index, VkDes
         return false;
     }
     VkWriteDescriptorSet write{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
-    write.dstSet = set_;
+    write.dstSet = m_set;
     write.dstBinding = binding;
     write.dstArrayElement = index;
     write.descriptorCount = 1;
@@ -206,30 +206,30 @@ bool BindlessTextureTable::write_binding(uint32_t binding, uint32_t index, VkDes
 
 void BindlessTextureTable::update(const VkWriteDescriptorSet* writes, uint32_t count)
 {
-    if (table_)
-        rhi_commands::writeTextureTable(*table_, writes, count);
+    if (m_table)
+        rhi_commands::writeTextureTable(*m_table, writes, count);
     else
-        update_sets_(device_, count, writes, 0, nullptr);
+        m_update_sets(m_device, count, writes, 0, nullptr);
 }
 
 bool BindlessTextureTable::replace_view(VkImageView previous, VkImageView next)
 {
-    if (!separate_ || !previous || !next || previous == next)
+    if (!m_separate || !previous || !next || previous == next)
         return false;
     // A cached native handle may have been reused after another asset was
     // released. In that case the caller must rebuild the page from scratch.
-    for (const auto& map : images_)
+    for (const auto& map : m_images)
         if (map.count(next))
             return false;
-    for (size_t i = 0; i < images_.size(); ++i)
+    for (size_t i = 0; i < m_images.size(); ++i)
     {
-        auto& map = images_[i];
+        auto& map = m_images[i];
         auto entry = map.extract(previous);
         if (entry.empty())
             continue;
         const VkDescriptorImageInfo image{ VK_NULL_HANDLE, next, i ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL };
         VkWriteDescriptorSet write{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
-        write.dstSet = set_;
+        write.dstSet = m_set;
         write.dstArrayElement = entry.mapped();
         write.descriptorCount = 1;
         write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
@@ -243,27 +243,27 @@ bool BindlessTextureTable::replace_view(VkImageView previous, VkImageView next)
 
 void BindlessTextureTable::destroy()
 {
-    if (table_)
-        table_ = nullptr;
+    if (m_table)
+        m_table = nullptr;
     else
     {
-        if (device_ && pool_ && destroy_pool_)
-            destroy_pool_(device_, pool_, nullptr);
-        if (device_ && layout_ && destroy_layout_)
-            destroy_layout_(device_, layout_, nullptr);
+        if (m_device && m_pool && m_destroy_pool)
+            m_destroy_pool(m_device, m_pool, nullptr);
+        if (m_device && m_layout && m_destroy_layout)
+            m_destroy_layout(m_device, m_layout, nullptr);
     }
-    device_ = VK_NULL_HANDLE;
-    layout_ = VK_NULL_HANDLE;
-    pool_ = VK_NULL_HANDLE;
-    set_ = VK_NULL_HANDLE;
-    capacity_ = 0;
-    secondary_capacity_ = 0;
-    separate_ = false;
-    for (auto& images : images_)
+    m_device = VK_NULL_HANDLE;
+    m_layout = VK_NULL_HANDLE;
+    m_pool = VK_NULL_HANDLE;
+    m_set = VK_NULL_HANDLE;
+    m_capacity = 0;
+    m_secondary_capacity = 0;
+    m_separate = false;
+    for (auto& images : m_images)
         images.clear();
-    samplers_.clear();
-    destroy_layout_ = nullptr;
-    destroy_pool_ = nullptr;
-    update_sets_ = nullptr;
+    m_samplers.clear();
+    m_destroy_layout = nullptr;
+    m_destroy_pool = nullptr;
+    m_update_sets = nullptr;
 }
 } // namespace xray::render::vulkan

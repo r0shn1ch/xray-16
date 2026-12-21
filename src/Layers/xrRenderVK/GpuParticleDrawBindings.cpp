@@ -1,4 +1,5 @@
 #include "GpuParticleDrawBindings.h"
+#include "GameDrawConstants.hpp"
 #include "xrCommon/xr_string.h"
 #include "NvrhiCommands.h"
 #include <algorithm>
@@ -19,22 +20,22 @@ bool GpuParticleDrawBindings::initialize(VkDevice device, PFN_vkGetDeviceProcAdd
         limits.maxDescriptorSetUniformBuffers < 3 ||
         !limits.maxStorageBufferRange ||
         limits.maxPerStageResources < 6 ||
-        limits.maxUniformBufferRange < 256)
+        limits.maxUniformBufferRange < sizeof(GameDrawConstants))
     {
         error = "device limits do not support GPU particle draw bindings";
         return false;
     }
-    bind_ = reinterpret_cast<PFN_vkCmdBindDescriptorSets>(get(device, "vkCmdBindDescriptorSets"));
-    if (!bind_)
+    m_bind = reinterpret_cast<PFN_vkCmdBindDescriptorSets>(get(device, "vkCmdBindDescriptorSets"));
+    if (!m_bind)
     {
         error = "GPU particle draw binding procedures unavailable";
         destroy();
         return false;
     }
-    device_ = device;
-    max_storage_ = limits.maxStorageBufferRange;
-    max_uniform_ = limits.maxUniformBufferRange;
-    uniform_alignment_ = std::max<VkDeviceSize>(limits.minUniformBufferOffsetAlignment, 1);
+    m_device = device;
+    m_max_storage = limits.maxStorageBufferRange;
+    m_max_uniform = limits.maxUniformBufferRange;
+    m_uniform_alignment = std::max<VkDeviceSize>(limits.minUniformBufferOffsetAlignment, 1);
     VkDescriptorSetLayoutBinding bindings[8]{};
     for (uint32_t i = 0; i < 8; ++i)
         bindings[i] = { i, i >= 5 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
@@ -45,7 +46,7 @@ bool GpuParticleDrawBindings::initialize(VkDevice device, PFN_vkGetDeviceProcAdd
     VkDescriptorSetLayoutCreateInfo li{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
     li.bindingCount = 8;
     li.pBindings = bindings;
-    if (!sets_.initialize(rhi, device, get, li, slots, 0))
+    if (!m_sets.initialize(rhi, device, get, li, slots, 0))
     {
         error = "GPU particle draw descriptor allocation failed";
         destroy();
@@ -58,19 +59,19 @@ bool GpuParticleDrawBindings::initialize(VkDevice device, PFN_vkGetDeviceProcAdd
 bool GpuParticleDrawBindings::bind(VkCommandBuffer command, VkPipelineLayout pipeline_layout, uint32_t slot, const GpuParticleBuffers& buffers,
     VkDescriptorBufferInfo params, VkDescriptorBufferInfo material_params, xr_string& error, VkDescriptorBufferInfo lighting) const
 {
-    if (!device_ ||
+    if (!m_device ||
         !command ||
         !pipeline_layout ||
-        slot >= sets_.size() ||
+        slot >= m_sets.size() ||
         !params.buffer ||
         params.range < sizeof(GpuParticleDrawParams) ||
-        params.range > max_uniform_ ||
-        params.offset % uniform_alignment_ ||
+        params.range > m_max_uniform ||
+        params.offset % m_uniform_alignment ||
         !material_params.buffer ||
-        material_params.range < 256 ||
-        material_params.range > max_uniform_ ||
-        material_params.offset % uniform_alignment_ ||
-        (lighting.buffer && (!lighting.range || lighting.range > max_uniform_ || lighting.offset % uniform_alignment_)))
+        material_params.range < sizeof(GameDrawConstants) ||
+        material_params.range > m_max_uniform ||
+        material_params.offset % m_uniform_alignment ||
+        (lighting.buffer && (!lighting.range || lighting.range > m_max_uniform || lighting.offset % m_uniform_alignment)))
     {
         error = "invalid GPU particle draw binding";
         return false;
@@ -81,7 +82,7 @@ bool GpuParticleDrawBindings::bind(VkCommandBuffer command, VkPipelineLayout pip
     for (size_t i = 0; i < 5; ++i)
     {
         const auto& buffer = buffers.get(resources[i]);
-        if (!buffer.handle() || !buffer.size() || buffer.size() > max_storage_)
+        if (!buffer.handle() || !buffer.size() || buffer.size() > m_max_storage)
         {
             error = "invalid GPU particle draw buffer";
             return false;
@@ -93,16 +94,16 @@ bool GpuParticleDrawBindings::bind(VkCommandBuffer command, VkPipelineLayout pip
     // A non-direct pipeline does not consume lighting, but the shared
     // update template needs a valid uniform buffer in every slot.
     infos[7] = lighting.buffer ? lighting : material_params;
-    const auto binding = sets_.update(slot, infos);
-    rhi_commands::sets(bind_, command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 1, 1, &binding.set, 0, nullptr, &binding.owner);
+    const auto binding = m_sets.update(slot, infos);
+    rhi_commands::sets(m_bind, command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 1, 1, &binding.set, 0, nullptr, &binding.owner);
     error.clear();
     return true;
 }
 
 void GpuParticleDrawBindings::destroy()
 {
-    device_ = VK_NULL_HANDLE;
-    sets_.clear();
-    max_storage_ = max_uniform_ = uniform_alignment_ = 0;
+    m_device = VK_NULL_HANDLE;
+    m_sets.clear();
+    m_max_storage = m_max_uniform = m_uniform_alignment = 0;
 }
 } // namespace xray::render::vulkan

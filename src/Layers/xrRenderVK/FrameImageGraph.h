@@ -50,7 +50,7 @@ enum class BufferUse
 class FrameImageGraph
 {
 public:
-    explicit FrameImageGraph(FrameSubmissionGraph::Queue default_queue = FrameSubmissionGraph::Queue::Graphics) : default_queue_(default_queue) {}
+    explicit FrameImageGraph(FrameSubmissionGraph::Queue default_queue = FrameSubmissionGraph::Queue::Graphics) : m_default_queue(default_queue) {}
 
     FrameImageGraph(const FrameImageGraph&) = delete;
     FrameImageGraph& operator=(const FrameImageGraph&) = delete;
@@ -86,8 +86,8 @@ public:
             uint32_t resource_id = ~0u;
             Pass source_pass = ~0u;
             Pass destination_pass = ~0u;
-            uint32_t source_family = FrameSubmissionGraph::InvalidQueueFamily;
-            uint32_t destination_family = FrameSubmissionGraph::InvalidQueueFamily;
+            uint32_t source_family = FrameSubmissionGraph::INVALID_QUEUE_FAMILY;
+            uint32_t destination_family = FrameSubmissionGraph::INVALID_QUEUE_FAMILY;
             ImageUse source_image_use = ImageUse::Undefined;
             ImageUse destination_image_use = ImageUse::Undefined;
             BufferUse source_buffer_use = BufferUse::Undefined;
@@ -100,8 +100,8 @@ public:
         FrameSubmissionGraph::Queue queue = FrameSubmissionGraph::Queue::Graphics;
         xr_string name;
         xr_vector<Pass> passes;
-        uint32_t queue_family = FrameSubmissionGraph::InvalidQueueFamily;
-        FrameSubmissionGraph::Pass submission = FrameSubmissionGraph::InvalidPass;
+        uint32_t queue_family = FrameSubmissionGraph::INVALID_QUEUE_FAMILY;
+        FrameSubmissionGraph::Pass submission = FrameSubmissionGraph::INVALID_PASS;
         uint64_t external_submission = 0;
         xr_vector<OwnershipTransfer> ownership_releases;
         xr_vector<OwnershipTransfer> ownership_acquires;
@@ -114,8 +114,8 @@ public:
         VkDeviceSize size = 0;
         BufferUse use = BufferUse::Undefined;
         FrameSubmissionGraph::Queue queue = FrameSubmissionGraph::Queue::Graphics;
-        uint32_t queue_family = FrameSubmissionGraph::InvalidQueueFamily;
-        uint32_t pending_destination_family = FrameSubmissionGraph::InvalidQueueFamily;
+        uint32_t queue_family = FrameSubmissionGraph::INVALID_QUEUE_FAMILY;
+        uint32_t pending_destination_family = FrameSubmissionGraph::INVALID_QUEUE_FAMILY;
     };
 
     struct ExecutionState
@@ -130,11 +130,11 @@ public:
     bool import_image(VkImage image, const VkImageSubresourceRange& range, Resource& resource, xr_string& error,
         FrameSubmissionGraph::Queue initial_queue = FrameSubmissionGraph::Queue::Graphics, uint64_t initial_submission = 0,
         VkSharingMode sharing_mode = VK_SHARING_MODE_EXCLUSIVE, xr_vector<uint32_t> sharing_queue_families = {}, ImageUse initial_use = ImageUse::Undefined,
-        FrameSubmissionGraph::Pass initial_producer_pass = FrameSubmissionGraph::InvalidPass, nvrhi::ITexture* nvrhi_texture = nullptr);
+        FrameSubmissionGraph::Pass initial_producer_pass = FrameSubmissionGraph::INVALID_PASS, nvrhi::ITexture* nvrhi_texture = nullptr);
     bool import_buffer(VkBuffer buffer, VkDeviceSize offset, VkDeviceSize size, BufferUse initial_use, BufferResource& resource, xr_string& error,
         FrameSubmissionGraph::Queue initial_queue = FrameSubmissionGraph::Queue::Graphics, uint64_t initial_submission = 0,
         VkSharingMode sharing_mode = VK_SHARING_MODE_EXCLUSIVE, xr_vector<uint32_t> sharing_queue_families = {},
-        FrameSubmissionGraph::Pass initial_producer_pass = FrameSubmissionGraph::InvalidPass, nvrhi::IBuffer* nvrhi_buffer = nullptr);
+        FrameSubmissionGraph::Pass initial_producer_pass = FrameSubmissionGraph::INVALID_PASS, nvrhi::IBuffer* nvrhi_buffer = nullptr);
 
     struct TransientBuffer
     {
@@ -283,7 +283,7 @@ private:
         FrameSubmissionGraph::Queue initial_queue = FrameSubmissionGraph::Queue::Graphics;
         ImageUse initial_use = ImageUse::Undefined;
         uint64_t initial_submission{};
-        FrameSubmissionGraph::Pass initial_producer_pass = FrameSubmissionGraph::InvalidPass;
+        FrameSubmissionGraph::Pass initial_producer_pass = FrameSubmissionGraph::INVALID_PASS;
         VkSharingMode sharing_mode = VK_SHARING_MODE_EXCLUSIVE;
         xr_vector<uint32_t> sharing_queue_families;
         framegraph::ResourceVersionSequence versions{};
@@ -314,7 +314,7 @@ private:
         BufferUse initial_use = BufferUse::Undefined;
         FrameSubmissionGraph::Queue initial_queue = FrameSubmissionGraph::Queue::Graphics;
         uint64_t initial_submission{};
-        FrameSubmissionGraph::Pass initial_producer_pass = FrameSubmissionGraph::InvalidPass;
+        FrameSubmissionGraph::Pass initial_producer_pass = FrameSubmissionGraph::INVALID_PASS;
         VkSharingMode sharing_mode = VK_SHARING_MODE_EXCLUSIVE;
         xr_vector<uint32_t> sharing_queue_families;
         framegraph::ResourceVersionSequence versions{};
@@ -369,7 +369,7 @@ private:
     xr_vector<Buffer> m_buffers;
     xr_vector<PassInfo> m_passes;
     xr_vector<Dependency> m_dependencies;
-    const uint64_t generation_ = framegraph::allocate_graph_generation();
-    FrameSubmissionGraph::Queue default_queue_;
+    const uint64_t m_generation = framegraph::allocate_graph_generation();
+    FrameSubmissionGraph::Queue m_default_queue;
 };
 } // namespace xray::render::vulkan

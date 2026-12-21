@@ -261,14 +261,14 @@ int main(int argc, char** argv)
             vkCmdPipelineBarrier(command, source_stage, destination_stage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
         };
         constexpr VkPipelineStageFlags depth_stages = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-        const auto begin_dynamic = [&](const std::array<uint32_t, LocalShadowSlots>& face_counts, FrameRecordingContext& atlas)
+        const auto begin_dynamic = [&](const std::array<uint32_t, LOCAL_SHADOW_SLOTS>& face_counts, FrameRecordingContext& atlas)
         {
             transition(targets.image(frame.image_index), VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
                 depth_stages, depth_stages, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
             assert(targets.begin_dynamic_atlas(frame, face_counts, atlas));
         };
         FrameRecordingContext atlas, dynamic_second;
-        begin_dynamic({ 1, LocalShadowFaces }, atlas);
+        begin_dynamic({ 1, LOCAL_SHADOW_FACES }, atlas);
         assert(targets.dynamic_face(atlas, 1, 1, shadow));
         assert(targets.dynamic_face(atlas, 1, 2, dynamic_second));
         clear.clearValue.depthStencil.depth = .1f;
@@ -429,10 +429,10 @@ int main(int argc, char** argv)
         inputs.pVertexAttributeDescriptions = attributes;
         VkPipelineInputAssemblyStateCreateInfo assembly{ VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
         assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-        VkViewport viewport{ 0, 0, float(LocalShadowSize), float(LocalShadowSize), 0, 1 };
+        VkViewport viewport{ 0, 0, float(LOCAL_SHADOW_SIZE), float(LOCAL_SHADOW_SIZE), 0, 1 };
         VkRect2D scissor{
             {               0,               0 },
-            { LocalShadowSize, LocalShadowSize }
+            { LOCAL_SHADOW_SIZE, LOCAL_SHADOW_SIZE }
         };
         VkPipelineViewportStateCreateInfo viewport_info{ VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO };
         viewport_info.viewportCount = 1;

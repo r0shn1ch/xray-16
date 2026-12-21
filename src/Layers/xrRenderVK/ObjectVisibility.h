@@ -8,7 +8,7 @@
 
 namespace xray::render::vulkan
 {
-inline constexpr float SkyDirections[26][3] = {
+inline constexpr float SKY_DIRECTIONS[26][3] = {
     { -0.26287, 0.52573,  0.80902 },
     {  0.27639, 0.44721,  0.85065 },
     { -0.95106, 0.00000,  0.30902 },
@@ -40,10 +40,10 @@ inline constexpr float SkyDirections[26][3] = {
     { -0.42533, 0.85065, -0.30902 },
     {  0.68819, 0.52573,  0.50000 },
 };
-inline const auto SkyFaceWeights = []
+inline const auto SKY_FACE_WEIGHTS = []
 {
     std::array<float, 6> weights{};
-    for (const auto& direction : SkyDirections)
+    for (const auto& direction : SKY_DIRECTIONS)
         for (unsigned axis = 0; axis < 3; ++axis)
         {
             const float component = direction[axis];
@@ -63,23 +63,23 @@ class ObjectVisibility
         bool static_result{};
     };
 
-    xr_unordered_map<uint64_t, Entry> local_;
-    std::array<float, 3> position_{};
-    std::array<float, 26> sky_{};
-    uint64_t static_revision_{};
-    uint32_t sky_valid_{};
-    unsigned sky_index_{};
-    bool positioned_{};
+    xr_unordered_map<uint64_t, Entry> m_local;
+    std::array<float, 3> m_position{};
+    std::array<float, 26> m_sky{};
+    uint64_t m_static_revision{};
+    uint32_t m_sky_valid{};
+    unsigned m_sky_index{};
+    bool m_positioned{};
 
 public:
     // Revision zero leaves results uncached for queries against mutable geometry.
     void set_static_revision(uint64_t revision)
     {
-        if (static_revision_ == revision)
+        if (m_static_revision == revision)
             return;
-        static_revision_ = revision;
-        sky_valid_ = 0;
-        for (auto& entry : local_)
+        m_static_revision = revision;
+        m_sky_valid = 0;
+        for (auto& entry : m_local)
             entry.second.static_result = false;
     }
 
@@ -87,13 +87,13 @@ public:
     {
         float distance = 0;
         for (unsigned i = 0; i < 3; ++i)
-            distance += (p[i] - position_[i]) * (p[i] - position_[i]);
-        if (!positioned_ || distance > .01f)
+            distance += (p[i] - m_position[i]) * (p[i] - m_position[i]);
+        if (!m_positioned || distance > .01f)
         {
-            position_ = p;
-            positioned_ = true;
-            sky_valid_ = 0;
-            for (auto& e : local_)
+            m_position = p;
+            m_positioned = true;
+            m_sky_valid = 0;
+            for (auto& e : m_local)
                 e.second.frame = 0;
         }
     }
@@ -101,7 +101,7 @@ public:
     template <class Trace>
     float light(uint64_t id, const std::array<float, 3>& target, uint32_t frame, unsigned& budget, Trace trace, unsigned* reused = nullptr)
     {
-        auto& e = local_[id];
+        auto& e = m_local[id];
         float moved = 0;
         for (unsigned i = 0; i < 3; ++i)
             moved += std::abs(e.target[i] - target[i]);
@@ -116,17 +116,17 @@ public:
             }
             else
             {
-                e.value = trace(position_, target) ? 0.f : 1.f;
-                e.static_result = static_revision_ != 0;
+                e.value = trace(m_position, target) ? 0.f : 1.f;
+                e.static_result = m_static_revision != 0;
             }
             e.frame = frame ? frame : 1;
             e.target = target;
         }
         const float value = e.value;
-        if (local_.size() > 256)
-            for (auto it = local_.begin(); it != local_.end();)
+        if (m_local.size() > 256)
+            for (auto it = m_local.begin(); it != m_local.end();)
                 if (frame - it->second.frame > 60)
-                    it = local_.erase(it);
+                    it = m_local.erase(it);
                 else
                     ++it;
         return value;
@@ -138,9 +138,9 @@ public:
         if (!budget)
             return;
         --budget;
-        static_assert(std::size(SkyDirections) <= 32);
-        const uint32_t direction_bit = uint32_t{ 1 } << sky_index_;
-        if (sky_valid_ & direction_bit)
+        static_assert(std::size(SKY_DIRECTIONS) <= 32);
+        const uint32_t direction_bit = uint32_t{ 1 } << m_sky_index;
+        if (m_sky_valid & direction_bit)
         {
             if (reused)
                 ++*reused;
@@ -149,20 +149,20 @@ public:
         {
             std::array<float, 3> end{};
             for (unsigned i = 0; i < 3; ++i)
-                end[i] = position_[i] + SkyDirections[sky_index_][i] * 50.f;
-            sky_[sky_index_] = trace(position_, end) ? 0.f : 1.f;
-            if (static_revision_)
-                sky_valid_ |= direction_bit;
+                end[i] = m_position[i] + SKY_DIRECTIONS[m_sky_index][i] * 50.f;
+            m_sky[m_sky_index] = trace(m_position, end) ? 0.f : 1.f;
+            if (m_static_revision)
+                m_sky_valid |= direction_bit;
         }
-        sky_index_ = (sky_index_ + 1) % sky_.size();
+        m_sky_index = (m_sky_index + 1) % m_sky.size();
     }
 
     std::array<float, 6> faces(float scale) const
     {
         std::array<float, 6> result{};
-        for (unsigned s = 0; s < sky_.size(); ++s)
+        for (unsigned s = 0; s < m_sky.size(); ++s)
             for (unsigned axis = 0; axis < 3; ++axis)
-                result[axis + (SkyDirections[s][axis] < 0 ? 3 : 0)] += std::abs(SkyDirections[s][axis]) * sky_[s] * scale;
+                result[axis + (SKY_DIRECTIONS[s][axis] < 0 ? 3 : 0)] += std::abs(SKY_DIRECTIONS[s][axis]) * m_sky[s] * scale;
         for (float& f : result)
             f = std::clamp(f, 1.f / 255.f, 1.f);
         return result;

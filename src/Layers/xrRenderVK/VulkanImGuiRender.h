@@ -12,7 +12,7 @@ class VulkanGameDevice;
 class VulkanImGuiRender final : public IImGuiRender
 {
 public:
-    explicit VulkanImGuiRender(VulkanGameDevice& device) : device_(device) {}
+    explicit VulkanImGuiRender(VulkanGameDevice& device) : m_device(device) {}
 
     ~VulkanImGuiRender() override
     {
@@ -29,8 +29,8 @@ public:
 
 private:
     void update_textures(ImDrawData* data);
-    VulkanGameDevice& device_;
-    ImGuiContext* context_{};
-    xr_unordered_map<ImTextureData*, VkDescriptorSet> atlas_;
+    VulkanGameDevice& m_device;
+    ImGuiContext* m_context{};
+    xr_unordered_map<ImTextureData*, VkDescriptorSet> m_atlas;
 };
 } // namespace xray::render::vulkan

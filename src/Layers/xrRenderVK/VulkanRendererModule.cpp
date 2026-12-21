@@ -39,35 +39,35 @@ namespace xray::render::vulkan
 {
 namespace
 {
-const xr_token aa_tokens[]{
+const xr_token AA_TOKENS[]{
     {   "off", 0 },
     {  "FXAA", 1 },
     {   "TAA", 2 },
     { nullptr, 0 }
 };
-const xr_token msaa_tokens[]{
+const xr_token MSAA_TOKENS[]{
     {    "1x", 1 },
     {    "2x", 2 },
     {    "4x", 4 },
     {    "8x", 8 },
     { nullptr, 0 }
 };
-const xr_token original_msaa_tokens[]{
+const xr_token ORIGINAL_MSAA_TOKENS[]{
     { "st_opt_off", 1 },
     {         "2x", 2 },
     {         "4x", 4 },
     {         "8x", 8 },
     {      nullptr, 0 }
 };
-const xr_token ao_modes[]{
+const xr_token AO_MODES[]{
     { "disabled", 0 },
     {  "default", 1 },
     {     "hdao", 2 },
     {     "hbao", 3 },
     {    nullptr, 0 }
 };
-const xr_token ao_quality_tokens[]{
-    {   "Auto", AutoQuality },
+const xr_token AO_QUALITY_TOKENS[]{
+    {   "Auto", AUTO_QUALITY },
     {    "off",           0 },
     {    "Low",           1 },
     { "Medium",           2 },
@@ -75,22 +75,22 @@ const xr_token ao_quality_tokens[]{
     {  "Ultra",           4 },
     {  nullptr,           0 }
 };
-const xr_token effect_quality_tokens[]{
+const xr_token EFFECT_QUALITY_TOKENS[]{
     {    "st_opt_off",           0 },
     {    "st_opt_low",           1 },
     { "st_opt_medium",           2 },
     {   "st_opt_high",           3 },
     {  "st_opt_ultra",           4 },
-    {          "Auto", AutoQuality },
+    {          "Auto", AUTO_QUALITY },
     {         nullptr,           0 }
 };
-const xr_token sun_quality_tokens[]{
+const xr_token SUN_QUALITY_TOKENS[]{
     {    "st_opt_low", 0 },
     { "st_opt_medium", 1 },
     {   "st_opt_high", 2 },
     {         nullptr, 0 }
 };
-const xr_token shadow_sizes[]{
+const xr_token SHADOW_SIZES[]{
     {  "Auto",    0 },
     {  "1024", 1024 },
     {  "1032", 1032 },
@@ -114,19 +114,19 @@ public:
 class VulkanDofStrength final : public CCC_Float
 {
 public:
-    VulkanDofStrength() : CCC_Float("r_vk_dof_strength", &dof_strength, 0.f, 1.f) {}
+    VulkanDofStrength() : CCC_Float("r_vk_dof_strength", &g_dof_strength, 0.f, 1.f) {}
 
     void Execute(pcstr args) override
     {
         CCC_Float::Execute(args);
-        dof_enabled = dof_strength > 0.f;
+        g_dof_enabled = g_dof_strength > 0.f;
     }
 };
 
 class VulkanMsaaOption final : public VulkanTokenAlias
 {
 public:
-    VulkanMsaaOption() : VulkanTokenAlias("r_vk_msaa", &gbuffer_msaa_samples, msaa_tokens) {}
+    VulkanMsaaOption() : VulkanTokenAlias("r_vk_msaa", &g_gbuffer_msaa_samples, MSAA_TOKENS) {}
 
     void Execute(pcstr args) override
     {
@@ -135,14 +135,14 @@ public:
     }
 };
 
-const xr_token upscale_tokens[]{
+const xr_token UPSCALE_TOKENS[]{
     { "Bilinear", 0 },
     {    "Cubic", 1 },
     { "Temporal", 2 },
     {  "FSR 3.1", 3 },
     {    nullptr, 0 }
 };
-const xr_token render_scale_tokens[]{
+const xr_token RENDER_SCALE_TOKENS[]{
     {  "Auto",   0 },
     {   "50%",  50 },
     {   "67%",  67 },
@@ -151,7 +151,7 @@ const xr_token render_scale_tokens[]{
     {  "100%", 100 },
     { nullptr,   0 }
 };
-const xr_token off_on_tokens[]{
+const xr_token OFF_ON_TOKENS[]{
     {   "off", 0 },
     {    "on", 1 },
     { nullptr, 0 }
@@ -160,36 +160,36 @@ const xr_token off_on_tokens[]{
 class VulkanPreset final : public CCC_Token
 {
 public:
-    explicit VulkanPreset(VulkanLevelRender& renderer) : CCC_Token("_preset", &quality_preset, QualityPresets), renderer_(renderer) {}
+    explicit VulkanPreset(VulkanLevelRender& renderer) : CCC_Token("_preset", &g_quality_preset, QualityPresets), m_renderer(renderer) {}
 
     void Execute(pcstr args) override
     {
-        const unsigned previous_preset = quality_preset;
+        const unsigned previous_preset = g_quality_preset;
         const int previous_anisotropy = effective_texture_anisotropy();
         CCC_Token::Execute(args);
         if (get_token_id(QualityPresets, args) >= 0)
         {
-            set_vulkan_quality(quality_preset);
-            if (quality_preset != previous_preset || effective_texture_anisotropy() != previous_anisotropy)
-                renderer_.request_graphics_settings_reset();
-            const auto& quality = render_quality(quality_preset);
+            set_vulkan_quality(g_quality_preset);
+            if (g_quality_preset != previous_preset || effective_texture_anisotropy() != previous_anisotropy)
+                m_renderer.request_graphics_settings_reset();
+            const auto& quality = render_quality(g_quality_preset);
             Msg("[renderer-vulkan] quality preset=%s texture-limit=%u anisotropy=%d detail-distance=%d "
                 "detail-spacing=%.3f detail-updates=%d point-shadows=%d spot-shadows=%d sun-span=%.0f "
                 "ao-directions=%u sun-shaft-samples=%u",
-                get_token_name(QualityPresets, quality_preset), quality.texture_limit, effective_texture_anisotropy(), detail_radius, detail_spacing,
-                detail_update_cells, point_shadow_budget, spot_shadow_budget, quality.sun_span, PresetAODirections[quality_preset],
-                PresetSunShaftSamples[quality_preset]);
+                get_token_name(QualityPresets, g_quality_preset), quality.texture_limit, effective_texture_anisotropy(), g_detail_radius, g_detail_spacing,
+                g_detail_update_cells, g_point_shadow_budget, g_spot_shadow_budget, quality.sun_span, PRESET_AO_DIRECTIONS[g_quality_preset],
+                PRESET_SUN_SHAFT_SAMPLES[g_quality_preset]);
         }
     }
 
 private:
-    VulkanLevelRender& renderer_;
+    VulkanLevelRender& m_renderer;
 };
 
 class VulkanSceneOption final : public CCC_Token
 {
 public:
-    VulkanSceneOption(pcstr name, u32* setting, const xr_token* choices, VulkanLevelRender& renderer) : CCC_Token(name, setting, choices), renderer_(renderer)
+    VulkanSceneOption(pcstr name, u32* setting, const xr_token* choices, VulkanLevelRender& renderer) : CCC_Token(name, setting, choices), m_renderer(renderer)
     {}
 
     void Execute(pcstr args) override
@@ -199,59 +199,59 @@ public:
         if (previous == *value)
             return;
 #if defined(XR_PLATFORM_ANDROID)
-        if (value == &render_scale_percent && android_render_size_requested(Core.Params) && !android_render_size_is_auto(Core.Params))
+        if (value == &g_render_scale_percent && android_render_size_requested(Core.Params) && !android_render_size_is_auto(Core.Params))
             return;
 #endif
         // Both the history extent and the FSR context are selected at scene creation.
-        renderer_.request_graphics_settings_reset();
+        m_renderer.request_graphics_settings_reset();
     }
 
 private:
-    VulkanLevelRender& renderer_;
+    VulkanLevelRender& m_renderer;
 };
 
 class VulkanSamplerAnisotropy final : public CCC_Integer
 {
 public:
-    explicit VulkanSamplerAnisotropy(VulkanLevelRender& renderer) : CCC_Integer("r__tf_aniso", &texture_anisotropy, 1, MaxTextureAnisotropy), renderer_(renderer) {}
+    explicit VulkanSamplerAnisotropy(VulkanLevelRender& renderer) : CCC_Integer("r__tf_aniso", &g_texture_anisotropy, 1, MAX_TEXTURE_ANISOTROPY), m_renderer(renderer) {}
 
     void Execute(pcstr args) override
     {
         const int previous = effective_texture_anisotropy();
         CCC_Integer::Execute(args);
         if (effective_texture_anisotropy() != previous)
-            renderer_.request_graphics_settings_reset();
+            m_renderer.request_graphics_settings_reset();
     }
 
 private:
-    VulkanLevelRender& renderer_;
+    VulkanLevelRender& m_renderer;
 };
 
 class VulkanSamplerMipBias final : public CCC_Float
 {
 public:
-    VulkanSamplerMipBias(pcstr name, VulkanLevelRender& renderer) : CCC_Float(name, &texture_mip_bias, -3.f, 3.f), renderer_(renderer) {}
+    VulkanSamplerMipBias(pcstr name, VulkanLevelRender& renderer) : CCC_Float(name, &g_texture_mip_bias, -3.f, 3.f), m_renderer(renderer) {}
 
     void Execute(pcstr args) override
     {
-        const float previous = texture_mip_bias;
+        const float previous = g_texture_mip_bias;
         CCC_Float::Execute(args);
-        if (texture_mip_bias != previous)
+        if (g_texture_mip_bias != previous)
         {
-            renderer_.request_graphics_settings_reset();
+            m_renderer.request_graphics_settings_reset();
         }
     }
 
 private:
-    VulkanLevelRender& renderer_;
+    VulkanLevelRender& m_renderer;
 };
 
 class VulkanDofValue final : public CCC_Float
 {
-    OptionalDofValue& setting_;
+    OptionalDofValue& m_setting;
 
 public:
-    VulkanDofValue(pcstr name, OptionalDofValue& setting, float low, float high) : CCC_Float(name, &setting.value, low, high), setting_(setting) {}
+    VulkanDofValue(pcstr name, OptionalDofValue& setting, float low, float high) : CCC_Float(name, &setting.value, low, high), m_setting(setting) {}
 
     void Execute(pcstr args) override
     {
@@ -263,12 +263,12 @@ public:
             ++end;
         if (*end)
             return InvalidSyntax();
-        setting_ = { parsed, true };
+        m_setting = { parsed, true };
     }
 
     void Save(IWriter* writer) override
     {
-        if (setting_.specified)
+        if (m_setting.specified)
             CCC_Float::Save(writer);
     }
 };
@@ -284,22 +284,22 @@ public:
     };
 
     VulkanLegacyBloomKernel(pcstr name, float* setting, float minimum, float maximum, Parameter parameter)
-        : CCC_Float(name, setting, minimum, maximum), parameter_(parameter)
+        : CCC_Float(name, setting, minimum, maximum), m_parameter(parameter)
     {}
 
     void Execute(pcstr args) override
     {
         CCC_Float::Execute(args);
-        switch (parameter_)
+        switch (m_parameter)
         {
         case Parameter::KernelG:
-        case Parameter::KernelB:     bloom_mip = std::clamp(4.f * (legacy_bloom_kernel_g / 3.f) * (legacy_bloom_kernel_b / .7f), 1.f, 12.f); break;
-        case Parameter::KernelScale: bloom_intensity = std::clamp(.2f * legacy_bloom_kernel_scale, 0.f, 2.f); break;
+        case Parameter::KernelB:     g_bloom_mip = std::clamp(4.f * (g_legacy_bloom_kernel_g / 3.f) * (g_legacy_bloom_kernel_b / .7f), 1.f, 12.f); break;
+        case Parameter::KernelScale: g_bloom_intensity = std::clamp(.2f * g_legacy_bloom_kernel_scale, 0.f, 2.f); break;
         }
     }
 
 private:
-    Parameter parameter_;
+    Parameter m_parameter;
 };
 
 class VulkanSwitch : public CCC_Integer
@@ -321,15 +321,15 @@ public:
 class VulkanDofSwitch final : public VulkanSwitch
 {
 public:
-    VulkanDofSwitch() : VulkanSwitch("r2_dof_enable", &dof_enabled) {}
+    VulkanDofSwitch() : VulkanSwitch("r2_dof_enable", &g_dof_enabled) {}
 
     void Execute(pcstr args) override
     {
         VulkanSwitch::Execute(args);
-        if (!dof_enabled)
-            dof_strength = 0.f;
-        else if (dof_strength <= 0.f)
-            dof_strength = 1.f;
+        if (!g_dof_enabled)
+            g_dof_strength = 0.f;
+        else if (g_dof_strength <= 0.f)
+            g_dof_strength = 1.f;
     }
 };
 
@@ -357,7 +357,7 @@ public:
 class VulkanSceneResolution final : public IConsole_Command
 {
 public:
-    explicit VulkanSceneResolution(VulkanLevelRender& renderer) : IConsole_Command("r_vk_scene_resolution"), renderer_(renderer) {}
+    explicit VulkanSceneResolution(VulkanLevelRender& renderer) : IConsole_Command("r_vk_scene_resolution"), m_renderer(renderer) {}
 
     void Execute(pcstr) override
     {
@@ -366,7 +366,7 @@ public:
 
     void GetStatus(TStatus& status) override
     {
-        const auto extent = renderer_.scene_extent();
+        const auto extent = m_renderer.scene_extent();
         if (extent.width && extent.height)
             xr_sprintf(status, "%ux%u", extent.width, extent.height);
         else
@@ -376,36 +376,36 @@ public:
     void Save(IWriter*) override {}
 
 private:
-    VulkanLevelRender& renderer_;
+    VulkanLevelRender& m_renderer;
 };
 
 class VulkanScreenshotCommand final : public IConsole_Command
 {
 public:
-    explicit VulkanScreenshotCommand(VulkanLevelRender& renderer) : IConsole_Command("screenshot"), renderer_(renderer)
+    explicit VulkanScreenshotCommand(VulkanLevelRender& renderer) : IConsole_Command("screenshot"), m_renderer(renderer)
     {
         bEmptyArgsHandled = true;
     }
 
     void Execute(pcstr) override
     {
-        renderer_.Screenshot();
+        m_renderer.Screenshot();
     }
 
 private:
-    VulkanLevelRender& renderer_;
+    VulkanLevelRender& m_renderer;
 };
 
 class VulkanBenchmarkCommand final : public IConsole_Command
 {
 public:
-    explicit VulkanBenchmarkCommand(VulkanLevelRender& renderer) : IConsole_Command("r_vk_benchmark"), renderer_(renderer) {}
+    explicit VulkanBenchmarkCommand(VulkanLevelRender& renderer) : IConsole_Command("r_vk_benchmark"), m_renderer(renderer) {}
 
     void Execute(pcstr args) override
     {
         if (!xr_strcmp(args, "cancel"))
         {
-            renderer_.interrupt_benchmark("cancelled by user");
+            m_renderer.interrupt_benchmark("cancelled by user");
             return;
         }
         u32 frames = 0;
@@ -414,7 +414,7 @@ public:
             InvalidSyntax();
             return;
         }
-        if (!renderer_.start_benchmark(frames))
+        if (!m_renderer.start_benchmark(frames))
             Msg("! [renderer-vulkan] benchmark not armed: capture already active or device unavailable");
     }
 
@@ -424,32 +424,32 @@ public:
     }
 
 private:
-    VulkanLevelRender& renderer_;
+    VulkanLevelRender& m_renderer;
 };
 
 class VulkanSunShadowCommand final : public CCC_Token
 {
 public:
-    explicit VulkanSunShadowCommand(VulkanLevelRender& renderer) : CCC_Token("r_vk_sun_shadows", &sun_shadows_enabled, off_on_tokens), renderer_(renderer) {}
+    explicit VulkanSunShadowCommand(VulkanLevelRender& renderer) : CCC_Token("r_vk_sun_shadows", &g_sun_shadows_enabled, OFF_ON_TOKENS), m_renderer(renderer) {}
 
     void Save(IWriter*) override {}
 
     void Execute(pcstr args) override
     {
-        const u32 previous = sun_shadows_enabled;
+        const u32 previous = g_sun_shadows_enabled;
         CCC_Token::Execute(args);
-        if (previous != sun_shadows_enabled)
+        if (previous != g_sun_shadows_enabled)
         {
-            renderer_.interrupt_benchmark("sun shadow setting changed");
+            m_renderer.interrupt_benchmark("sun shadow setting changed");
             Msg("[renderer-vulkan] sun shadow draws=%d", sun_shadow_draws_enabled(Core.Params));
         }
     }
 
 private:
-    VulkanLevelRender& renderer_;
+    VulkanLevelRender& m_renderer;
 };
 
-constexpr pcstr particle_export_name = "particles_edited";
+constexpr pcstr PARTICLE_EXPORT_NAME = "particles_edited";
 
 bool particle_copy_filename(pcstr stem, xr_string& filename, xr_string& error)
 {
@@ -483,7 +483,7 @@ bool load_particle_document(xr_vector<u8>& library, xr_string& error, pcstr copy
         convert_path_separators(path);
         std::ifstream file(path, std::ios::binary | std::ios::ate);
         const auto length = file.tellg();
-        if (length <= 0 || length > static_cast<std::streamoff>(editor_library_limit))
+        if (length <= 0 || length > static_cast<std::streamoff>(EDITOR_LIBRARY_LIMIT))
         {
             error = xr_string("Could not open particle copy or its size is invalid: ") + path;
             return false;
@@ -509,7 +509,7 @@ bool load_particle_document(xr_vector<u8>& library, xr_string& error, pcstr copy
     return loaded;
 }
 
-bool export_particle_document(const xr_vector<u8>& library, xr_string& message, pcstr copy_stem = particle_export_name, bool replace_copy = false)
+bool export_particle_document(const xr_vector<u8>& library, xr_string& message, pcstr copy_stem = PARTICLE_EXPORT_NAME, bool replace_copy = false)
 {
     xr_string filename;
     if (!particle_copy_filename(copy_stem, filename, message))
@@ -551,7 +551,7 @@ bool export_particle_document(const xr_vector<u8>& library, xr_string& message, 
 class VulkanParticleEditor final : public xray::editor::ide_tool
 {
 public:
-    explicit VulkanParticleEditor(VulkanLevelRender& renderer) : renderer_(renderer) {}
+    explicit VulkanParticleEditor(VulkanLevelRender& renderer) : m_renderer(renderer) {}
 
     pcstr tool_name() const override
     {
@@ -562,137 +562,137 @@ public:
     {
         if (ImGui::Begin(tool_name(), &get_open_state(), get_default_window_flags()))
         {
-            ImGui::InputText("Copy name", copy_name_, sizeof(copy_name_));
-            ImGui::BeginDisabled(dirty_);
+            ImGui::InputText("Copy name", m_copy_name, sizeof(m_copy_name));
+            ImGui::BeginDisabled(m_dirty);
             if (ImGui::Button("Open particles.xr"))
                 open();
             ImGui::SameLine();
             if (ImGui::Button("Open copy"))
-                open(copy_name_);
+                open(m_copy_name);
             ImGui::EndDisabled();
             ImGui::SameLine();
-            ImGui::BeginDisabled(library_.empty());
-            if (ImGui::Button("Export copy") && export_particle_document(library_, message_, copy_name_))
+            ImGui::BeginDisabled(m_library.empty());
+            if (ImGui::Button("Export copy") && export_particle_document(m_library, m_message, m_copy_name))
             {
-                saved_library_ = library_;
-                saved_copy_name_ = copy_name_;
-                dirty_ = false;
+                m_saved_library = m_library;
+                m_saved_copy_name = m_copy_name;
+                m_dirty = false;
             }
             ImGui::EndDisabled();
             ImGui::SameLine();
-            ImGui::BeginDisabled(!dirty_ || saved_copy_name_.empty());
+            ImGui::BeginDisabled(!m_dirty || m_saved_copy_name.empty());
             if (ImGui::Button("Save opened copy"))
                 save_copy();
             ImGui::EndDisabled();
             ImGui::SameLine();
-            ImGui::BeginDisabled(!dirty_);
+            ImGui::BeginDisabled(!m_dirty);
             if (ImGui::Button("Discard draft changes"))
                 discard_draft();
             ImGui::EndDisabled();
-            if (!message_.empty())
-                ImGui::TextWrapped("%s", message_.c_str());
+            if (!m_message.empty())
+                ImGui::TextWrapped("%s", m_message.c_str());
 
-            if (!catalog_.effects.empty() || !catalog_.groups.empty())
+            if (!m_catalog.effects.empty() || !m_catalog.groups.empty())
             {
-                filter_.Draw("Filter effects");
+                m_filter.Draw("Filter effects");
                 if (ImGui::BeginListBox("##effects", ImVec2(-1.f, 180.f)))
                 {
-                    for (size_t i = 0; i < catalog_.effects.size(); ++i)
+                    for (size_t i = 0; i < m_catalog.effects.size(); ++i)
                     {
-                        const auto& effect = catalog_.effects[i];
-                        if (!filter_.PassFilter(effect.name.c_str()))
+                        const auto& effect = m_catalog.effects[i];
+                        if (!m_filter.PassFilter(effect.name.c_str()))
                             continue;
                         ImGui::PushID(static_cast<int>(i));
-                        if (ImGui::Selectable(effect.name.c_str(), selected_ == i))
+                        if (ImGui::Selectable(effect.name.c_str(), m_selected == i))
                             select_effect(i);
                         ImGui::PopID();
                     }
-                    for (size_t i = 0; i < catalog_.groups.size(); ++i)
+                    for (size_t i = 0; i < m_catalog.groups.size(); ++i)
                     {
-                        const auto& group = catalog_.groups[i];
-                        if (!filter_.PassFilter(group.name.c_str()))
+                        const auto& group = m_catalog.groups[i];
+                        if (!m_filter.PassFilter(group.name.c_str()))
                             continue;
                         ImGui::PushID(&group);
                         const auto label = group.name + " (group)";
-                        if (ImGui::Selectable(label.c_str(), selected_group_ == i))
+                        if (ImGui::Selectable(label.c_str(), m_selected_group == i))
                             select_group(i);
                         ImGui::PopID();
                     }
                     ImGui::EndListBox();
                 }
-                if (selected_ < catalog_.effects.size())
+                if (m_selected < m_catalog.effects.size())
                 {
-                    auto& effect = catalog_.effects[selected_];
+                    auto& effect = m_catalog.effects[m_selected];
                     const bool sprite = (effect.flags & 1u) != 0;
                     if (sprite)
                     {
-                        ImGui::InputText("Sprite shader", shader_, sizeof(shader_));
-                        ImGui::InputText("Sprite texture", texture_, sizeof(texture_));
+                        ImGui::InputText("Sprite shader", m_shader, sizeof(m_shader));
+                        ImGui::InputText("Sprite texture", m_texture, sizeof(m_texture));
                     }
-                    const bool material_changed = sprite && (effect.shader != shader_ || effect.texture != texture_);
-                    ImGui::InputInt("Particle limit", &limit_);
-                    ImGui::Checkbox("Limit emission duration", &duration_enabled_);
-                    ImGui::BeginDisabled(!duration_enabled_);
-                    ImGui::InputFloat("Emission duration (s)", &duration_, 0.1f, 1.f, "%.3f");
+                    const bool material_changed = sprite && (effect.shader != m_shader || effect.texture != m_texture);
+                    ImGui::InputInt("Particle limit", &m_limit);
+                    ImGui::Checkbox("Limit emission duration", &m_duration_enabled);
+                    ImGui::BeginDisabled(!m_duration_enabled);
+                    ImGui::InputFloat("Emission duration (s)", &m_duration, 0.1f, 1.f, "%.3f");
                     ImGui::EndDisabled();
-                    const float duration = duration_enabled_ ? duration_ : -1.f;
-                    ImGui::BeginDisabled(limit_ < 1 ||
-                        limit_ > 65535 ||
-                        (sprite && !texture_[0]) ||
-                        (duration_enabled_ && (!std::isfinite(duration_) || duration_ < 0.f)) ||
-                        (!material_changed && u32(limit_) == effect.max_particles && duration == effect.time_limit));
+                    const float duration = m_duration_enabled ? m_duration : -1.f;
+                    ImGui::BeginDisabled(m_limit < 1 ||
+                        m_limit > 65535 ||
+                        (sprite && !m_texture[0]) ||
+                        (m_duration_enabled && (!std::isfinite(m_duration) || m_duration < 0.f)) ||
+                        (!material_changed && u32(m_limit) == effect.max_particles && duration == effect.time_limit));
                     if (ImGui::Button("Apply to draft"))
                     {
-                        ParticleSpriteMaterial material{ shader_, texture_ };
-                        if (edit_particle_effect_limit(library_, effect.name, static_cast<u32>(limit_), message_,
+                        ParticleSpriteMaterial material{ m_shader, m_texture };
+                        if (edit_particle_effect_limit(m_library, effect.name, static_cast<u32>(m_limit), m_message,
                                 duration == effect.time_limit ? std::nullopt : std::optional<float>{ duration }, material_changed ? &material : nullptr))
                         {
-                            effect.max_particles = static_cast<u32>(limit_);
+                            effect.max_particles = static_cast<u32>(m_limit);
                             effect.time_limit = duration;
                             if (material_changed)
                             {
                                 effect.shader = std::move(material.shader);
                                 effect.texture = std::move(material.texture);
                             }
-                            preview_.reset();
-                            dirty_ = true;
+                            m_preview.reset();
+                            m_dirty = true;
                             update_gpu_compatibility(effect);
                         }
                     }
                     ImGui::EndDisabled();
-                    ImGui::InputText("New effect name", effect_copy_name_, sizeof(effect_copy_name_));
-                    ImGui::BeginDisabled(!effect_copy_name_[0]);
+                    ImGui::InputText("New effect name", m_effect_copy_name, sizeof(m_effect_copy_name));
+                    ImGui::BeginDisabled(!m_effect_copy_name[0]);
                     if (ImGui::Button("Duplicate effect"))
                     {
-                        auto candidate = library_;
-                        if (duplicate_particle_effect(candidate, effect.name, effect_copy_name_, message_) && load_draft(candidate))
+                        auto candidate = m_library;
+                        if (duplicate_particle_effect(candidate, effect.name, m_effect_copy_name, m_message) && load_draft(candidate))
                         {
-                            dirty_ = true;
+                            m_dirty = true;
                             // Copies are appended to the effect table.
-                            select_effect(catalog_.effects.size() - 1);
-                            if (!filter_.PassFilter(catalog_.effects[selected_].name.c_str()))
-                                filter_.Clear();
-                            effect_copy_name_[0] = '\0';
-                            message_ = "Effect copied to draft";
+                            select_effect(m_catalog.effects.size() - 1);
+                            if (!m_filter.PassFilter(m_catalog.effects[m_selected].name.c_str()))
+                                m_filter.Clear();
+                            m_effect_copy_name[0] = '\0';
+                            m_message = "Effect copied to draft";
                         }
                     }
                     ImGui::EndDisabled();
                     ImGui::SameLine();
                     if (ImGui::Button("Remove effect from draft"))
                     {
-                        const auto name = catalog_.effects[selected_].name;
-                        auto candidate = library_;
-                        if (remove_particle_effect(candidate, name, message_) && load_draft(candidate))
+                        const auto name = m_catalog.effects[m_selected].name;
+                        auto candidate = m_library;
+                        if (remove_particle_effect(candidate, name, m_message) && load_draft(candidate))
                         {
-                            removed_effect_ = name;
-                            dirty_ = true;
-                            message_ = "Effect removed from draft";
+                            m_removed_effect = name;
+                            m_dirty = true;
+                            m_message = "Effect removed from draft";
                         }
                     }
-                    ImGui::TextWrapped("%s", gpu_compatibility_.c_str());
+                    ImGui::TextWrapped("%s", m_gpu_compatibility.c_str());
                     draw_preview();
                 }
-                else if (selected_group_ < catalog_.groups.size())
+                else if (m_selected_group < m_catalog.groups.size())
                 {
                     draw_group_timing();
                     draw_preview();
@@ -701,56 +701,56 @@ public:
         }
         ImGui::End();
         if (!get_open_state())
-            preview_.reset();
+            m_preview.reset();
     }
 
 private:
     void select_group(size_t index)
     {
-        if (selected_group_ != index)
+        if (m_selected_group != index)
         {
-            preview_.reset();
-            group_item_ = SIZE_MAX;
-            adding_group_item_ = false;
-            group_duration_ = std::max(0.f, catalog_.groups[index].authored_time_limit);
+            m_preview.reset();
+            m_group_item = SIZE_MAX;
+            m_adding_group_item = false;
+            m_group_duration = std::max(0.f, m_catalog.groups[index].authored_time_limit);
         }
-        selected_ = SIZE_MAX;
-        selected_group_ = index;
+        m_selected = SIZE_MAX;
+        m_selected_group = index;
     }
 
     void discard_draft()
     {
-        const xr_string group_name = selected_group_ < catalog_.groups.size() ? catalog_.groups[selected_group_].name : "";
-        const xr_string effect_name = selected_ < catalog_.effects.size() ? catalog_.effects[selected_].name : group_name.empty() ? removed_effect_ : "";
-        if (!load_draft(saved_library_))
+        const xr_string group_name = m_selected_group < m_catalog.groups.size() ? m_catalog.groups[m_selected_group].name : "";
+        const xr_string effect_name = m_selected < m_catalog.effects.size() ? m_catalog.effects[m_selected].name : group_name.empty() ? m_removed_effect : "";
+        if (!load_draft(m_saved_library))
             return;
-        if (const auto* effect = effect_name.empty() ? nullptr : catalog_.effect(effect_name))
+        if (const auto* effect = effect_name.empty() ? nullptr : m_catalog.effect(effect_name))
         {
-            select_effect(static_cast<size_t>(effect - catalog_.effects.data()));
-            if (!filter_.PassFilter(effect->name.c_str()))
-                filter_.Clear();
+            select_effect(static_cast<size_t>(effect - m_catalog.effects.data()));
+            if (!m_filter.PassFilter(effect->name.c_str()))
+                m_filter.Clear();
         }
-        else if (const auto* group = group_name.empty() ? nullptr : catalog_.group(group_name))
+        else if (const auto* group = group_name.empty() ? nullptr : m_catalog.group(group_name))
         {
-            select_group(static_cast<size_t>(group - catalog_.groups.data()));
-            if (!filter_.PassFilter(group->name.c_str()))
-                filter_.Clear();
+            select_group(static_cast<size_t>(group - m_catalog.groups.data()));
+            if (!m_filter.PassFilter(group->name.c_str()))
+                m_filter.Clear();
         }
-        message_ = "Draft restored";
+        m_message = "Draft restored";
     }
 
     void select_effect(size_t index)
     {
-        if (selected_ != index)
-            preview_.reset();
-        selected_group_ = SIZE_MAX;
-        selected_ = index;
-        const auto& effect = catalog_.effects[index];
-        limit_ = static_cast<int>(effect.max_particles);
-        duration_enabled_ = effect.time_limit >= 0.f;
-        duration_ = duration_enabled_ ? effect.time_limit : 1.f;
-        xr_strcpy(shader_, effect.shader.c_str());
-        xr_strcpy(texture_, effect.texture.c_str());
+        if (m_selected != index)
+            m_preview.reset();
+        m_selected_group = SIZE_MAX;
+        m_selected = index;
+        const auto& effect = m_catalog.effects[index];
+        m_limit = static_cast<int>(effect.max_particles);
+        m_duration_enabled = effect.time_limit >= 0.f;
+        m_duration = m_duration_enabled ? effect.time_limit : 1.f;
+        xr_strcpy(m_shader, effect.shader.c_str());
+        xr_strcpy(m_texture, effect.texture.c_str());
         update_gpu_compatibility(effect);
     }
 
@@ -760,9 +760,9 @@ private:
         xr_vector<fg::GpuPapiAction> actions;
         xr_string reason;
         if (TranslateGpuParticleDefinition(effect, program, actions, reason))
-            gpu_compatibility_ = "Effect supports Vulkan GPU simulation";
+            m_gpu_compatibility = "Effect supports Vulkan GPU simulation";
         else
-            gpu_compatibility_ = xr_string("Effect uses CPU simulation: ") + reason.c_str();
+            m_gpu_compatibility = xr_string("Effect uses CPU simulation: ") + reason.c_str();
     }
 
     void choose_effect(pcstr label, xr_string& selected, bool allow_empty = false)
@@ -772,12 +772,12 @@ private:
         if (allow_empty && ImGui::Selectable("None", selected.empty()))
             selected.clear();
         ImGuiListClipper clipper;
-        clipper.Begin(static_cast<int>(catalog_.effects.size()));
+        clipper.Begin(static_cast<int>(m_catalog.effects.size()));
         while (clipper.Step())
         {
             for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
             {
-                const auto& name = catalog_.effects[i].name;
+                const auto& name = m_catalog.effects[i].name;
                 ImGui::PushID(i);
                 if (ImGui::Selectable(name.c_str(), selected == name))
                     selected = name;
@@ -789,28 +789,28 @@ private:
 
     void draw_group_timing()
     {
-        auto& group = catalog_.groups[selected_group_];
+        auto& group = m_catalog.groups[m_selected_group];
         ImGui::Text("%zu effects", group.effects.size());
-        ImGui::InputFloat("Group duration (s, 0 = automatic)", &group_duration_, .1f, 1.f, "%.3f");
-        ImGui::BeginDisabled(!std::isfinite(group_duration_) || group_duration_ < 0.f || group_duration_ == std::max(0.f, group.authored_time_limit));
-        if (ImGui::Button("Apply group duration") && edit_particle_group_duration(library_, group.name, group_duration_, message_))
+        ImGui::InputFloat("Group duration (s, 0 = automatic)", &m_group_duration, .1f, 1.f, "%.3f");
+        ImGui::BeginDisabled(!std::isfinite(m_group_duration) || m_group_duration < 0.f || m_group_duration == std::max(0.f, group.authored_time_limit));
+        if (ImGui::Button("Apply group duration") && edit_particle_group_duration(m_library, group.name, m_group_duration, m_message))
         {
-            group.authored_time_limit = group_duration_;
-            preview_.reset();
-            dirty_ = true;
+            group.authored_time_limit = m_group_duration;
+            m_preview.reset();
+            m_dirty = true;
         }
         ImGui::EndDisabled();
-        ImGui::BeginDisabled(catalog_.effects.empty());
+        ImGui::BeginDisabled(m_catalog.effects.empty());
         if (ImGui::Button("New entry"))
         {
-            adding_group_item_ = true;
-            group_item_ = SIZE_MAX;
-            group_effect_ = catalog_.effects.front().name;
-            group_begin_ = 0.f;
-            group_end_ = 1.f;
+            m_adding_group_item = true;
+            m_group_item = SIZE_MAX;
+            m_group_effect = m_catalog.effects.front().name;
+            m_group_begin = 0.f;
+            m_group_end = 1.f;
         }
         ImGui::EndDisabled();
-        pcstr selection = group_item_ < group.effects.size() ? group.effects[group_item_].effect.c_str() : "Select an effect";
+        pcstr selection = m_group_item < group.effects.size() ? group.effects[m_group_item].effect.c_str() : "Select an effect";
         if (ImGui::BeginCombo("Group effect", selection))
         {
             for (size_t i = 0; i < group.effects.size(); ++i)
@@ -818,81 +818,81 @@ private:
                 const auto& item = group.effects[i];
                 ImGui::PushID(&item);
                 const auto label = xr_to_string(i + 1) + ". " + item.effect;
-                if (ImGui::Selectable(label.c_str(), group_item_ == i))
+                if (ImGui::Selectable(label.c_str(), m_group_item == i))
                 {
-                    group_item_ = i;
-                    adding_group_item_ = false;
-                    group_begin_ = item.begin;
-                    group_end_ = item.end;
-                    group_effect_ = item.effect;
+                    m_group_item = i;
+                    m_adding_group_item = false;
+                    m_group_begin = item.begin;
+                    m_group_end = item.end;
+                    m_group_effect = item.effect;
                     const xr_string* children[]{ &item.on_play, &item.on_birth, &item.on_dead };
-                    for (size_t child = 0; child < group_children_.size(); ++child)
-                        group_children_[child] = (item.flags & particle_group_child_flags[child]) ? *children[child] : xr_string{};
+                    for (size_t child = 0; child < m_group_children.size(); ++child)
+                        m_group_children[child] = (item.flags & PARTICLE_GROUP_CHILD_FLAGS[child]) ? *children[child] : xr_string{};
                 }
                 ImGui::PopID();
             }
             ImGui::EndCombo();
         }
-        if (!adding_group_item_ && group_item_ >= group.effects.size())
+        if (!m_adding_group_item && m_group_item >= group.effects.size())
             return;
-        choose_effect("Main effect", group_effect_);
-        ImGui::InputFloat("Start (s)", &group_begin_, .1f, 1.f, "%.3f");
-        ImGui::InputFloat("End (s)", &group_end_, .1f, 1.f, "%.3f");
-        if (adding_group_item_)
+        choose_effect("Main effect", m_group_effect);
+        ImGui::InputFloat("Start (s)", &m_group_begin, .1f, 1.f, "%.3f");
+        ImGui::InputFloat("End (s)", &m_group_end, .1f, 1.f, "%.3f");
+        if (m_adding_group_item)
         {
-            ImGui::BeginDisabled(!std::isfinite(group_begin_) || !std::isfinite(group_end_) || group_begin_ < 0.f || group_end_ <= group_begin_);
-            if (ImGui::Button("Add entry to draft") && add_particle_group_item(library_, group.name, group_effect_, group_begin_, group_end_, message_))
+            ImGui::BeginDisabled(!std::isfinite(m_group_begin) || !std::isfinite(m_group_end) || m_group_begin < 0.f || m_group_end <= m_group_begin);
+            if (ImGui::Button("Add entry to draft") && add_particle_group_item(m_library, group.name, m_group_effect, m_group_begin, m_group_end, m_message))
             {
-                group.effects.push_back({ group_effect_, {}, {}, {}, group_begin_, group_end_, 1u << 2 });
-                group_item_ = group.effects.size() - 1;
-                adding_group_item_ = false;
-                preview_.reset();
-                dirty_ = true;
+                group.effects.push_back({ m_group_effect, {}, {}, {}, m_group_begin, m_group_end, 1u << 2 });
+                m_group_item = group.effects.size() - 1;
+                m_adding_group_item = false;
+                m_preview.reset();
+                m_dirty = true;
             }
             ImGui::EndDisabled();
             return;
         }
-        const auto& item = group.effects[group_item_];
+        const auto& item = group.effects[m_group_item];
         constexpr pcstr labels[]{ "Attached child", "On particle birth", "On particle death" };
         const xr_string* current[]{ &item.on_play, &item.on_birth, &item.on_dead };
         ParticleGroupChildEdits children;
         bool children_changed = false;
         for (size_t child = 0; child < children.size(); ++child)
         {
-            choose_effect(labels[child], group_children_[child], true);
-            const bool enabled = (item.flags & particle_group_child_flags[child]) != 0;
-            if ((enabled && *current[child] != group_children_[child]) || (!enabled && !group_children_[child].empty()))
+            choose_effect(labels[child], m_group_children[child], true);
+            const bool enabled = (item.flags & PARTICLE_GROUP_CHILD_FLAGS[child]) != 0;
+            if ((enabled && *current[child] != m_group_children[child]) || (!enabled && !m_group_children[child].empty()))
             {
-                children[child] = group_children_[child];
+                children[child] = m_group_children[child];
                 children_changed = true;
             }
         }
-        ImGui::BeginDisabled(!std::isfinite(group_begin_) ||
-            !std::isfinite(group_end_) ||
-            group_begin_ < 0.f ||
-            group_end_ <= group_begin_ ||
-            (!children_changed && group_begin_ == item.begin && group_end_ == item.end && group_effect_ == item.effect));
+        ImGui::BeginDisabled(!std::isfinite(m_group_begin) ||
+            !std::isfinite(m_group_end) ||
+            m_group_begin < 0.f ||
+            m_group_end <= m_group_begin ||
+            (!children_changed && m_group_begin == item.begin && m_group_end == item.end && m_group_effect == item.effect));
         if (ImGui::Button("Apply group edit to draft") &&
-            edit_particle_group_item(library_, group.name, group_item_, group_begin_, group_end_, message_, &group_effect_, children))
+            edit_particle_group_item(m_library, group.name, m_group_item, m_group_begin, m_group_end, m_message, &m_group_effect, children))
         {
-            auto& edited = catalog_.groups[selected_group_].effects[group_item_];
-            edited.begin = group_begin_;
-            edited.end = group_end_;
-            edited.effect = group_effect_;
+            auto& edited = m_catalog.groups[m_selected_group].effects[m_group_item];
+            edited.begin = m_group_begin;
+            edited.end = m_group_end;
+            edited.effect = m_group_effect;
             xr_string* fields[]{ &edited.on_play, &edited.on_birth, &edited.on_dead };
             for (size_t child = 0; child < children.size(); ++child)
             {
                 if (!children[child])
                     continue;
                 *fields[child] = *children[child];
-                const auto flag = particle_group_child_flags[child];
+                const auto flag = PARTICLE_GROUP_CHILD_FLAGS[child];
                 if (fields[child]->empty())
                     edited.flags &= ~flag;
                 else
                     edited.flags |= flag;
             }
-            preview_.reset();
-            dirty_ = true;
+            m_preview.reset();
+            m_dirty = true;
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
@@ -900,25 +900,25 @@ private:
         ImGui::SameLine();
         const bool remove = ImGui::Button("Remove entry");
         if ((duplicate || remove) &&
-            change_particle_group_items(library_, group.name, group_item_,
-                duplicate ? ParticleGroupItemOperation::Duplicate : ParticleGroupItemOperation::Remove, message_))
+            change_particle_group_items(m_library, group.name, m_group_item,
+                duplicate ? ParticleGroupItemOperation::Duplicate : ParticleGroupItemOperation::Remove, m_message))
         {
             if (duplicate)
             {
                 const ParticleGroupItem copy = item;
-                group.effects.insert(group.effects.begin() + group_item_ + 1, copy);
+                group.effects.insert(group.effects.begin() + m_group_item + 1, copy);
             }
             else
-                group.effects.erase(group.effects.begin() + group_item_);
-            group_item_ = SIZE_MAX;
-            preview_.reset();
-            dirty_ = true;
+                group.effects.erase(group.effects.begin() + m_group_item);
+            m_group_item = SIZE_MAX;
+            m_preview.reset();
+            m_dirty = true;
         }
     }
 
     void draw_preview()
     {
-        const bool group = selected_group_ < catalog_.groups.size();
+        const bool group = m_selected_group < m_catalog.groups.size();
         if (ImGui::Button("Play preview"))
         {
             auto catalog = std::allocate_shared<ParticleCatalog>(xr_allocator<ParticleCatalog>{});
@@ -926,40 +926,40 @@ private:
             {
                 // Read the serialized draft so group children see the same
                 // flags and values as they will after opening the exported copy.
-                if (parse_particle_catalog({ library_.data(), library_.size() }, *catalog, message_))
+                if (parse_particle_catalog({ m_library.data(), m_library.size() }, *catalog, m_message))
                 {
-                    const auto* definition = catalog->group(catalog_.groups[selected_group_].name);
+                    const auto* definition = catalog->group(m_catalog.groups[m_selected_group].name);
                     if (definition)
-                        preview_.reset(xr_new<VulkanParticleGroup>(catalog, *definition));
+                        m_preview.reset(xr_new<VulkanParticleGroup>(catalog, *definition));
                 }
             }
             else
             {
-                catalog->effects.push_back(catalog_.effects[selected_]);
-                preview_.reset(xr_new<VulkanParticleEffect>(catalog, catalog->effects.front()));
+                catalog->effects.push_back(m_catalog.effects[m_selected]);
+                m_preview.reset(xr_new<VulkanParticleEffect>(catalog, catalog->effects.front()));
             }
-            if (preview_)
-                preview_->Play();
-            preview_texture_failures_.clear();
+            if (m_preview)
+                m_preview->Play();
+            m_preview_texture_failures.clear();
         }
         ImGui::SameLine();
-        ImGui::BeginDisabled(!preview_);
+        ImGui::BeginDisabled(!m_preview);
         if (ImGui::Button("Stop preview"))
-            preview_.reset();
+            m_preview.reset();
         ImGui::EndDisabled();
-        if (!preview_)
+        if (!m_preview)
             return;
 
         const auto& io = ImGui::GetIO();
-        preview_->OnFrame(static_cast<u32>(std::clamp(io.DeltaTime * 1000.f, 0.f, 100.f)));
-        const size_t total = preview_->ParticlesCount();
+        m_preview->OnFrame(static_cast<u32>(std::clamp(io.DeltaTime * 1000.f, 0.f, 100.f)));
+        const size_t total = m_preview->ParticlesCount();
         if (group)
             ImGui::Text("%zu particles", total);
         else
-            ImGui::Text("%zu / %u particles", total, catalog_.effects[selected_].max_particles);
-        if (!preview_texture_failures_.empty())
+            ImGui::Text("%zu / %u particles", total, m_catalog.effects[m_selected].max_particles);
+        if (!m_preview_texture_failures.empty())
             ImGui::TextDisabled("Preview texture unavailable");
-        ImGui::SliderFloat("Preview zoom", &preview_zoom_, 4.f, 128.f, "%.0f px/m", ImGuiSliderFlags_Logarithmic);
+        ImGui::SliderFloat("Preview zoom", &m_preview_zoom, 4.f, 128.f, "%.0f px/m", ImGuiSliderFlags_Logarithmic);
         const ImVec2 size(std::max(1.f, ImGui::GetContentRegionAvail().x), 180.f);
         ImGui::InvisibleButton("##particle_preview", size);
         const ImVec2 min = ImGui::GetItemRectMin();
@@ -983,19 +983,19 @@ private:
                 return;
             const auto& effect = visual.definition();
             xrImTextureData texture{};
-            if ((effect.flags & 1u) && preview_texture_failures_.find(effect.texture) == preview_texture_failures_.end())
+            if ((effect.flags & 1u) && m_preview_texture_failures.find(effect.texture) == m_preview_texture_failures.end())
             {
-                texture = renderer_.GetImGuiTextureId(effect.texture.c_str());
+                texture = m_renderer.GetImGuiTextureId(effect.texture.c_str());
                 if (texture.texture == ImTextureID_Invalid)
-                    preview_texture_failures_.insert(effect.texture);
+                    m_preview_texture_failures.insert(effect.texture);
             }
             draw_preview_particles(draw, min, max, center, color, effect, visual, texture.texture, particles, count, sample_offset, stride);
             sample_offset = (sample_offset + stride - count % stride) % stride;
         };
         if (group)
-            static_cast<VulkanParticleGroup&>(*preview_).visit_effects(draw_effect);
+            static_cast<VulkanParticleGroup&>(*m_preview).visit_effects(draw_effect);
         else
-            draw_effect(static_cast<VulkanParticleEffect&>(*preview_));
+            draw_effect(static_cast<VulkanParticleEffect&>(*m_preview));
         draw->PopClipRect();
     }
 
@@ -1006,13 +1006,13 @@ private:
         {
             const auto& particle = particles[i];
             const auto pos = visual.particle_world_position(particle);
-            const ImVec2 point(center.x + (pos.x - pos.z) * preview_zoom_ * .7071f, center.y - (pos.y - (pos.x + pos.z) * .35f) * preview_zoom_);
+            const ImVec2 point(center.x + (pos.x - pos.z) * m_preview_zoom * .7071f, center.y - (pos.y - (pos.x + pos.z) * .35f) * m_preview_zoom);
             if (!std::isfinite(point.x) || !std::isfinite(point.y))
                 continue;
             if (texture != ImTextureID_Invalid)
             {
-                const float half_width = std::abs(particle.size.x) * preview_zoom_ * .5f;
-                const float half_height = std::abs(particle.size.y) * preview_zoom_ * .5f;
+                const float half_width = std::abs(particle.size.x) * m_preview_zoom * .5f;
+                const float half_height = std::abs(particle.size.y) * m_preview_zoom * .5f;
                 if (!std::isfinite(half_width) || !std::isfinite(half_height) || !std::isfinite(particle.rot.x))
                     continue;
                 const auto [u, v] = particle_sprite_uv_origin(particle.frame, effect.frame_count, effect.frame_columns, effect.frame_size);
@@ -1036,74 +1036,74 @@ private:
     void open(pcstr copy_stem = nullptr)
     {
         xr_vector<u8> bytes;
-        if (load_particle_document(bytes, message_, copy_stem) && load_draft(bytes))
+        if (load_particle_document(bytes, m_message, copy_stem) && load_draft(bytes))
         {
-            saved_library_ = std::move(bytes);
-            saved_copy_name_ = copy_stem ? copy_stem : "";
+            m_saved_library = std::move(bytes);
+            m_saved_copy_name = copy_stem ? copy_stem : "";
         }
     }
 
     void save_copy()
     {
         xr_vector<u8> current;
-        if (!load_particle_document(current, message_, saved_copy_name_.c_str()))
+        if (!load_particle_document(current, m_message, m_saved_copy_name.c_str()))
             return;
-        if (current != saved_library_)
+        if (current != m_saved_library)
         {
-            message_ = "The saved copy changed on disk. Export the draft under a new name.";
+            m_message = "The saved copy changed on disk. Export the draft under a new name.";
             return;
         }
-        if (export_particle_document(library_, message_, saved_copy_name_.c_str(), true))
+        if (export_particle_document(m_library, m_message, m_saved_copy_name.c_str(), true))
         {
-            saved_library_ = library_;
-            dirty_ = false;
+            m_saved_library = m_library;
+            m_dirty = false;
         }
     }
 
     bool load_draft(const xr_vector<u8>& bytes)
     {
         ParticleCatalog catalog;
-        if (!parse_particle_catalog({ bytes.data(), bytes.size() }, catalog, message_))
+        if (!parse_particle_catalog({ bytes.data(), bytes.size() }, catalog, m_message))
             return false;
-        library_ = bytes;
-        catalog_ = std::move(catalog);
-        selected_ = SIZE_MAX;
-        selected_group_ = SIZE_MAX;
-        removed_effect_.clear();
-        group_item_ = SIZE_MAX;
-        adding_group_item_ = false;
-        preview_.reset();
-        dirty_ = false;
+        m_library = bytes;
+        m_catalog = std::move(catalog);
+        m_selected = SIZE_MAX;
+        m_selected_group = SIZE_MAX;
+        m_removed_effect.clear();
+        m_group_item = SIZE_MAX;
+        m_adding_group_item = false;
+        m_preview.reset();
+        m_dirty = false;
         return true;
     }
 
-    VulkanLevelRender& renderer_;
-    xr_vector<u8> library_;
-    xr_vector<u8> saved_library_;
-    xr_string saved_copy_name_;
-    xr_string removed_effect_;
-    ParticleCatalog catalog_;
-    xr_string message_;
-    xr_string gpu_compatibility_;
-    char copy_name_[64]{ "particles_edited" };
-    char effect_copy_name_[256]{};
-    char shader_[256]{}, texture_[256]{};
-    ImGuiTextFilter filter_;
-    xr_unique_ptr<IParticleCustom> preview_;
-    xr_unordered_set<xr_string> preview_texture_failures_;
-    float preview_zoom_{ 32.f };
-    size_t selected_{ SIZE_MAX };
-    size_t selected_group_{ SIZE_MAX };
-    size_t group_item_{ SIZE_MAX };
-    bool adding_group_item_{};
-    xr_string group_effect_;
-    std::array<xr_string, 3> group_children_;
-    float group_begin_{}, group_end_{};
-    float group_duration_{};
-    int limit_{};
-    float duration_{ 1.f };
-    bool duration_enabled_{};
-    bool dirty_{};
+    VulkanLevelRender& m_renderer;
+    xr_vector<u8> m_library;
+    xr_vector<u8> m_saved_library;
+    xr_string m_saved_copy_name;
+    xr_string m_removed_effect;
+    ParticleCatalog m_catalog;
+    xr_string m_message;
+    xr_string m_gpu_compatibility;
+    char m_copy_name[64]{ "particles_edited" };
+    char m_effect_copy_name[256]{};
+    char m_shader[256]{}, m_texture[256]{};
+    ImGuiTextFilter m_filter;
+    xr_unique_ptr<IParticleCustom> m_preview;
+    xr_unordered_set<xr_string> m_preview_texture_failures;
+    float m_preview_zoom{ 32.f };
+    size_t m_selected{ SIZE_MAX };
+    size_t m_selected_group{ SIZE_MAX };
+    size_t m_group_item{ SIZE_MAX };
+    bool m_adding_group_item{};
+    xr_string m_group_effect;
+    std::array<xr_string, 3> m_group_children;
+    float m_group_begin{}, m_group_end{};
+    float m_group_duration{};
+    int m_limit{};
+    float m_duration{ 1.f };
+    bool m_duration_enabled{};
+    bool m_dirty{};
 };
 
 class VulkanParticleLimitCommand final : public IConsole_Command
@@ -1157,14 +1157,14 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     Console->AddCommand(&sun_shadows);
     Console->AddCommand(&particle_limit);
     static VulkanPreset preset(renderer);
-    static CCC_Token aa("r_vk_aa", &antialiasing, aa_tokens);
+    static CCC_Token aa("r_vk_aa", &g_antialiasing, AA_TOKENS);
     static VulkanMsaaOption msaa;
-    static CCC_Token game_msaa("r3_msaa", &gbuffer_msaa_samples, original_msaa_tokens);
-    static CCC_Token map_size("r2_smap_size", &sun_map_size, shadow_sizes);
-    static CCC_Token sun_filter("r2_sun_quality", &sun_quality, sun_quality_tokens);
-    static CCC_Token ssao_mode("r2_ssao_mode", &ao_mode, ao_modes);
-    static CCC_Token ssao("r2_ssao", &ao_quality_id, effect_quality_tokens);
-    static CCC_Token shafts("r2_sun_shafts", &shaft_quality_id, effect_quality_tokens);
+    static CCC_Token game_msaa("r3_msaa", &g_gbuffer_msaa_samples, ORIGINAL_MSAA_TOKENS);
+    static CCC_Token map_size("r2_smap_size", &g_sun_map_size, SHADOW_SIZES);
+    static CCC_Token sun_filter("r2_sun_quality", &g_sun_quality, SUN_QUALITY_TOKENS);
+    static CCC_Token ssao_mode("r2_ssao_mode", &g_ao_mode, AO_MODES);
+    static CCC_Token ssao("r2_ssao", &g_ao_quality_id, EFFECT_QUALITY_TOKENS);
+    static CCC_Token shafts("r2_sun_shafts", &g_shaft_quality_id, EFFECT_QUALITY_TOKENS);
     static VulkanDofSwitch dof_switch;
     Console->AddCommand(&game_msaa);
     Console->AddCommand(&map_size);
@@ -1173,109 +1173,109 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     Console->AddCommand(&ssao);
     Console->AddCommand(&shafts);
     Console->AddCommand(&dof_switch);
-    static VulkanSceneOption upscaler("r_vk_upscaler", &spatial_upscaler, upscale_tokens, renderer);
-    static VulkanSceneOption render_scale("r_vk_render_scale", &render_scale_percent, render_scale_tokens, renderer);
+    static VulkanSceneOption upscaler("r_vk_upscaler", &g_spatial_upscaler, UPSCALE_TOKENS, renderer);
+    static VulkanSceneOption render_scale("r_vk_render_scale", &g_render_scale_percent, RENDER_SCALE_TOKENS, renderer);
     static VulkanSceneResolution scene_resolution(renderer);
-    static CCC_Token frame_generation_option("r_vk_frame_generation", &frame_generation, off_on_tokens);
+    static CCC_Token frame_generation_option("r_vk_frame_generation", &g_frame_generation, OFF_ON_TOKENS);
     Console->AddCommand(&aa);
     Console->AddCommand(&msaa);
     Console->AddCommand(&upscaler);
     Console->AddCommand(&render_scale);
     Console->AddCommand(&scene_resolution);
     Console->AddCommand(&frame_generation_option);
-    static CCC_Token water_waves("r_vk_water_waves", &water_waves_enabled, off_on_tokens);
+    static CCC_Token water_waves("r_vk_water_waves", &g_water_waves_enabled, OFF_ON_TOKENS);
     Console->AddCommand(&water_waves);
-    static CCC_Float detail_time("r_vk_detail_prepare_ms", &detail_prepare_ms, 0.1f, 20.f);
+    static CCC_Float detail_time("r_vk_detail_prepare_ms", &g_detail_prepare_ms, 0.1f, 20.f);
     Console->AddCommand(&detail_time);
-    static CCC_Integer light_grid("r_vk_light_grid", &use_light_grid, 0, 1);
+    static CCC_Integer light_grid("r_vk_light_grid", &g_use_light_grid, 0, 1);
     Console->AddCommand(&light_grid);
-    static CCC_Integer forward_plus("r_vk_forward_plus", &use_forward_plus, 0, 1);
+    static CCC_Integer forward_plus("r_vk_forward_plus", &g_use_forward_plus, 0, 1);
     Console->AddCommand(&forward_plus);
-    static VulkanSwitch steep_parallax_switch("r2_steep_parallax", &steep_parallax);
-    static VulkanSwitchAlias old_steep_parallax("r_vk_steep_parallax", &steep_parallax);
-    static VulkanSwitch detail_bump_switch("r2_detail_bump", &detail_bump);
-    static VulkanSwitch volume_switch("r3_volumetric_smoke", &volumetric_smoke);
+    static VulkanSwitch steep_parallax_switch("r2_steep_parallax", &g_steep_parallax);
+    static VulkanSwitchAlias old_steep_parallax("r_vk_steep_parallax", &g_steep_parallax);
+    static VulkanSwitch detail_bump_switch("r2_detail_bump", &g_detail_bump);
+    static VulkanSwitch volume_switch("r3_volumetric_smoke", &g_volumetric_smoke);
     Console->AddCommand(&volume_switch);
-    static VulkanSwitch soft_particles_switch("r2_soft_particles", &soft_particles);
+    static VulkanSwitch soft_particles_switch("r2_soft_particles", &g_soft_particles);
     Console->AddCommand(&detail_bump_switch);
     Console->AddCommand(&soft_particles_switch);
-    static VulkanSwitch soft_water_switch("r2_soft_water", &soft_water);
+    static VulkanSwitch soft_water_switch("r2_soft_water", &g_soft_water);
     Console->AddCommand(&steep_parallax_switch);
     Console->AddCommand(&old_steep_parallax);
     Console->AddCommand(&soft_water_switch);
-    static VulkanSwitch wet_surfaces_switch("r3_dynamic_wet_surfaces", &dynamic_wet_surfaces);
-    static CCC_Float wet_surfaces_near("r3_dynamic_wet_surfaces_near", &dynamic_wet_surfaces_near, 5.f, 70.f);
-    static CCC_Float wet_surfaces_far("r3_dynamic_wet_surfaces_far", &dynamic_wet_surfaces_far, 20.f, 100.f);
-    static CCC_Integer wet_surfaces_resolution("r3_dynamic_wet_surfaces_sm_res", &dynamic_wet_surfaces_resolution, 64, 2048);
+    static VulkanSwitch wet_surfaces_switch("r3_dynamic_wet_surfaces", &g_dynamic_wet_surfaces);
+    static CCC_Float wet_surfaces_near("r3_dynamic_wet_surfaces_near", &g_dynamic_wet_surfaces_near, 5.f, 70.f);
+    static CCC_Float wet_surfaces_far("r3_dynamic_wet_surfaces_far", &g_dynamic_wet_surfaces_far, 20.f, 100.f);
+    static CCC_Integer wet_surfaces_resolution("r3_dynamic_wet_surfaces_sm_res", &g_dynamic_wet_surfaces_resolution, 64, 2048);
     Console->AddCommand(&wet_surfaces_switch);
     Console->AddCommand(&wet_surfaces_near);
     Console->AddCommand(&wet_surfaces_far);
     Console->AddCommand(&wet_surfaces_resolution);
-    static CCC_Integer detail_shadows("r_vk_detail_shadow_radius", &detail_shadow_radius, 0, 80);
-    static CCC_Integer detail_updates("r_vk_detail_update_cells", &detail_update_cells, 1, 256);
-    static CCC_Integer point_shadows("r_vk_point_shadows", &point_shadow_budget, 0, 2);
-    static CCC_Integer spot_shadows("r_vk_spot_shadows", &spot_shadow_budget, 0, 4);
-    static CCC_Integer ros_rays("r_vk_ros_ray_budget", &ros_ray_budget, 0, 2048);
-    static CCC_Float sky_scale("r2_dhemi_sky_scale", &hemi_sky_scale, 0.f, 100.f);
-    static CCC_Float light_scale("r2_dhemi_light_scale", &hemi_light_scale, 0.f, 100.f);
-    static CCC_Float light_flow("r2_dhemi_light_flow", &hemi_light_flow, 0.f, 1.f);
-    static CCC_Float smooth("r2_dhemi_smooth", &hemi_smooth, 0.f, 10.f);
-    static CCC_Float detail_density("r__detail_density", &detail_spacing, .25f, 1.f);
-    static VulkanSwitch tessellation("r4_enable_tessellation", &tessellation_enabled);
-    static VulkanSwitch legacy_lights("r2_allow_r1_lights", &legacy_level_lights);
+    static CCC_Integer detail_shadows("r_vk_detail_shadow_radius", &g_detail_shadow_radius, 0, 80);
+    static CCC_Integer detail_updates("r_vk_detail_update_cells", &g_detail_update_cells, 1, 256);
+    static CCC_Integer point_shadows("r_vk_point_shadows", &g_point_shadow_budget, 0, 2);
+    static CCC_Integer spot_shadows("r_vk_spot_shadows", &g_spot_shadow_budget, 0, 4);
+    static CCC_Integer ros_rays("r_vk_ros_ray_budget", &g_ros_ray_budget, 0, 2048);
+    static CCC_Float sky_scale("r2_dhemi_sky_scale", &g_hemi_sky_scale, 0.f, 100.f);
+    static CCC_Float light_scale("r2_dhemi_light_scale", &g_hemi_light_scale, 0.f, 100.f);
+    static CCC_Float light_flow("r2_dhemi_light_flow", &g_hemi_light_flow, 0.f, 1.f);
+    static CCC_Float smooth("r2_dhemi_smooth", &g_hemi_smooth, 0.f, 10.f);
+    static CCC_Float detail_density("r__detail_density", &g_detail_spacing, .25f, 1.f);
+    static VulkanSwitch tessellation("r4_enable_tessellation", &g_tessellation_enabled);
+    static VulkanSwitch legacy_lights("r2_allow_r1_lights", &g_legacy_level_lights);
     static VulkanSamplerAnisotropy anisotropy(renderer);
     static VulkanSamplerMipBias mip_bias("r_vk_texture_mip_bias", renderer);
     static VulkanSamplerMipBias r1_mip_bias("r1_tf_mipbias", renderer);
     static VulkanSamplerMipBias r2_mip_bias("r2_tf_mipbias", renderer);
-    static CCC_Integer details("r__detail_radius", &detail_radius, 0, MaxDetailRadius);
-    static CCC_Float discard_small_objects("r__ssaDISCARD", &ssa_discard, 0.f, 20.f);
-    static CCC_Float geometry_lod("r__geometry_lod", &geometry_lod_scale, .1f, 2.f);
-    static CCC_Float skeleton_lod("r2_ssa_lod_a", &skeleton_lod_threshold, 16.f, 96.f);
-    static CCC_Float ambient("r2_sun_lumscale_amb", &ambient_scale, 0.f, 3.f);
-    static CCC_Float hemisphere("r2_sun_lumscale_hemi", &hemisphere_scale, 0.f, 3.f);
-    static CCC_Float sun("r2_sun_lumscale", &sun_scale, 0.f, 3.f);
-    static CCC_Float light_distance("r2_slight_fade", &light_fade, .2f, 1.f);
-    static CCC_Float shadow_quality("r2_ls_squality", &local_shadow_quality, .5f, 1.f);
+    static CCC_Integer details("r__detail_radius", &g_detail_radius, 0, MAX_DETAIL_RADIUS);
+    static CCC_Float discard_small_objects("r__ssaDISCARD", &g_ssa_discard, 0.f, 20.f);
+    static CCC_Float geometry_lod("r__geometry_lod", &g_geometry_lod_scale, .1f, 2.f);
+    static CCC_Float skeleton_lod("r2_ssa_lod_a", &g_skeleton_lod_threshold, 16.f, 96.f);
+    static CCC_Float ambient("r2_sun_lumscale_amb", &g_ambient_scale, 0.f, 3.f);
+    static CCC_Float hemisphere("r2_sun_lumscale_hemi", &g_hemisphere_scale, 0.f, 3.f);
+    static CCC_Float sun("r2_sun_lumscale", &g_sun_scale, 0.f, 3.f);
+    static CCC_Float light_distance("r2_slight_fade", &g_light_fade, .2f, 1.f);
+    static CCC_Float shadow_quality("r2_ls_squality", &g_local_shadow_quality, .5f, 1.f);
     Console->AddCommand(&light_distance);
     Console->AddCommand(&shadow_quality);
-    static VulkanSwitch sun_switch("r2_sun", &sun_enabled);
-    static VulkanSwitch volumetric_switch("r2_volumetric_lights", &volumetric_lights_enabled);
-    static VulkanSwitch tone_switch("r2_tonemap", &tonemap_enabled);
-    static VulkanSwitch level_bindless_submission("r_vk_level_bindless_indirect", &level_bindless_indirect);
-    static VulkanSwitch level_bindless_stable("r_vk_level_bindless_stable_records", &level_bindless_stable_records);
-    static CCC_Float tone_gray("r2_tonemap_middlegray", &tonemap_middlegray, 0.f, 2.f);
-    static CCC_Float tone_amount("r2_tonemap_amount", &tonemap_amount, 0.f, 1.f);
-    static CCC_Float tone_adaptation("r_vk_tonemap_adaptation", &tonemap_adaptation_speed, 0.f, 20.f);
-    static CCC_Float legacy_tone_adaptation("r2_tonemap_adaptation", &tonemap_adaptation_speed, .01f, 10.f);
-    static CCC_Float legacy_tone_lowlum("r2_tonemap_lowlum", &tonemap_low_luminance, .0001f, 1.f);
-    static CCC_Float wallmark_lifetime("r__wallmark_ttl", &wallmark_ttl, 1.f, 600.f);
-    static CCC_Float bloom_strength("r_vk_bloom_intensity", &bloom_intensity, 0.f, 2.f);
-    static CCC_Integer hdr10_output("r_vk_hdr10", &hdr10_enabled, 0, 1);
-    static CCC_Float hdr_paper_white("r_vk_hdr_paper_white", &hdr_paper_white_nits, 80.f, 1000.f);
-    static CCC_Float hdr_peak("r_vk_hdr_peak", &hdr_peak_nits, 80.f, 10000.f);
-    static CCC_Float hdr_black("r_vk_hdr_black", &hdr_black_nits, 0.f, 10.f);
-    static CCC_Integer hdr_pattern("r_vk_hdr_calibration_pattern", &hdr_calibration_pattern, 0, 1);
-    static CCC_Float bloom_cutoff("r_vk_bloom_threshold", &bloom_threshold, 0.f, 4.f);
-    static CCC_Float bloom_radius("r_vk_bloom_mip", &bloom_mip, 1.f, 12.f);
-    static CCC_Float bloom_softness("r_vk_bloom_knee", &bloom_knee, 0.f, 2.f);
-    static CCC_Float legacy_bloom_cutoff("r2_ls_bloom_threshold", &legacy_bloom_threshold, 0.f, 1.f);
-    static VulkanLegacyBloomKernel legacy_bloom_scale("r2_ls_bloom_kernel_scale", &legacy_bloom_kernel_scale, .5f, 2.f,
+    static VulkanSwitch sun_switch("r2_sun", &g_sun_enabled);
+    static VulkanSwitch volumetric_switch("r2_volumetric_lights", &g_volumetric_lights_enabled);
+    static VulkanSwitch tone_switch("r2_tonemap", &g_tonemap_enabled);
+    static VulkanSwitch level_bindless_submission("r_vk_level_bindless_indirect", &g_level_bindless_indirect);
+    static VulkanSwitch level_bindless_stable("r_vk_level_bindless_stable_records", &g_level_bindless_stable_records);
+    static CCC_Float tone_gray("r2_tonemap_middlegray", &g_tonemap_middlegray, 0.f, 2.f);
+    static CCC_Float tone_amount("r2_tonemap_amount", &g_tonemap_amount, 0.f, 1.f);
+    static CCC_Float tone_adaptation("r_vk_tonemap_adaptation", &g_tonemap_adaptation_speed, 0.f, 20.f);
+    static CCC_Float legacy_tone_adaptation("r2_tonemap_adaptation", &g_tonemap_adaptation_speed, .01f, 10.f);
+    static CCC_Float legacy_tone_lowlum("r2_tonemap_lowlum", &g_tonemap_low_luminance, .0001f, 1.f);
+    static CCC_Float wallmark_lifetime("r__wallmark_ttl", &g_wallmark_ttl, 1.f, 600.f);
+    static CCC_Float bloom_strength("r_vk_bloom_intensity", &g_bloom_intensity, 0.f, 2.f);
+    static CCC_Integer hdr10_output("r_vk_hdr10", &g_hdr10_enabled, 0, 1);
+    static CCC_Float hdr_paper_white("r_vk_hdr_paper_white", &g_hdr_paper_white_nits, 80.f, 1000.f);
+    static CCC_Float hdr_peak("r_vk_hdr_peak", &g_hdr_peak_nits, 80.f, 10000.f);
+    static CCC_Float hdr_black("r_vk_hdr_black", &g_hdr_black_nits, 0.f, 10.f);
+    static CCC_Integer hdr_pattern("r_vk_hdr_calibration_pattern", &g_hdr_calibration_pattern, 0, 1);
+    static CCC_Float bloom_cutoff("r_vk_bloom_threshold", &g_bloom_threshold, 0.f, 4.f);
+    static CCC_Float bloom_radius("r_vk_bloom_mip", &g_bloom_mip, 1.f, 12.f);
+    static CCC_Float bloom_softness("r_vk_bloom_knee", &g_bloom_knee, 0.f, 2.f);
+    static CCC_Float legacy_bloom_cutoff("r2_ls_bloom_threshold", &g_legacy_bloom_threshold, 0.f, 1.f);
+    static VulkanLegacyBloomKernel legacy_bloom_scale("r2_ls_bloom_kernel_scale", &g_legacy_bloom_kernel_scale, .5f, 2.f,
         VulkanLegacyBloomKernel::Parameter::KernelScale);
-    static VulkanLegacyBloomKernel legacy_bloom_g("r2_ls_bloom_kernel_g", &legacy_bloom_kernel_g, 1.f, 7.f, VulkanLegacyBloomKernel::Parameter::KernelG);
-    static VulkanLegacyBloomKernel legacy_bloom_b("r2_ls_bloom_kernel_b", &legacy_bloom_kernel_b, .01f, 1.f, VulkanLegacyBloomKernel::Parameter::KernelB);
-    static CCC_Float legacy_bloom_speed_command("r2_ls_bloom_speed", &legacy_bloom_speed, 0.f, 100.f);
-    static VulkanSwitch legacy_bloom_fast("r2_ls_bloom_fast", &bloom_fast);
-    static CCC_Float ao("r_vk_ao_strength", &ao_strength, 0.f, 2.f);
-    static VulkanTokenAlias ao_quality("r_vk_ao_quality", &ao_quality_id, ao_quality_tokens);
+    static VulkanLegacyBloomKernel legacy_bloom_g("r2_ls_bloom_kernel_g", &g_legacy_bloom_kernel_g, 1.f, 7.f, VulkanLegacyBloomKernel::Parameter::KernelG);
+    static VulkanLegacyBloomKernel legacy_bloom_b("r2_ls_bloom_kernel_b", &g_legacy_bloom_kernel_b, .01f, 1.f, VulkanLegacyBloomKernel::Parameter::KernelB);
+    static CCC_Float legacy_bloom_speed_command("r2_ls_bloom_speed", &g_legacy_bloom_speed, 0.f, 100.f);
+    static VulkanSwitch legacy_bloom_fast("r2_ls_bloom_fast", &g_bloom_fast);
+    static CCC_Float ao("r_vk_ao_strength", &g_ao_strength, 0.f, 2.f);
+    static VulkanTokenAlias ao_quality("r_vk_ao_quality", &g_ao_quality_id, AO_QUALITY_TOKENS);
     static VulkanDofStrength dof;
-    static CCC_Float focus("r_vk_dof_focus", &dof_focus, .2f, 100.f);
-    static CCC_Float motion_blur("r_vk_motion_blur", &motion_blur_strength, 0.f, 1.f);
-    static CCC_Float sun_shafts("r_vk_sun_shafts_strength", &sun_shafts_strength, 0.f, 1.f);
-    static VulkanTokenAlias sun_shafts_quality("r_vk_sun_shafts_quality", &shaft_quality_id, ao_quality_tokens);
-    static CCC_Float rtgi("r_vk_rtgi_strength", &rtgi_strength, 0.f, 2.f);
-    static VulkanReadonlyState rtgi_support("r_vk_rtgi_available", &rtgi_available);
-    static VulkanReadonlyState frame_generation_support("r_vk_frame_generation_available", &frame_generation_available);
-    static VulkanReadonlyState hdr10_support("r_vk_hdr10_available", &hdr10_output_available);
+    static CCC_Float focus("r_vk_dof_focus", &g_dof_focus, .2f, 100.f);
+    static CCC_Float motion_blur("r_vk_motion_blur", &g_motion_blur_strength, 0.f, 1.f);
+    static CCC_Float sun_shafts("r_vk_sun_shafts_strength", &g_sun_shafts_strength, 0.f, 1.f);
+    static VulkanTokenAlias sun_shafts_quality("r_vk_sun_shafts_quality", &g_shaft_quality_id, AO_QUALITY_TOKENS);
+    static CCC_Float rtgi("r_vk_rtgi_strength", &g_rtgi_strength, 0.f, 2.f);
+    static VulkanReadonlyState rtgi_support("r_vk_rtgi_available", &g_rtgi_available);
+    static VulkanReadonlyState frame_generation_support("r_vk_frame_generation_available", &g_frame_generation_available);
+    static VulkanReadonlyState hdr10_support("r_vk_hdr10_available", &g_hdr10_output_available);
     // Launch arguments provide initial defaults. Rebinding the renderer must
     // preserve settings already loaded from the config or changed in the UI.
     static bool launch_settings_applied = false;
@@ -1294,7 +1294,7 @@ void register_vulkan_options(VulkanLevelRender& renderer)
         class LightingDepthIO final : public CCC_Integer
         {
         public:
-            LightingDepthIO() : CCC_Integer("r_vk_skip_lighting_depth_io", &skip_unused_lighting_depth_io, 0, 1) {}
+            LightingDepthIO() : CCC_Integer("r_vk_skip_lighting_depth_io", &g_skip_unused_lighting_depth_io, 0, 1) {}
 
             void Save(IWriter*) override {}
         };
@@ -1303,8 +1303,8 @@ void register_vulkan_options(VulkanLevelRender& renderer)
         Console->AddCommand(&lighting_depth_io);
     }
     Console->AddCommand(&ao_quality);
-    static VulkanDofValue kernel("r2_dof_kernel", dof_kernel, 0.f, 10.f);
-    static VulkanDofValue sky_distance("r2_dof_sky", dof_sky, -10000.f, 10000.f);
+    static VulkanDofValue kernel("r2_dof_kernel", g_dof_kernel, 0.f, 10.f);
+    static VulkanDofValue sky_distance("r2_dof_sky", g_dof_sky, -10000.f, 10000.f);
     Console->AddCommand(&kernel);
     Console->AddCommand(&sky_distance);
     Console->AddCommand(&dof);
@@ -1362,15 +1362,15 @@ void register_vulkan_options(VulkanLevelRender& renderer)
 
 class VulkanRendererModule final : public RendererModule
 {
-    xr_vector<std::pair<pcstr, int>> modes;
-    bool probe_attempted{};
-    bool loader_available{};
-    xr_string probe_error;
-    VulkanGameDevice device;
-    VulkanLevelRender renderer{ device };
-    VulkanRenderFactory factory{ device };
-    VulkanDrawUtils draw_utils{ device };
-    xr_unique_ptr<VulkanParticleEditor> particle_editor;
+    xr_vector<std::pair<pcstr, int>> m_modes;
+    bool m_probe_attempted{};
+    bool m_loader_available{};
+    xr_string m_probe_error;
+    VulkanGameDevice m_device;
+    VulkanLevelRender m_renderer{ m_device };
+    VulkanRenderFactory m_factory{ m_device };
+    VulkanDrawUtils m_draw_utils{ m_device };
+    xr_unique_ptr<VulkanParticleEditor> m_particle_editor;
 #ifdef DEBUG
     VulkanDebugRender debug_render{ device };
 #endif
@@ -1378,29 +1378,29 @@ class VulkanRendererModule final : public RendererModule
 public:
     const xr_vector<std::pair<pcstr, int>>& ObtainSupportedModes() override
     {
-        if (!probe_attempted)
+        if (!m_probe_attempted)
         {
             if (std::strstr(Core.Params, "-vk_validation"))
                 SDL_setenv("XRAY_VK_VALIDATION", "1", 1);
-            probe_attempted = true;
-            loader_available = probe_vulkan_loader(probe_error);
-            if (loader_available)
+            m_probe_attempted = true;
+            m_loader_available = probe_vulkan_loader(m_probe_error);
+            if (m_loader_available)
             {
-                modes.emplace_back("renderer_vulkan", 7);
+                m_modes.emplace_back("renderer_vulkan", 7);
             }
             else
             {
-                Msg("! [renderer-vulkan] unavailable: %s", probe_error.c_str());
+                Msg("! [renderer-vulkan] unavailable: %s", m_probe_error.c_str());
             }
         }
-        return modes;
+        return m_modes;
     }
 
     bool CheckGameRequirements() override
     {
-        if (!probe_attempted)
+        if (!m_probe_attempted)
             ObtainSupportedModes();
-        if (!loader_available)
+        if (!m_loader_available)
             return false;
         // The Vulkan game path owns its model/material resources and does not
         // instantiate the GLES CResourceManager. Check the VFS assets before
@@ -1437,14 +1437,14 @@ public:
     void SetupEnv(pcstr mode) override
     {
         R_ASSERT2(mode && xr_strcmp(mode, "renderer_vulkan") == 0, "Vulkan module received another renderer mode");
-        R_ASSERT2(!GEnv.Render || GEnv.Render == &renderer, "Another renderer is still bound to GEnv");
-        GEnv.Render = &renderer;
-        register_vulkan_options(renderer);
-        particle_editor = xr_make_unique<VulkanParticleEditor>(renderer);
+        R_ASSERT2(!GEnv.Render || GEnv.Render == &m_renderer, "Another renderer is still bound to GEnv");
+        GEnv.Render = &m_renderer;
+        register_vulkan_options(m_renderer);
+        m_particle_editor = xr_make_unique<VulkanParticleEditor>(m_renderer);
         Msg("[renderer-vulkan] module.selected mode=%s", mode);
-        GEnv.RenderFactory = &factory;
-        GEnv.UIRender = &device.ui();
-        GEnv.DU = &draw_utils;
+        GEnv.RenderFactory = &m_factory;
+        GEnv.UIRender = &m_device.ui();
+        GEnv.DU = &m_draw_utils;
 #ifdef DEBUG
         GEnv.DRender = &debug_render;
 #endif
@@ -1452,10 +1452,10 @@ public:
 
     void ClearEnv() override
     {
-        if (GEnv.Render != &renderer)
+        if (GEnv.Render != &m_renderer)
             return;
-        particle_editor.reset();
-        renderer.Destroy();
+        m_particle_editor.reset();
+        m_renderer.Destroy();
         GEnv.DRender = nullptr;
         GEnv.DU = nullptr;
         GEnv.UIRender = nullptr;

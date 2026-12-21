@@ -41,6 +41,6 @@ bool GameShaderResources::compute_pipeline(const xr_string& name, VkPipelineCach
     xr_vector<uint32_t> descriptor_counts;
     if (!resolve_shader_descriptor_counts(compute->reflection, values, descriptor_counts, error))
         return false;
-    return create_compute_pipeline(device_, cache, layout, compute->module.handle(), "main", create, destroy, result, error, specialization);
+    return create_compute_pipeline(m_device, cache, layout, compute->module.handle(), "main", create, destroy, result, error, specialization);
 }
 } // namespace xray::render::vulkan

@@ -146,11 +146,11 @@ xr_vector<FogVolume> load_fog_volumes()
 
 void VulkanGameDevice::record_fog_volumes(const FrameRecordingContext& frame)
 {
-    if (!volumetric_smoke || fog_volumes_.empty() || !deferred_.volume_pipeline_ready())
+    if (!g_volumetric_smoke || m_fog_volumes.empty() || !m_deferred.volume_pipeline_ready())
         return;
-    const LightScreenProjection projection(fog_mvp_);
+    const LightScreenProjection projection(m_fog_mvp);
     const float time = Device.fTimeGlobal;
-    for (const auto& volume : fog_volumes_)
+    for (const auto& volume : m_fog_volumes)
     {
         const auto bounds = projection.bounds(volume.center, volume.radius, frame.extent.width, frame.extent.height);
         if (bounds.left >= bounds.right || bounds.top >= bounds.bottom)
@@ -203,13 +203,13 @@ void VulkanGameDevice::record_fog_volumes(const FrameRecordingContext& frame)
             for (unsigned channel = 0; channel < 3; ++channel)
             {
                 constexpr float fire_color[]{ 1.f, .33f, .05f };
-                draw.radiance_density[channel] = volume.fire ? fire_color[channel] : std::max(.0f, volume.hemi * fog_illumination_[channel]);
+                draw.radiance_density[channel] = volume.fire ? fire_color[channel] : std::max(.0f, volume.hemi * m_fog_illumination[channel]);
             }
             draw.radiance_density[3] = emitter.density / (emitter.radius * parcels);
-            if (!deferred_.record_volume(frame, targets_.lighting_set(frame.image_index), draw, rect))
+            if (!m_deferred.record_volume(frame, m_targets.lighting_set(frame.image_index), draw, rect))
             {
-                models_recorded_ = false;
-                model_error_ = "could not record fog volume";
+                m_models_recorded = false;
+                m_model_error = "could not record fog volume";
                 return;
             }
         }

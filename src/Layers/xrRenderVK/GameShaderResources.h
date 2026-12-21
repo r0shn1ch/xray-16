@@ -66,7 +66,7 @@ public:
 
     void set_engine_defines(const xr_vector<xr_string>& defines)
     {
-        engine_defines_ = defines;
+        m_engine_defines = defines;
     }
 
     static bool merge_defines(const xr_vector<xr_string>& base, const xr_vector<xr_string>& overrides, xr_vector<xr_string>& result, xr_string& error);
@@ -85,8 +85,8 @@ public:
 
     void clear()
     {
-        pipeline_recipes_.clear();
-        resources_.clear();
+        m_pipeline_recipes.clear();
+        m_resources.clear();
     }
 
     bool rebuild_pipelines(DeferredPass& pass, xr_string& error);
@@ -94,7 +94,7 @@ public:
 
     size_t size() const
     {
-        return resources_.size();
+        return m_resources.size();
     }
 
     static bool canonical_name(const xr_string& name, GameShaderStage stage, xr_string& result, xr_string& error);
@@ -121,16 +121,16 @@ private:
         bool direct{};
     };
 
-    VkDevice device_{};
-    ShaderModuleDispatch dispatch_{};
-    Source source_;
-    Source bundled_source_;
-    RuntimeCompile runtime_compile_;
-    xr_unique_ptr<RuntimeSlangCompiler> runtime_compiler_;
-    bool geometry_supported_{};
-    bool tessellation_supported_{};
-    xr_vector<xr_string> engine_defines_;
-    xr_unordered_map<xr_string, xr_unique_ptr<GameShaderResource>> resources_;
-    xr_unordered_map<xr_string, PipelineRecipe> pipeline_recipes_;
+    VkDevice m_device{};
+    ShaderModuleDispatch m_dispatch{};
+    Source m_source;
+    Source m_bundled_source;
+    RuntimeCompile m_runtime_compile;
+    xr_unique_ptr<RuntimeSlangCompiler> m_runtime_compiler;
+    bool m_geometry_supported{};
+    bool m_tessellation_supported{};
+    xr_vector<xr_string> m_engine_defines;
+    xr_unordered_map<xr_string, xr_unique_ptr<GameShaderResource>> m_resources;
+    xr_unordered_map<xr_string, PipelineRecipe> m_pipeline_recipes;
 };
 } // namespace xray::render::vulkan

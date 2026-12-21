@@ -11,15 +11,15 @@ class TrailManager
 public:
     void advance(uint32_t frame, float dt)
     {
-        if (has_frame_ && frame == frame_)
+        if (m_has_frame && frame == m_frame)
             return;
-        has_frame_ = true;
-        frame_ = frame;
-        for (auto it = trails_.begin(); it != trails_.end();)
+        m_has_frame = true;
+        m_frame = frame;
+        for (auto it = m_trails.begin(); it != m_trails.end();)
         {
             it->second.state.update(dt, nullptr, 0.f);
             if (!it->second.state.size())
-                it = trails_.erase(it);
+                it = m_trails.erase(it);
             else
                 ++it;
         }
@@ -30,15 +30,15 @@ public:
         if (!start || !end || !std::isfinite(half_width) || half_width < 0.f)
             return false;
         advance(frame, dt);
-        auto found = trails_.find(id);
-        if (found == trails_.end())
+        auto found = m_trails.find(id);
+        if (found == m_trails.end())
         {
-            if (trails_.size() >= 256)
+            if (m_trails.size() >= 256)
                 return false;
-            found = trails_.emplace(id, Entry{}).first;
+            found = m_trails.emplace(id, Entry{}).first;
             if (!found->second.state.update(0.f, start, half_width))
             {
-                trails_.erase(found);
+                m_trails.erase(found);
                 return false;
             }
         }
@@ -56,7 +56,7 @@ public:
     xr_vector<TrailState::Group> groups() const
     {
         xr_vector<const Entry*> ordered;
-        for (const auto& item : trails_)
+        for (const auto& item : m_trails)
             ordered.push_back(&item.second);
         std::sort(ordered.begin(), ordered.end(),
             [](const Entry* a, const Entry* b)
@@ -64,7 +64,7 @@ public:
                 return a->last_frame > b->last_frame;
             });
         xr_vector<TrailState::Group> result;
-        size_t remaining = TrailState::MaxPoints;
+        size_t remaining = TrailState::MAX_POINTS;
         for (const auto* entry : ordered)
             for (auto& group : entry->state.groups())
             {
@@ -83,8 +83,8 @@ public:
 
     void clear()
     {
-        trails_.clear();
-        has_frame_ = false;
+        m_trails.clear();
+        m_has_frame = false;
     }
 
 private:
@@ -94,8 +94,8 @@ private:
         uint32_t last_frame{}, color{ 0xffffffffu };
     };
 
-    xr_unordered_map<uint64_t, Entry> trails_;
-    uint32_t frame_{};
-    bool has_frame_{};
+    xr_unordered_map<uint64_t, Entry> m_trails;
+    uint32_t m_frame{};
+    bool m_has_frame{};
 };
 } // namespace xray::render::vulkan

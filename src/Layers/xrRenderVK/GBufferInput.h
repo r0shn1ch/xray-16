@@ -14,7 +14,7 @@ namespace xray::render::vulkan
 // that order, retaining the sampled shader's binding numbers, and writes 4.
 struct GBufferInput
 {
-    static constexpr uint32_t bindings[4]{ 0, 1, 5, 2 };
+    static constexpr uint32_t BINDINGS[4]{ 0, 1, 5, 2 };
     VkFormat output = VK_FORMAT_UNDEFINED;
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
     GBufferReads reads{};
@@ -56,7 +56,7 @@ struct GBufferInput
     {
         std::array<VkDescriptorSetLayoutBinding, 6> result{};
         for (uint32_t i = 0; i < 4; ++i)
-            result[i] = { bindings[i], VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr };
+            result[i] = { BINDINGS[i], VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr };
         result[4] = { 4, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr };
         result[5] = { 10, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr };
         return result;

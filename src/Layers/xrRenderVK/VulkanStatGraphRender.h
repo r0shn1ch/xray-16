@@ -13,7 +13,7 @@ class VulkanGameDevice;
 class VulkanStatGraphRender final : public IStatGraphRender
 {
 public:
-    explicit VulkanStatGraphRender(VulkanGameDevice& device) : device_(device) {}
+    explicit VulkanStatGraphRender(VulkanGameDevice& device) : m_device(device) {}
     ~VulkanStatGraphRender() override { OnDeviceDestroy(); }
 
     void Copy(IStatGraphRender& source) override;
@@ -24,7 +24,7 @@ public:
 private:
     void line(float x0, float y0, float x1, float y1, u32 color);
     void rectangle(float x0, float y0, float x1, float y1, u32 color);
-    VulkanGameDevice& device_;
-    VkDescriptorSet white_ = VK_NULL_HANDLE;
+    VulkanGameDevice& m_device;
+    VkDescriptorSet m_white = VK_NULL_HANDLE;
 };
 }

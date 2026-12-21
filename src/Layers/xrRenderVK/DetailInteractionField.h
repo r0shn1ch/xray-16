@@ -94,22 +94,22 @@ public:
                 return false;
             }
         }
-        device_ = device;
-        vk_ = vk;
-        pool_ = &pool;
-        size_ = size;
-        texel_size_ = texel_size;
-        height_texel_size_ = height_texel_size;
-        height_size_ = static_cast<uint32_t>(height_size);
+        m_device = device;
+        m_vk = vk;
+        m_pool = &pool;
+        m_size = size;
+        m_texel_size = texel_size;
+        m_height_texel_size = height_texel_size;
+        m_height_size = static_cast<uint32_t>(height_size);
         auto create_sampler = reinterpret_cast<PFN_vkCreateSampler>(get(device, "vkCreateSampler"));
-        destroy_sampler_ = reinterpret_cast<PFN_vkDestroySampler>(get(device, "vkDestroySampler"));
-        clear_ = reinterpret_cast<PFN_vkCmdClearColorImage>(get(device, "vkCmdClearColorImage"));
+        m_destroy_sampler = reinterpret_cast<PFN_vkDestroySampler>(get(device, "vkDestroySampler"));
+        m_clear = reinterpret_cast<PFN_vkCmdClearColorImage>(get(device, "vkCmdClearColorImage"));
         const auto fail = [&]
         {
             destroy();
             return false;
         };
-        if (!create_sampler || !destroy_sampler_ || !clear_)
+        if (!create_sampler || !m_destroy_sampler || !m_clear)
         {
             error = "detail interaction image procedures unavailable";
             return fail();
@@ -118,46 +118,46 @@ public:
         sampler.magFilter = sampler.minFilter = VK_FILTER_NEAREST;
         sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
         sampler.addressModeU = sampler.addressModeV = sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        if (create_sampler(device_, &sampler, nullptr, &sampler_) != VK_SUCCESS)
+        if (create_sampler(m_device, &sampler, nullptr, &m_sampler) != VK_SUCCESS)
         {
             error = "cannot create detail interaction sampler";
             return fail();
         }
-        for (unsigned i = 0; i < images_.size(); ++i)
+        for (unsigned i = 0; i < m_images.size(); ++i)
         {
             VkImageCreateInfo info{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
             info.imageType = VK_IMAGE_TYPE_2D;
             info.format = i == 2 ? VK_FORMAT_R32_SFLOAT : VK_FORMAT_R16G16B16A16_SFLOAT;
-            const uint32_t dimension = i == 2 ? height_size_ : size_;
+            const uint32_t dimension = i == 2 ? m_height_size : m_size;
             info.extent = { dimension, dimension, 1 };
             info.mipLevels = info.arrayLayers = 1;
             info.samples = VK_SAMPLE_COUNT_1_BIT;
             info.tiling = VK_IMAGE_TILING_OPTIMAL;
             info.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-            if (!pool_->acquire(info, images_[i], error))
+            if (!m_pool->acquire(info, m_images[i], error))
                 return fail();
             VkImageViewCreateInfo view{ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
-            view.image = images_[i];
+            view.image = m_images[i];
             view.viewType = VK_IMAGE_VIEW_TYPE_2D;
             view.format = info.format;
             view.subresourceRange = color_range();
-            if (vk_.create_image_view(device_, &view, nullptr, &views_[i]) != VK_SUCCESS ||
-                !states_.register_image(images_[i], color_range(), ImageUse::Undefined, error))
+            if (m_vk.create_image_view(m_device, &view, nullptr, &m_views[i]) != VK_SUCCESS ||
+                !m_states.register_image(m_images[i], color_range(), ImageUse::Undefined, error))
             {
                 if (error.empty())
                     error = "cannot create detail interaction image view";
                 return fail();
             }
         }
-        entities_.resize(frame_slots);
-        for (auto& entity : entities_)
-            if (!entity.initialize(device_, 64 * sizeof(DetailInteractionEntity), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        m_entities.resize(frame_slots);
+        for (auto& entity : m_entities)
+            if (!entity.initialize(m_device, 64 * sizeof(DetailInteractionEntity), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, memory, buffers, error))
                 return fail();
-        ground_ = xr_make_unique<DetailGroundHeightPass>();
-        interaction_ = xr_make_unique<DetailInteractionPass>();
-        if (!ground_->initialize(device_, get, limits, frame_slots, cache, error, buffers.nvrhi_device) ||
-            !interaction_->initialize(device_, get, limits, frame_slots, cache, error, buffers.nvrhi_device))
+        m_ground = xr_make_unique<DetailGroundHeightPass>();
+        m_interaction = xr_make_unique<DetailInteractionPass>();
+        if (!m_ground->initialize(m_device, get, limits, frame_slots, cache, error, buffers.nvrhi_device) ||
+            !m_interaction->initialize(m_device, get, limits, frame_slots, cache, error, buffers.nvrhi_device))
             return fail();
         return true;
     }
@@ -166,10 +166,10 @@ public:
         float delta, float frequency, float damping, Output& output, xr_string& error)
     {
         output = {};
-        if (!interaction_ ||
+        if (!m_interaction ||
             !frame.command_buffer ||
-            frame.frame_index >= entities_.size() ||
-            pending_ ||
+            frame.frame_index >= m_entities.size() ||
+            m_pending ||
             (frame.command_queue_flags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) != (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT) ||
             entities.size() > 64 ||
             (source.count && (!source.cells || !source.triangles)))
@@ -179,15 +179,15 @@ public:
         }
         DetailInteractionParameters params{};
         const float dummy_origin[2]{};
-        if (!detail_interaction_parameters(params, camera, previous_origin_.data(), valid_, delta, frequency, damping, static_cast<uint32_t>(entities.size()),
-                dummy_origin, height_texel_size_, size_, texel_size_))
+        if (!detail_interaction_parameters(params, camera, m_previous_origin.data(), m_valid, delta, frequency, damping, static_cast<uint32_t>(entities.size()),
+                dummy_origin, m_height_texel_size, m_size, m_texel_size))
         {
             error = "invalid detail interaction parameters";
             return false;
         }
         DetailGroundHeightParameters ground{};
-        ground.size = height_size_;
-        ground.texel_size = height_texel_size_;
+        ground.size = m_height_size;
+        ground.texel_size = m_height_texel_size;
         ground.level_size[0] = source.width;
         ground.level_size[1] = source.height;
         ground.offset[0] = source.offset_x;
@@ -195,17 +195,17 @@ public:
         ground.cell_count = source.count;
         for (unsigned axis = 0; axis < 2; ++axis)
         {
-            ground.origin[axis] = std::floor(params.origin[axis] / height_texel_size_) * height_texel_size_ - height_texel_size_;
+            ground.origin[axis] = std::floor(params.origin[axis] / m_height_texel_size) * m_height_texel_size - m_height_texel_size;
             params.height_origin[axis] = ground.origin[axis];
         }
-        if (!entities.empty() && !entities_[frame.frame_index].write(0, entities.data(), entities.size() * sizeof(DetailInteractionEntity), error))
+        if (!entities.empty() && !m_entities[frame.frame_index].write(0, entities.data(), entities.size() * sizeof(DetailInteractionEntity), error))
             return false;
-        pending_states_ = states_;
-        const uint32_t previous = last_, current = last_ ^ 1u;
-        const ImageStateDispatch dispatch{ vk_.cmd_pipeline_barrier };
+        m_pending_states = m_states;
+        const uint32_t previous = m_last, current = m_last ^ 1u;
+        const ImageStateDispatch dispatch{ m_vk.cmd_pipeline_barrier };
         auto transition = [&](unsigned i, ImageUse use)
         {
-            return pending_states_.transition(frame.command_buffer, images_[i], use, dispatch, error, frame.command_queue_flags);
+            return m_pending_states.transition(frame.command_buffer, m_images[i], use, dispatch, error, frame.command_queue_flags);
         };
         GroundKey key{};
         if (source.count)
@@ -218,11 +218,11 @@ public:
             key.offset_z = source.offset_z;
             key.origin = { ground.origin[0], ground.origin[1] };
         }
-        const bool update_ground = !ground_valid_ || !(key == ground_key_);
+        const bool update_ground = !m_ground_valid || !(key == m_ground_key);
         if (update_ground && source.count)
         {
             if (!transition(2, ImageUse::StorageWrite) ||
-                !ground_->record(frame.command_buffer, frame.frame_index, *source.cells, *source.triangles, views_[2], ground, error))
+                !m_ground->record(frame.command_buffer, frame.frame_index, *source.cells, *source.triangles, m_views[2], ground, error))
                 return false;
         }
         else if (update_ground)
@@ -232,31 +232,31 @@ public:
             VkClearColorValue empty{};
             empty.float32[0] = -1e10f;
             const auto range = color_range();
-            clear_(frame.command_buffer, images_[2], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &empty, 1, &range);
+            m_clear(frame.command_buffer, m_images[2], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &empty, 1, &range);
         }
         if (!transition(2, ImageUse::ComputeSampled) ||
             !transition(previous, ImageUse::StorageRead) ||
             !transition(current, ImageUse::StorageWrite) ||
-            !interaction_->record(frame.command_buffer, frame.frame_index, entities_[frame.frame_index], views_[previous], views_[2], sampler_, views_[current],
+            !m_interaction->record(frame.command_buffer, frame.frame_index, m_entities[frame.frame_index], m_views[previous], m_views[2], m_sampler, m_views[current],
                 params, error) ||
             !transition(previous, ImageUse::ComputeSampled) ||
             !transition(current, ImageUse::ComputeSampled))
             return false;
-        pending_ = true;
-        pending_last_ = current;
-        pending_ground_key_ = key;
-        pending_origin_ = { params.origin[0], params.origin[1] };
-        output.image = images_[current];
-        output.view = views_[current];
-        output.previous_image = images_[previous];
-        output.previous_view = views_[previous];
-        output.sampler = sampler_;
+        m_pending = true;
+        m_pending_last = current;
+        m_pending_ground_key = key;
+        m_pending_origin = { params.origin[0], params.origin[1] };
+        output.image = m_images[current];
+        output.view = m_views[current];
+        output.previous_image = m_images[previous];
+        output.previous_view = m_views[previous];
+        output.sampler = m_sampler;
         output.origin[0] = params.origin[0];
         output.origin[1] = params.origin[1];
         output.previous_origin[0] = params.previous_origin[0];
         output.previous_origin[1] = params.previous_origin[1];
-        output.texel_size = texel_size_;
-        output.size = size_;
+        output.texel_size = m_texel_size;
+        output.size = m_size;
         output.previous_valid = params.previous_valid != 0;
         return true;
     }
@@ -264,55 +264,55 @@ public:
     // Commit after successful queue submission, not merely after recording.
     void commit()
     {
-        if (!pending_)
+        if (!m_pending)
             return;
-        states_ = std::move(pending_states_);
-        last_ = pending_last_;
-        previous_origin_ = pending_origin_;
-        ground_key_ = pending_ground_key_;
-        ground_valid_ = true;
-        valid_ = true;
-        pending_ = false;
+        m_states = std::move(m_pending_states);
+        m_last = m_pending_last;
+        m_previous_origin = m_pending_origin;
+        m_ground_key = m_pending_ground_key;
+        m_ground_valid = true;
+        m_valid = true;
+        m_pending = false;
     }
 
     void discard()
     {
-        pending_ = false;
+        m_pending = false;
     }
 
     void reset_history()
     {
-        valid_ = false;
-        pending_ = false;
+        m_valid = false;
+        m_pending = false;
     }
 
     void destroy()
     {
-        interaction_.reset();
-        ground_.reset();
-        entities_.clear();
-        if (device_ && destroy_sampler_ && sampler_)
-            destroy_sampler_(device_, sampler_, nullptr);
-        for (unsigned i = 0; i < images_.size(); ++i)
+        m_interaction.reset();
+        m_ground.reset();
+        m_entities.clear();
+        if (m_device && m_destroy_sampler && m_sampler)
+            m_destroy_sampler(m_device, m_sampler, nullptr);
+        for (unsigned i = 0; i < m_images.size(); ++i)
         {
-            if (device_ && vk_.destroy_image_view && views_[i])
-                vk_.destroy_image_view(device_, views_[i], nullptr);
-            if (pool_ && images_[i])
-                pool_->release(images_[i]);
+            if (m_device && m_vk.destroy_image_view && m_views[i])
+                m_vk.destroy_image_view(m_device, m_views[i], nullptr);
+            if (m_pool && m_images[i])
+                m_pool->release(m_images[i]);
         }
-        images_ = {};
-        views_ = {};
-        sampler_ = {};
-        device_ = {};
-        pool_ = nullptr;
-        states_ = {};
-        pending_states_ = {};
-        previous_origin_ = {};
-        valid_ = pending_ = false;
-        last_ = 0;
-        ground_key_ = {};
-        pending_ground_key_ = {};
-        ground_valid_ = false;
+        m_images = {};
+        m_views = {};
+        m_sampler = {};
+        m_device = {};
+        m_pool = nullptr;
+        m_states = {};
+        m_pending_states = {};
+        m_previous_origin = {};
+        m_valid = m_pending = false;
+        m_last = 0;
+        m_ground_key = {};
+        m_pending_ground_key = {};
+        m_ground_valid = false;
     }
 
 private:
@@ -340,23 +340,23 @@ private:
         return { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
     }
 
-    VkDevice device_{};
-    FrameDispatch vk_{};
-    FrameImagePool* pool_{};
-    PFN_vkDestroySampler destroy_sampler_{};
-    PFN_vkCmdClearColorImage clear_{};
-    std::array<VkImage, 3> images_{};
-    std::array<VkImageView, 3> views_{};
-    VkSampler sampler_{};
-    xr_vector<BufferResource> entities_;
-    xr_unique_ptr<DetailGroundHeightPass> ground_;
-    xr_unique_ptr<DetailInteractionPass> interaction_;
-    ImageStateTracker states_, pending_states_;
-    uint32_t size_{}, height_size_{}, last_{}, pending_last_{};
-    float texel_size_{}, height_texel_size_{};
-    std::array<float, 2> previous_origin_{}, pending_origin_{};
-    GroundKey ground_key_{}, pending_ground_key_{};
-    bool ground_valid_{};
-    bool valid_{}, pending_{};
+    VkDevice m_device{};
+    FrameDispatch m_vk{};
+    FrameImagePool* m_pool{};
+    PFN_vkDestroySampler m_destroy_sampler{};
+    PFN_vkCmdClearColorImage m_clear{};
+    std::array<VkImage, 3> m_images{};
+    std::array<VkImageView, 3> m_views{};
+    VkSampler m_sampler{};
+    xr_vector<BufferResource> m_entities;
+    xr_unique_ptr<DetailGroundHeightPass> m_ground;
+    xr_unique_ptr<DetailInteractionPass> m_interaction;
+    ImageStateTracker m_states, m_pending_states;
+    uint32_t m_size{}, m_height_size{}, m_last{}, m_pending_last{};
+    float m_texel_size{}, m_height_texel_size{};
+    std::array<float, 2> m_previous_origin{}, m_pending_origin{};
+    GroundKey m_ground_key{}, m_pending_ground_key{};
+    bool m_ground_valid{};
+    bool m_valid{}, m_pending{};
 };
 } // namespace xray::render::vulkan

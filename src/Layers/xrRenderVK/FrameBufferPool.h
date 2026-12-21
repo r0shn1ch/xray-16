@@ -26,7 +26,7 @@ public:
 
     bool initialized() const
     {
-        return device_ != VK_NULL_HANDLE;
+        return m_device != VK_NULL_HANDLE;
     }
 
     bool acquire(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags required_memory_properties, bool pooled_memory, BufferResource*& buffer,
@@ -36,7 +36,7 @@ public:
     VkDeviceSize idle_bytes() const
     {
         VkDeviceSize bytes = 0;
-        resources_.visit_idle(
+        m_resources.visit_idle(
             [&](const BufferResource& buffer)
             {
                 bytes += buffer.size();
@@ -46,7 +46,7 @@ public:
 
     bool trim()
     {
-        return resources_.evict_idle();
+        return m_resources.evict_idle();
     }
 
     void tick();
@@ -80,9 +80,9 @@ private:
         }
     };
 
-    VkDevice device_{};
-    VkPhysicalDeviceMemoryProperties memory_{};
-    BufferResourceDispatch dispatch_{};
-    framegraph::ResourcePool<Descriptor, BufferResource> resources_;
+    VkDevice m_device{};
+    VkPhysicalDeviceMemoryProperties m_memory{};
+    BufferResourceDispatch m_dispatch{};
+    framegraph::ResourcePool<Descriptor, BufferResource> m_resources;
 };
 } // namespace xray::render::vulkan

@@ -63,9 +63,9 @@ bool VsmFrameResources::initialize(VkPhysicalDevice physical, VkDevice device, P
         error = "VSM requires a sampled depth attachment format";
         return false;
     }
-    device_ = device;
-    dispatch_ = images;
-    pool_ = &pool;
+    m_device = device;
+    m_dispatch = images;
+    m_pool = &pool;
     const auto fail = [&]()
     {
         destroy();
@@ -83,7 +83,7 @@ bool VsmFrameResources::initialize(VkPhysicalDevice physical, VkDevice device, P
         !visible_dynamic_table
             .initialize(device, pages * 4, storage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memory, buffers, error))
         return fail();
-    images_.resize(depth.size());
+    m_images.resize(depth.size());
     xr_vector<BufferResource*> demand_parameters, needed, static_tables, dynamic_tables, resolve_parameters;
     xr_vector<VkImage> outputs;
     xr_vector<VkImageView> views;
@@ -95,7 +95,7 @@ bool VsmFrameResources::initialize(VkPhysicalDevice physical, VkDevice device, P
     info.samples = VK_SAMPLE_COUNT_1_BIT;
     info.tiling = VK_IMAGE_TILING_OPTIMAL;
     info.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-    for (auto& image : images_)
+    for (auto& image : m_images)
     {
         const auto make = [&](BufferResource& buffer, VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags flags)
         {
@@ -129,7 +129,7 @@ bool VsmFrameResources::initialize(VkPhysicalDevice physical, VkDevice device, P
         outputs.push_back(image.output);
         views.push_back(image.output_view);
     }
-    const auto count = static_cast<uint32_t>(images_.size());
+    const auto count = static_cast<uint32_t>(m_images.size());
     if (!demand.initialize(device, get, extent, depth, depth_sampler, demand_parameters, needed, pipeline_cache, error, buffers.nvrhi_device) ||
         !allocator.initialize(device, get, count, max_range, pipeline_cache, error, buffers.nvrhi_device) ||
         !cache.initialize(device, get, count, max_range, pipeline_cache, error, buffers.nvrhi_device) ||
@@ -146,22 +146,22 @@ void VsmFrameResources::destroy()
     cache.destroy();
     allocator.destroy();
     demand.destroy();
-    if (device_ && dispatch_.destroy_image_view)
-        for (const auto& image : images_)
+    if (m_device && m_dispatch.destroy_image_view)
+        for (const auto& image : m_images)
             if (image.output_view)
-                dispatch_.destroy_image_view(device_, image.output_view, nullptr);
-    if (pool_)
-        for (const auto& image : images_)
+                m_dispatch.destroy_image_view(m_device, image.output_view, nullptr);
+    if (m_pool)
+        for (const auto& image : m_images)
             if (image.output)
-                pool_->release(image.output);
-    images_.clear();
+                m_pool->release(image.output);
+    m_images.clear();
     visible_static_table.destroy();
     visible_dynamic_table.destroy();
     static_slots.destroy();
     dynamic_atlas.destroy();
     static_atlas.destroy();
-    device_ = VK_NULL_HANDLE;
-    dispatch_ = {};
-    pool_ = nullptr;
+    m_device = VK_NULL_HANDLE;
+    m_dispatch = {};
+    m_pool = nullptr;
 }
 } // namespace xray::render::vulkan

@@ -40,8 +40,8 @@ public:
 private:
     bool record(bool publish, VkCommandBuffer command, uint32_t frame_slot, VsmStaticCacheParameters params, const BufferResource& needed,
         const BufferResource& table, const BufferResource& slots, const BufferResource& work, xr_string& error) const;
-    StorageComputePass prepare_, publish_;
-    PFN_vkCmdFillBuffer fill_{};
-    PFN_vkCmdPipelineBarrier barrier_{};
+    StorageComputePass m_prepare, m_publish;
+    PFN_vkCmdFillBuffer m_fill{};
+    PFN_vkCmdPipelineBarrier m_barrier{};
 };
 } // namespace xray::render::vulkan

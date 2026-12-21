@@ -22,38 +22,38 @@ class WaterWaves
         double age;
     };
 
-    std::mutex guard_;
-    std::atomic<bool> enabled_{ false };
-    xr_vector<Contact> pending_, incoming_;
-    xr_vector<Plane> planes_;
+    std::mutex m_guard;
+    std::atomic<bool> m_enabled{ false };
+    xr_vector<Contact> m_pending, m_incoming;
+    xr_vector<Plane> m_planes;
 
 public:
     bool enabled() const
     {
-        return enabled_.load(std::memory_order_relaxed);
+        return m_enabled.load(std::memory_order_relaxed);
     }
 
     void reset()
     {
-        enabled_ = false;
-        std::lock_guard<std::mutex> lock(guard_);
-        pending_.clear();
-        incoming_.clear();
-        planes_.clear();
+        m_enabled = false;
+        std::lock_guard<std::mutex> lock(m_guard);
+        m_pending.clear();
+        m_incoming.clear();
+        m_planes.clear();
     }
 
     void contact(float x, float y, float z, float power)
     {
         if (!std::isfinite(y) || !std::isfinite(power) || power <= 0.f)
             return;
-        std::lock_guard<std::mutex> lock(guard_);
+        std::lock_guard<std::mutex> lock(m_guard);
         if (enabled())
-            pending_.push_back({ x, y, z, power });
+            m_pending.push_back({ x, y, z, power });
     }
 
     const WaterWaveField* field(float elevation) const
     {
-        for (const auto& plane : planes_)
+        for (const auto& plane : m_planes)
             if (std::abs(plane.elevation - elevation) < 0.01f)
                 return &plane.field;
         return nullptr;
@@ -63,7 +63,7 @@ public:
     {
         out.count = 0;
         const Plane* nearest[2]{};
-        for (const auto& plane : planes_)
+        for (const auto& plane : m_planes)
         {
             const Plane* candidate = &plane;
             for (auto& slot : nearest)
@@ -80,9 +80,9 @@ public:
                 break;
             auto& dst = out.layers[out.count++];
             const auto& field = plane->field;
-            constexpr float dx = WaterWaveField::spacing;
-            constexpr int side = WaterWaveField::side;
-            constexpr int width = WaterWaveUpload::width;
+            constexpr float dx = WaterWaveField::SPACING;
+            constexpr int side = WaterWaveField::SIDE;
+            constexpr int width = WaterWaveUpload::WIDTH;
             // Keep the decimation lattice fixed when the window scrolls by one cell.
             const int ix = 4 + (int(field.origin_x() / dx) & 1);
             const int iz = 4 + (int(field.origin_z() / dx) & 1);
@@ -93,7 +93,7 @@ public:
             const auto& cells = field.cells();
             const auto encode = [](float delta)
             {
-                return uint32_t(int(std::round(std::clamp(delta * (127.f / WaterWaveField::spacing), -127.f, 127.f)))) & 255u;
+                return uint32_t(int(std::round(std::clamp(delta * (127.f / WaterWaveField::SPACING), -127.f, 127.f)))) & 255u;
             };
             for (int j = 0; j < width; ++j)
                 for (int i = 0; i < width; i += 2)
@@ -121,53 +121,53 @@ public:
                 reset();
             return;
         }
-        enabled_ = true;
+        m_enabled = true;
         {
-            std::lock_guard<std::mutex> lock(guard_);
-            incoming_.clear();
-            pending_.swap(incoming_);
+            std::lock_guard<std::mutex> lock(m_guard);
+            m_incoming.clear();
+            m_pending.swap(m_incoming);
         }
         if (paused)
             return;
-        if (!(dt >= 0 && dt < WaterWaveField::side / 8 * WaterWaveField::spacing / WaterWaveField::speed))
+        if (!(dt >= 0 && dt < WaterWaveField::SIDE / 8 * WaterWaveField::SPACING / WaterWaveField::SPEED))
         {
-            planes_.clear();
+            m_planes.clear();
             return;
         }
-        constexpr float span = WaterWaveField::side * WaterWaveField::spacing;
-        for (auto& plane : planes_)
+        constexpr float span = WaterWaveField::SIDE * WaterWaveField::SPACING;
+        for (auto& plane : m_planes)
         {
             plane.field.center(0, plane.elevation, x, z, surface);
             plane.field.advance(dt, false);
             plane.age += dt;
         }
-        for (const auto& hit : incoming_)
+        for (const auto& hit : m_incoming)
         {
             if (!(std::abs(hit.x - x) <= span / 2 && std::abs(hit.z - z) <= span / 2))
                 continue;
-            auto plane = std::find_if(planes_.begin(), planes_.end(),
+            auto plane = std::find_if(m_planes.begin(), m_planes.end(),
                 [&](const Plane& p)
                 {
                     return std::abs(p.elevation - hit.y) < 0.01f;
                 });
-            if (plane == planes_.end())
+            if (plane == m_planes.end())
             {
-                planes_.push_back({ hit.y, {}, 0 });
-                plane = planes_.end() - 1;
+                m_planes.push_back({ hit.y, {}, 0 });
+                plane = m_planes.end() - 1;
                 plane->field.center(0, hit.y, x, z, surface);
                 if (!plane->field.impulse(hit.x, hit.z, -hit.power))
-                    planes_.pop_back();
+                    m_planes.pop_back();
                 continue;
             }
             if (plane->field.impulse(hit.x, hit.z, -hit.power))
                 plane->age = 0;
         }
-        planes_.erase(std::remove_if(planes_.begin(), planes_.end(),
+        m_planes.erase(std::remove_if(m_planes.begin(), m_planes.end(),
                           [span](const Plane& p)
                           {
-                              return p.age > span / WaterWaveField::speed;
+                              return p.age > span / WaterWaveField::SPEED;
                           }),
-            planes_.end());
+            m_planes.end());
     }
 };
 } // namespace xray::render::vulkan

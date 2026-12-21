@@ -26,39 +26,39 @@ struct VisibilityTerrain
         Base,
         ScaledDetail
     };
-    static constexpr uint32_t Slots = 41;
-    static constexpr uint32_t Base = 0, Lightmap = 1, Mask = 2, Diffuse = 3;
-    static constexpr uint32_t BaseBump = 7, BaseAux = 8, Bump = 11, Normal = 15, Aux = 16;
-    static constexpr uint32_t Pbr = 20, Metallic = 24, Roughness = 28, Ao = 32, Height = 37;
+    static constexpr uint32_t SLOTS = 41;
+    static constexpr uint32_t BASE = 0, LIGHTMAP = 1, MASK = 2, DIFFUSE = 3;
+    static constexpr uint32_t BASE_BUMP = 7, BASE_AUX = 8, BUMP = 11, NORMAL = 15, AUX = 16;
+    static constexpr uint32_t PBR = 20, METALLIC = 24, ROUGHNESS = 28, AO = 32, HEIGHT = 37;
     Variant variant{ Variant::Unsupported };
     uint64_t required{};
     uint32_t layer_flags{};
 
     bool needs(uint32_t slot) const
     {
-        return slot < Slots && (required & (uint64_t(1) << slot));
+        return slot < SLOTS && (required & (uint64_t(1) << slot));
     }
 
     static UV uv(uint32_t slot)
     {
-        return (slot >= Diffuse && slot < BaseBump) || (slot >= Bump && slot != Normal) ? UV::ScaledDetail : UV::Base;
+        return (slot >= DIFFUSE && slot < BASE_BUMP) || (slot >= BUMP && slot != NORMAL) ? UV::ScaledDetail : UV::Base;
     }
 
     static bool linear(uint32_t slot)
     {
-        return slot == Normal || slot >= Pbr;
+        return slot == NORMAL || slot >= PBR;
     }
 
     static bool clamp(uint32_t slot)
     {
-        return slot == Lightmap;
+        return slot == LIGHTMAP;
     }
 
-    bool complete(const std::array<xr_string, Slots>& names) const
+    bool complete(const std::array<xr_string, SLOTS>& names) const
     {
         if (variant == Variant::Unsupported)
             return false;
-        for (uint32_t slot = 0; slot < Slots; ++slot)
+        for (uint32_t slot = 0; slot < SLOTS; ++slot)
             if (needs(slot) && names[slot].empty())
                 return false;
         return true;
@@ -69,9 +69,9 @@ struct VisibilityTerrain
 // points at a material row. The same row can serve several batches and LODs.
 struct VisibilityTerrainRow
 {
-    static constexpr uint32_t Tag = 0x54455252u;
-    uint32_t tag{ Tag }, flags{}, variant{}, reserved{};
-    std::array<uint32_t, VisibilityTerrain::Slots> slots;
+    static constexpr uint32_t TAG = 0x54455252u;
+    uint32_t tag{ TAG }, flags{}, variant{}, reserved{};
+    std::array<uint32_t, VisibilityTerrain::SLOTS> slots;
 
     void store(visibility::DrawEntry& output) const
     {
@@ -81,7 +81,7 @@ struct VisibilityTerrainRow
 
     static void link(visibility::DrawEntry& entry, uint32_t row)
     {
-        entry.detail_mode = Tag;
+        entry.detail_mode = TAG;
         entry.detail_slot = row;
     }
 };
@@ -89,7 +89,7 @@ struct VisibilityTerrainRow
 inline bool visibility_cluster_range(uint32_t base, uint32_t first, uint32_t count, uint64_t capacity)
 {
     const uint64_t end = uint64_t(base) + first + count;
-    return count && !(count % 3) && count / 3 <= visibility::TrianglesPerEntry && end <= capacity && end <= UINT32_MAX;
+    return count && !(count % 3) && count / 3 <= visibility::TRIANGLES_PER_ENTRY && end <= capacity && end <= UINT32_MAX;
 }
 
 inline VisibilityTerrain visibility_terrain(const LevelPassGraph& graph, uint32_t flags, bool base_bump, bool external_normal, float scale)
@@ -123,23 +123,23 @@ inline VisibilityTerrain visibility_terrain(const LevelPassGraph& graph, uint32_
     {
         result.required |= uint64_t(1) << slot;
     };
-    for (uint32_t i = T::Base; i < T::BaseBump; ++i)
+    for (uint32_t i = T::BASE; i < T::BASE_BUMP; ++i)
         require(i);
     if (base_bump)
     {
-        require(T::BaseBump);
-        require(T::BaseAux);
+        require(T::BASE_BUMP);
+        require(T::BASE_AUX);
     }
     if (external_normal)
-        require(T::Normal);
-    constexpr uint32_t maps[]{ T::Bump, T::Pbr, T::Metallic, T::Roughness, T::Ao, T::Height };
+        require(T::NORMAL);
+    constexpr uint32_t maps[]{ T::BUMP, T::PBR, T::METALLIC, T::ROUGHNESS, T::AO, T::HEIGHT };
     for (uint32_t layer = 0; layer < 4; ++layer)
     {
         for (uint32_t kind = 0; kind < 6; ++kind)
             if (flags & (1u << (kind * 4 + layer)))
                 require(maps[kind] + layer);
         if (flags & (1u << layer))
-            require(T::Aux + layer);
+            require(T::AUX + layer);
     }
     return result;
 }

@@ -17,8 +17,8 @@ void VKAPI_PTR update_sets(VkDevice device, uint32_t write_count, const VkWriteD
         {
             assert(write_count == 4);
             // std140 scene, count, then two grid headers and 450 uvec4s per layer.
-            static_assert(WaterUniformRange == 112 + 16 + 2 * (16 + 450 * 16));
-            assert(writes[i].pBufferInfo->range == WaterUniformRange);
+            static_assert(WATER_UNIFORM_RANGE == 112 + 16 + 2 * (16 + 450 * 16));
+            assert(writes[i].pBufferInfo->range == WATER_UNIFORM_RANGE);
         }
     vk_mock::update(device, write_count, writes, copy_count, copies);
 }
@@ -71,7 +71,7 @@ int main()
     assert(pass.record_water(frame, vertices, indices, 6, mvp, material, 0, 2.f));
     assert(vk_mock::draws == 2);
     assert(masks.surfaces().size() == 1 && masks.surfaces().back().constants[18] == 1.f);
-    soft_water = 0;
+    g_soft_water = 0;
     assert(pass.record_water(frame, vertices, indices, 6, mvp, material, 0, 2.f));
     assert(masks.surfaces().size() == 2 && masks.surfaces().back().constants[18] == 0.f);
     pass.release_water_sets();

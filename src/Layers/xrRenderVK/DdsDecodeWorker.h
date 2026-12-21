@@ -19,10 +19,10 @@ public:
     // Bound the one speculative reader, GLI source copy and expanded pixels.
     // BC1 -> RGBA8 and BC6H -> RGBA16F both expand by at most 8x. Reserve
     // alignment and copy records for the decoder's largest DX10 cube array.
-    static constexpr size_t budget = 32u * 1024u * 1024u;
-    static constexpr size_t metadata = 2048u * 6u * 15u * (sizeof(VkBufferImageCopy) + 3u);
-    static_assert(budget > metadata);
-    static constexpr size_t max_input = (budget - metadata) / 10u;
+    static constexpr size_t BUDGET = 32u * 1024u * 1024u;
+    static constexpr size_t METADATA = 2048u * 6u * 15u * (sizeof(VkBufferImageCopy) + 3u);
+    static_assert(BUDGET > METADATA);
+    static constexpr size_t max_input = (BUDGET - METADATA) / 10u;
 
     static bool fits(size_t bytes)
     {
@@ -46,7 +46,7 @@ public:
     };
 
     DdsDecodeWorker()
-        : worker_(
+        : m_worker(
               [this]
               {
                   run();
@@ -56,21 +56,21 @@ public:
     ~DdsDecodeWorker()
     {
         {
-            std::lock_guard<std::mutex> lock(mutex_);
-            stopping_ = true;
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_stopping = true;
         }
-        changed_.notify_one();
-        worker_.join();
+        m_changed.notify_one();
+        m_worker.join();
     }
 
     bool submit(Job job)
     {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (state_ != State::Empty || !job.bytes || !fits(job.size))
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_state != State::Empty || !job.bytes || !fits(job.size))
             return false;
-        job_ = std::move(job);
-        state_ = State::Queued;
-        changed_.notify_one();
+        m_job = std::move(job);
+        m_state = State::Queued;
+        m_changed.notify_one();
         return true;
     }
 
@@ -78,60 +78,60 @@ public:
     // Never wait on an unrelated decode. Release it once the worker is done.
     bool discard_ready()
     {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (state_ != State::Ready)
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_state != State::Ready)
             return false;
-        result_ = {};
-        job_ = {};
-        state_ = State::Empty;
+        m_result = {};
+        m_job = {};
+        m_state = State::Empty;
         return true;
     }
 
     bool take(const xr_string& key, Result& result, bool wait = true)
     {
-        std::unique_lock<std::mutex> lock(mutex_);
-        if (state_ == State::Empty || job_.key != key)
+        std::unique_lock<std::mutex> lock(m_mutex);
+        if (m_state == State::Empty || m_job.key != key)
             return false;
-        if (!wait && state_ != State::Ready)
+        if (!wait && m_state != State::Ready)
             return false;
-        changed_.wait(lock,
+        m_changed.wait(lock,
             [this]
             {
-                return state_ == State::Ready;
+                return m_state == State::Ready;
             });
-        result = std::move(result_);
-        result_ = {};
-        job_ = {}; // Release the reader on the VFS owner thread.
-        state_ = State::Empty;
+        result = std::move(m_result);
+        m_result = {};
+        m_job = {}; // Release the reader on the VFS owner thread.
+        m_state = State::Empty;
         return true;
     }
 
 private:
     void run()
     {
-        std::unique_lock<std::mutex> lock(mutex_);
+        std::unique_lock<std::mutex> lock(m_mutex);
         for (;;)
         {
-            changed_.wait(lock,
+            m_changed.wait(lock,
                 [this]
                 {
-                    return stopping_ || state_ == State::Queued;
+                    return m_stopping || m_state == State::Queued;
                 });
-            if (stopping_)
+            if (m_stopping)
                 return;
             lock.unlock();
             try
             {
-                result_.ok = decode_dds(job_.bytes.get(), job_.size, job_.bc, result_.texture, result_.error, job_.limit, job_.skip);
+                m_result.ok = decode_dds(m_job.bytes.get(), m_job.size, m_job.bc, m_result.texture, m_result.error, m_job.limit, m_job.skip);
             }
             catch (...)
             {
-                result_.ok = false;
-                result_.texture = {};
+                m_result.ok = false;
+                m_result.texture = {};
             }
             lock.lock();
-            state_ = State::Ready;
-            changed_.notify_one();
+            m_state = State::Ready;
+            m_changed.notify_one();
         }
     }
 
@@ -141,12 +141,12 @@ private:
         Queued,
         Ready
     };
-    State state_{};
-    bool stopping_{};
-    Job job_;
-    Result result_;
-    std::mutex mutex_;
-    std::condition_variable changed_;
-    std::thread worker_;
+    State m_state{};
+    bool m_stopping{};
+    Job m_job;
+    Result m_result;
+    std::mutex m_mutex;
+    std::condition_variable m_changed;
+    std::thread m_worker;
 };
 } // namespace xray::render::vulkan

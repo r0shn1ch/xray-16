@@ -1088,12 +1088,12 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const std::array
         using namespace xray::render::vulkan;
         if (android_render_size_is_auto(Core.Params) && android_render_scale_percent(Core.Params))
             Console->Execute("r_vk_render_scale Auto");
-        mobile_vulkan_quality = parse_mobile_vulkan_quality(Core.Params);
+        g_mobile_vulkan_quality = parse_mobile_vulkan_quality(Core.Params);
         Msg("[android] Vulkan quality sun-shadows=%d point-shadows=%d spot-shadows=%d grass-radius=%d "
             "particle-draw-percent=%d ao-strength=%.2f volumetric=%d local-lights=%d",
-            int(sun_shadow_draws_enabled(Core.Params)), effective_local_shadow_budget(point_shadow_budget),
-            effective_local_shadow_budget(spot_shadow_budget), effective_detail_radius(),
-            mobile_vulkan_quality.particle_draw_percent, effective_ao_strength(), effective_volumetric_lights(),
+            int(sun_shadow_draws_enabled(Core.Params)), effective_local_shadow_budget(g_point_shadow_budget),
+            effective_local_shadow_budget(g_spot_shadow_budget), effective_detail_radius(),
+            g_mobile_vulkan_quality.particle_draw_percent, effective_ao_strength(), effective_volumetric_lights(),
             int(effective_local_lights()));
     }
     if (strstr(Core.Params, "-android-show-fps"))

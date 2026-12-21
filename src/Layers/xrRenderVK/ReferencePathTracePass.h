@@ -49,13 +49,13 @@ public:
     void destroy();
 
 private:
-    VkDevice device_{};
-    VkDeviceSize max_storage_range_{};
-    FrameKernel kernel_;
-    TableBinding texture_set_{};
-    BindlessTextureTable projection_fallback_;
-    uint32_t texture_capacity_{};
-    FrameBindings sets_;
-    PFN_vkUpdateDescriptorSets update_sets_{};
+    VkDevice m_device{};
+    VkDeviceSize m_max_storage_range{};
+    FrameKernel m_kernel;
+    TableBinding m_texture_set{};
+    BindlessTextureTable m_projection_fallback;
+    uint32_t m_texture_capacity{};
+    FrameBindings m_sets;
+    PFN_vkUpdateDescriptorSets m_update_sets{};
 };
 } // namespace xray::render::vulkan

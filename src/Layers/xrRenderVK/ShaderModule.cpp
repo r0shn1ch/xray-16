@@ -253,8 +253,8 @@ void ShaderModule::destroy()
 
 ShaderModule* ShaderModuleCache::find(const xr_string& key) const
 {
-    const auto it = modules_.find(key);
-    return it == modules_.end() ? nullptr : it->second.module.get();
+    const auto it = m_modules.find(key);
+    return it == m_modules.end() ? nullptr : it->second.module.get();
 }
 
 bool ShaderModuleCache::load(const xr_string& key, VkDevice device, const ShaderModuleDispatch& dispatch, const void* bytes, size_t size, uint32_t stage,
@@ -267,7 +267,7 @@ bool ShaderModuleCache::load(const xr_string& key, VkDevice device, const Shader
         return false;
     }
     const uint64_t fingerprint = shader_bytes_fingerprint(bytes, size);
-    if (const auto found = modules_.find(key); found != modules_.end())
+    if (const auto found = m_modules.find(key); found != m_modules.end())
     {
         if (found->second.fingerprint != fingerprint || found->second.device != device)
         {
@@ -282,7 +282,7 @@ bool ShaderModuleCache::load(const xr_string& key, VkDevice device, const Shader
     if (!module->initialize_bytes(device, dispatch, bytes, size, error))
         return false;
     result = module.get();
-    modules_.emplace(key, Entry{ std::move(module), fingerprint, device });
+    m_modules.emplace(key, Entry{ std::move(module), fingerprint, device });
     return true;
 }
 } // namespace xray::render::vulkan

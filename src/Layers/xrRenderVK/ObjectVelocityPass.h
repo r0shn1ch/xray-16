@@ -34,7 +34,7 @@ public:
 
     void set_material_reader(std::function<void(VkDescriptorSet)> read)
     {
-        material_reader_ = std::move(read);
+        m_material_reader = std::move(read);
     }
 
     bool begin(const FrameRecordingContext& frame) const;
@@ -42,13 +42,13 @@ public:
     // External GPU particle draws bind their own pipeline and constants.
     void invalidate_bindings() const
     {
-        command_cache_.invalidate();
+        m_command_cache.invalidate();
     }
 
     // A scope for consecutive mesh, detail or particle draws on this pass.
     GeometryCommandCache::Batch geometry_batch() const
     {
-        return GeometryCommandCache::Batch(command_cache_);
+        return GeometryCommandCache::Batch(m_command_cache);
     }
 
     void draw(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer previous_vertices, IndexBufferBinding indices, uint32_t index_count,
@@ -72,56 +72,56 @@ public:
 
     bool ready() const
     {
-        return pipeline_ != VK_NULL_HANDLE;
+        return m_pipeline != VK_NULL_HANDLE;
     }
 
     bool lod_ready() const
     {
-        return lod_pipeline_ != VK_NULL_HANDLE;
+        return m_lod_pipeline != VK_NULL_HANDLE;
     }
 
     VkRenderPass render_pass() const
     {
-        return pass_;
+        return m_pass;
     }
 
     void destroy();
 
 private:
-    std::function<void(VkDescriptorSet)> material_reader_;
-    const DrawUniformBinding* draw_uniforms_{};
-    VkDevice device_{};
-    VkExtent2D extent_{};
-    VkRenderPass pass_{};
-    VkPipelineLayout layout_{};
-    VkPipeline pipeline_{};
-    VkPipeline cutout_pipeline_{};
-    VkPipeline detail_pipeline_{}, detail_cutout_pipeline_{};
-    VkPipeline detail_transparent_pipeline_{};
-    VkPipeline lod_pipeline_{};
-    VkPipeline particle_velocity_pipeline_{};
-    VkPipeline particle_transparent_velocity_pipeline_{};
-    VkPipeline skinned_pipeline_{};
-    VkPipeline skinned_cutout_pipeline_{};
-    xr_vector<VkFramebuffer> framebuffers_;
-    rhi_commands::Targets owners_;
-    PFN_vkDestroyRenderPass destroy_pass_{};
-    PFN_vkDestroyFramebuffer destroy_framebuffer_{};
-    PFN_vkCmdPipelineBarrier order_skinned_{};
-    mutable bool wrote_skinned_{};
-    PFN_vkCmdBeginRenderPass begin_pass_{};
-    PFN_vkCmdEndRenderPass end_pass_{};
-    PFN_vkCmdBindPipeline bind_pipeline_{};
-    PFN_vkCmdBindDescriptorSets bind_sets_{};
-    PFN_vkCmdSetViewport set_viewport_{};
-    PFN_vkCmdSetScissor set_scissor_{};
-    PFN_vkCmdBindVertexBuffers bind_vertices_{};
-    PFN_vkCmdBindIndexBuffer bind_indices_{};
-    PFN_vkCmdPushConstants push_constants_{};
-    PFN_vkCmdDrawIndexed draw_indexed_{};
-    PFN_vkCmdDrawIndexedIndirect draw_indexed_indirect_{};
-    ScenePassDispatch geometry_dispatch_{};
-    mutable GeometryCommandCache command_cache_;
-    uint32_t max_draw_indirect_count_{ 1 };
+    std::function<void(VkDescriptorSet)> m_material_reader;
+    const DrawUniformBinding* m_draw_uniforms{};
+    VkDevice m_device{};
+    VkExtent2D m_extent{};
+    VkRenderPass m_pass{};
+    VkPipelineLayout m_layout{};
+    VkPipeline m_pipeline{};
+    VkPipeline m_cutout_pipeline{};
+    VkPipeline m_detail_pipeline{}, m_detail_cutout_pipeline{};
+    VkPipeline m_detail_transparent_pipeline{};
+    VkPipeline m_lod_pipeline{};
+    VkPipeline m_particle_velocity_pipeline{};
+    VkPipeline m_particle_transparent_velocity_pipeline{};
+    VkPipeline m_skinned_pipeline{};
+    VkPipeline m_skinned_cutout_pipeline{};
+    xr_vector<VkFramebuffer> m_framebuffers;
+    rhi_commands::Targets m_owners;
+    PFN_vkDestroyRenderPass m_destroy_pass{};
+    PFN_vkDestroyFramebuffer m_destroy_framebuffer{};
+    PFN_vkCmdPipelineBarrier m_order_skinned{};
+    mutable bool m_wrote_skinned{};
+    PFN_vkCmdBeginRenderPass m_begin_pass{};
+    PFN_vkCmdEndRenderPass m_end_pass{};
+    PFN_vkCmdBindPipeline m_bind_pipeline{};
+    PFN_vkCmdBindDescriptorSets m_bind_sets{};
+    PFN_vkCmdSetViewport m_set_viewport{};
+    PFN_vkCmdSetScissor m_set_scissor{};
+    PFN_vkCmdBindVertexBuffers m_bind_vertices{};
+    PFN_vkCmdBindIndexBuffer m_bind_indices{};
+    PFN_vkCmdPushConstants m_push_constants{};
+    PFN_vkCmdDrawIndexed m_draw_indexed{};
+    PFN_vkCmdDrawIndexedIndirect m_draw_indexed_indirect{};
+    ScenePassDispatch m_geometry_dispatch{};
+    mutable GeometryCommandCache m_command_cache;
+    uint32_t m_max_draw_indirect_count{ 1 };
 };
 } // namespace xray::render::vulkan

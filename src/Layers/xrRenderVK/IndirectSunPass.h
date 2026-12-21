@@ -24,9 +24,9 @@ public:
     void destroy();
 
 private:
-    VkDeviceSize max_storage_range_{};
-    FrameKernel kernel_;
-    StreamingBindings sets_;
-    PFN_vkCmdPipelineBarrier barrier_{};
+    VkDeviceSize m_max_storage_range{};
+    FrameKernel m_kernel;
+    StreamingBindings m_sets;
+    PFN_vkCmdPipelineBarrier m_barrier{};
 };
 } // namespace xray::render::vulkan

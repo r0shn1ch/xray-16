@@ -67,25 +67,25 @@ public:
 
     VkAccelerationStructureKHR handle() const
     {
-        return as_;
+        return m_as;
     }
 
     VkDeviceAddress address() const
     {
-        return address_;
+        return m_address;
     }
 
 private:
-    VkDevice device_ = VK_NULL_HANDLE;
-    VkAccelerationStructureKHR as_ = VK_NULL_HANDLE;
-    VkDeviceAddress address_ = 0;
-    VkDeviceAddress scratch_address_ = 0;
-    VkAccelerationStructureTypeKHR type_ = VK_ACCELERATION_STRUCTURE_TYPE_GENERIC_KHR;
-    VkBuildAccelerationStructureFlagsKHR flags_ = 0;
-    xr_vector<uint32_t> max_primitives_;
-    BufferResource storage_;
-    BufferResource scratch_;
-    AccelerationStructureDispatch vk_{};
+    VkDevice m_device = VK_NULL_HANDLE;
+    VkAccelerationStructureKHR m_as = VK_NULL_HANDLE;
+    VkDeviceAddress m_address = 0;
+    VkDeviceAddress m_scratch_address = 0;
+    VkAccelerationStructureTypeKHR m_type = VK_ACCELERATION_STRUCTURE_TYPE_GENERIC_KHR;
+    VkBuildAccelerationStructureFlagsKHR m_flags = 0;
+    xr_vector<uint32_t> m_max_primitives;
+    BufferResource m_storage;
+    BufferResource m_scratch;
+    AccelerationStructureDispatch m_vk{};
 };
 
 // Submit one BLAS build after its uploads and wait before returning. Intended

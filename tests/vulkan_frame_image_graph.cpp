@@ -94,12 +94,12 @@ int main()
         const auto image_import = [&](VkImageSubresourceRange range, FrameImageGraph::Resource& output, nvrhi::ITexture* native)
         {
             return imported.import_image(image, range, output, error, FrameSubmissionGraph::Queue::Graphics, 0, VK_SHARING_MODE_EXCLUSIVE, {},
-                ImageUse::Undefined, FrameSubmissionGraph::InvalidPass, native);
+                ImageUse::Undefined, FrameSubmissionGraph::INVALID_PASS, native);
         };
         const auto buffer_import = [&](VkDeviceSize offset, FrameImageGraph::BufferResource& output, nvrhi::IBuffer* native)
         {
             return imported.import_buffer(buffer, offset, 64, BufferUse::Undefined, output, error, FrameSubmissionGraph::Queue::Graphics, 0,
-                VK_SHARING_MODE_EXCLUSIVE, {}, FrameSubmissionGraph::InvalidPass, native);
+                VK_SHARING_MODE_EXCLUSIVE, {}, FrameSubmissionGraph::INVALID_PASS, native);
         };
         assert(image_import(first, a, nullptr) && image_import(second, b, texture));
         assert(imported.nvrhi_texture(a) == texture && imported.nvrhi_texture(b) == texture);
@@ -752,7 +752,7 @@ int main()
         vsm_depth_submissions,
         [](FrameSubmissionGraph::Queue queue)
         {
-            return queue == FrameSubmissionGraph::Queue::Graphics ? 2u : FrameSubmissionGraph::InvalidQueueFamily;
+            return queue == FrameSubmissionGraph::Queue::Graphics ? 2u : FrameSubmissionGraph::INVALID_QUEUE_FAMILY;
         },
         vsm_depth_groups, vsm_depth_mapping, error));
     assert(vsm_depth_groups.size() == 1);
@@ -1054,7 +1054,7 @@ int main()
         case FrameSubmissionGraph::Queue::Compute:  return uint32_t{ 5 };
         case FrameSubmissionGraph::Queue::Copy:     return uint32_t{ 7 };
         }
-        return FrameSubmissionGraph::InvalidQueueFamily;
+        return FrameSubmissionGraph::INVALID_QUEUE_FAMILY;
     };
     assert(ownership_graph.generate_submission_groups(ownership_submissions, family_for_queue, ownership_groups, ownership_mapping, error));
     assert(ownership_groups.size() == 2);

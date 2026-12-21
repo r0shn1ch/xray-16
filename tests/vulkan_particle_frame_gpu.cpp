@@ -362,7 +362,7 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
         row.flags = terrain == Variant::Full ? 0xffffffu : terrain == Variant::Legacy ? 15u : 0u;
         row.slots.fill(0);
         if (terrain_mip)
-            row.slots[VisibilityTerrain::Diffuse] = 1;
+            row.slots[VisibilityTerrain::DIFFUSE] = 1;
         entries.emplace_back();
         row.store(entries.back());
         VisibilityTerrainRow::link(entries[1], 4);
@@ -756,7 +756,7 @@ static void exercise_visibility_raster(VkDevice device, VkQueue queue, VkCommand
     std::memcpy(&depth, &pixels[1][36], sizeof(depth));
     require(std::abs(depth - (rejected ? 0.75f : 0.1875f)) < 1e-6f, "visibility depth after alpha test and near clipping");
     require(pixels[0][20] == visibility::pack_id(0, 0), "near clipping must expose the triangle behind it");
-    require(pixels[0][0] == visibility::Background && pixels[1][0] == 0x3f800000u, "visibility background clear");
+    require(pixels[0][0] == visibility::BACKGROUND && pixels[1][0] == 0x3f800000u, "visibility background clear");
     require(pixels[0][23] == visibility::pack_id(3, 0) && pixels[1][23] == 0x3f800000u, "far-plane triangle must retain its ID at an interior pixel");
     if (bindless && alpha_cutoff < 0.f)
     {
@@ -1089,7 +1089,7 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
     xr_vector<RayQueryInput> generated_rays;
     require(layout.initialize({ 0, 2, 4 }, { 2, 4, 6 }, 2, 8) &&
             generate_sky_probe_rays(layout, 1, 1, 100, generated_rays) &&
-            generated_rays.size() == 6 * SkyProbeRaysPerFace,
+            generated_rays.size() == 6 * SKY_PROBE_RAYS_PER_FACE,
         "sky probe ray layout");
     xr_vector<SkyProbeVisibility> grid(layout.count);
     for (size_t i = 0; i < grid.size(); ++i)
@@ -1118,7 +1118,7 @@ static void exercise_smoke_shader(VkDevice device, VkQueue queue, VkCommandPool 
     for (size_t i = 0; i < generated_rays.size(); ++i)
     {
         const auto& ray = generated_rays[i];
-        const auto face = i / SkyProbeRaysPerFace;
+        const auto face = i / SKY_PROBE_RAYS_PER_FACE;
         const float squared_length =
             ray.direction_max[0] * ray.direction_max[0] + ray.direction_max[1] * ray.direction_max[1] + ray.direction_max[2] * ray.direction_max[2];
         require(ray.origin_min[0] == 2.f &&
@@ -2681,7 +2681,7 @@ int main(int argc, char** argv)
         constants.programCount = inputs.program_count;
         const float planes[24]{};
         require(frame.record(cb, compute, buffers, uniforms, 0, constants, inputs.pending_roots, inputs.visible_roots, planes, true, error,
-                    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, false, nullptr, FrameSubmissionGraph::InvalidPass, FrameSubmissionGraph::InvalidPass, 0,
+                    VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, false, nullptr, FrameSubmissionGraph::INVALID_PASS, FrameSubmissionGraph::INVALID_PASS, 0,
                     VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, FrameSubmissionGraph::Queue::Compute, VK_QUEUE_GRAPHICS_BIT, {},
                     {}, &upload, &inputs.uploads, false),
             error);
@@ -2864,7 +2864,7 @@ int main(int argc, char** argv)
                 auto nvrhi_constants = constants;
                 nvrhi_constants.commandCount = 0;
                 require(frame.record(native, nvrhi_compute, nvrhi_buffers, uniforms, 0, nvrhi_constants, 0, 0, planes, true, error,
-                            VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, false, nullptr, FrameSubmissionGraph::InvalidPass, FrameSubmissionGraph::InvalidPass,
+                            VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, false, nullptr, FrameSubmissionGraph::INVALID_PASS, FrameSubmissionGraph::INVALID_PASS,
                             0, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, FrameSubmissionGraph::Queue::Graphics,
                             VK_QUEUE_GRAPHICS_BIT, {}, {}, &nvrhi_upload, &nvrhi_updates, false, resolve),
                     error);
@@ -2920,7 +2920,7 @@ int main(int argc, char** argv)
                     error);
                 GpuParticleUniforms unused;
                 require(frame.record(native, nvrhi_compute, nvrhi_buffers, unused, 0, constants, next.pending_roots, next.visible_roots, planes, true, error,
-                            VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, false, nullptr, FrameSubmissionGraph::InvalidPass, FrameSubmissionGraph::InvalidPass,
+                            VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, false, nullptr, FrameSubmissionGraph::INVALID_PASS, FrameSubmissionGraph::INVALID_PASS,
                             0, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, FrameSubmissionGraph::Queue::Graphics,
                             VK_QUEUE_GRAPHICS_BIT, {}, {}, &nvrhi_upload, &next.uploads, false, resolve),
                     error);
@@ -2971,7 +2971,7 @@ int main(int argc, char** argv)
                 list->setEnableAutomaticBarriers(false);
                 native = static_cast<VkCommandBuffer>(list->getNativeObject(nvrhi::ObjectTypes::VK_CommandBuffer).pointer);
                 require(frame.record(native, nvrhi_compute, nvrhi_buffers, unused, 0, nvrhi_constants, 0, 1, planes, false, error,
-                            VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, false, nullptr, FrameSubmissionGraph::InvalidPass, FrameSubmissionGraph::InvalidPass,
+                            VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, false, nullptr, FrameSubmissionGraph::INVALID_PASS, FrameSubmissionGraph::INVALID_PASS,
                             0, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, FrameSubmissionGraph::Queue::Graphics,
                             VK_QUEUE_GRAPHICS_BIT, {}, {}, &nvrhi_upload, &live, false, resolve),
                     error);
@@ -3518,7 +3518,7 @@ int main(int argc, char** argv)
             return true;
         };
         require(runtime.record(0, cb, visible_roots, &collision, planes, error, frame_queue_flags, false, &runtime_submission_graph,
-                    FrameSubmissionGraph::InvalidPass, FrameSubmissionGraph::InvalidPass, runtime_continuation, 0, true, family, family, family,
+                    FrameSubmissionGraph::INVALID_PASS, FrameSubmissionGraph::INVALID_PASS, runtime_continuation, 0, true, family, family, family,
                     FrameSubmissionGraph::Queue::Compute, frame_queue_flags, request_generated),
             error);
         for (const GeneratedCommandList& generated : runtime_command_lists)

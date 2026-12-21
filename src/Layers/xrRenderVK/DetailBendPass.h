@@ -20,15 +20,15 @@ public:
             error = "detail bend compute limits unavailable";
             return false;
         }
-        barrier_ = reinterpret_cast<PFN_vkCmdPipelineBarrier>(get(device, "vkCmdPipelineBarrier"));
-        groups_x_ = std::min(limits.maxComputeWorkGroupCount[0], 65535u);
-        groups_y_ = std::min(limits.maxComputeWorkGroupCount[1], 65535u);
-        if (!barrier_ || !groups_x_ || !groups_y_)
+        m_barrier = reinterpret_cast<PFN_vkCmdPipelineBarrier>(get(device, "vkCmdPipelineBarrier"));
+        m_groups_x = std::min(limits.maxComputeWorkGroupCount[0], 65535u);
+        m_groups_y = std::min(limits.maxComputeWorkGroupCount[1], 65535u);
+        if (!m_barrier || !m_groups_x || !m_groups_y)
         {
             error = "detail bend compute procedures unavailable";
             return false;
         }
-        return pass_.initialize(device, get, slots,
+        return m_pass.initialize(device, get, slots,
             {
                 { 0,         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER },
                 { 1,         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER },
@@ -44,7 +44,7 @@ public:
         VkMemoryBarrier dependency{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
         dependency.srcAccessMask = VK_ACCESS_HOST_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
         dependency.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
-        barrier_(command, VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+        m_barrier(command, VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &dependency, 0, nullptr, 0, nullptr);
     }
 
@@ -53,7 +53,7 @@ public:
         VkMemoryBarrier dependency{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
         dependency.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
         dependency.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
-        barrier_(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0, 1, &dependency, 0, nullptr, 0, nullptr);
+        m_barrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0, 1, &dependency, 0, nullptr, 0, nullptr);
     }
 
     // Record independent instance buffers between one begin/end pair.
@@ -62,14 +62,14 @@ public:
         const DetailInteractionField::Output& field, xr_string& error) const
     {
         const uint64_t groups = (uint64_t(capacity) + 63) / 64;
-        const uint32_t x = static_cast<uint32_t>(std::min<uint64_t>(groups, groups_x_));
+        const uint32_t x = static_cast<uint32_t>(std::min<uint64_t>(groups, m_groups_x));
         const uint64_t y = x ? (groups - 1) / x + 1 : 0;
         const VkDeviceSize bytes = VkDeviceSize(capacity) * sizeof(DetailInstance);
         if (!command ||
-            !barrier_ ||
+            !m_barrier ||
             !capacity ||
             !y ||
-            y > groups_y_ ||
+            y > m_groups_y ||
             !instances.handle() ||
             bytes > instances.size() ||
             (arguments && (!arguments->handle() || arguments->size() < sizeof(VkDrawIndexedIndirectCommand))) ||
@@ -98,7 +98,7 @@ public:
                 return false;
             }
         const BufferResource& count = arguments ? *arguments : instances;
-        return pass_.record_mixed(command, slot,
+        return m_pass.record_mixed(command, slot,
             {
                 { instances.handle(), 0,                                                    bytes },
                 {     count.handle(), 0, arguments ? sizeof(VkDrawIndexedIndirectCommand) : bytes }
@@ -116,8 +116,8 @@ private:
     };
 
     static_assert(sizeof(Parameters) == 36);
-    StorageComputePass pass_;
-    PFN_vkCmdPipelineBarrier barrier_{};
-    uint32_t groups_x_{}, groups_y_{};
+    StorageComputePass m_pass;
+    PFN_vkCmdPipelineBarrier m_barrier{};
+    uint32_t m_groups_x{}, m_groups_y{};
 };
 } // namespace xray::render::vulkan

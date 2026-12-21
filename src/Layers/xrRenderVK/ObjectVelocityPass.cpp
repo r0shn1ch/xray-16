@@ -54,34 +54,34 @@ bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
         error = "object velocity requires matching color and depth views";
         return false;
     }
-    device_ = device;
-    max_draw_indirect_count_ = std::max(max_draw_indirect_count, 1u);
+    m_device = device;
+    m_max_draw_indirect_count = std::max(max_draw_indirect_count, 1u);
     auto create_pass = velocity_procedure<PFN_vkCreateRenderPass>(device, get, "vkCreateRenderPass");
-    destroy_pass_ = velocity_procedure<PFN_vkDestroyRenderPass>(device, get, "vkDestroyRenderPass");
+    m_destroy_pass = velocity_procedure<PFN_vkDestroyRenderPass>(device, get, "vkDestroyRenderPass");
     auto create_framebuffer = velocity_procedure<PFN_vkCreateFramebuffer>(device, get, "vkCreateFramebuffer");
-    destroy_framebuffer_ = velocity_procedure<PFN_vkDestroyFramebuffer>(device, get, "vkDestroyFramebuffer");
-    geometry_dispatch_.create_pipeline_layout = velocity_procedure<PFN_vkCreatePipelineLayout>(device, get, "vkCreatePipelineLayout");
-    geometry_dispatch_.destroy_pipeline_layout = velocity_procedure<PFN_vkDestroyPipelineLayout>(device, get, "vkDestroyPipelineLayout");
-    geometry_dispatch_.create_graphics_pipelines = velocity_procedure<PFN_vkCreateGraphicsPipelines>(device, get, "vkCreateGraphicsPipelines");
-    geometry_dispatch_.destroy_pipeline = velocity_procedure<PFN_vkDestroyPipeline>(device, get, "vkDestroyPipeline");
-    order_skinned_ = nullptr;
+    m_destroy_framebuffer = velocity_procedure<PFN_vkDestroyFramebuffer>(device, get, "vkDestroyFramebuffer");
+    m_geometry_dispatch.create_pipeline_layout = velocity_procedure<PFN_vkCreatePipelineLayout>(device, get, "vkCreatePipelineLayout");
+    m_geometry_dispatch.destroy_pipeline_layout = velocity_procedure<PFN_vkDestroyPipelineLayout>(device, get, "vkDestroyPipelineLayout");
+    m_geometry_dispatch.create_graphics_pipelines = velocity_procedure<PFN_vkCreateGraphicsPipelines>(device, get, "vkCreateGraphicsPipelines");
+    m_geometry_dispatch.destroy_pipeline = velocity_procedure<PFN_vkDestroyPipeline>(device, get, "vkDestroyPipeline");
+    m_order_skinned = nullptr;
 #ifdef _WIN32
     // Repeated skinned draws at equal depth on Intel Windows can retain
     // the earlier velocity in overlapping pixels. Order only these writes.
     if (pose_layout && vendor_id == 0x8086)
-        order_skinned_ = velocity_procedure<PFN_vkCmdPipelineBarrier>(device, get, "vkCmdPipelineBarrier");
+        m_order_skinned = velocity_procedure<PFN_vkCmdPipelineBarrier>(device, get, "vkCmdPipelineBarrier");
 #endif
-    begin_pass_ = velocity_procedure<PFN_vkCmdBeginRenderPass>(device, get, "vkCmdBeginRenderPass");
-    end_pass_ = velocity_procedure<PFN_vkCmdEndRenderPass>(device, get, "vkCmdEndRenderPass");
-    bind_pipeline_ = velocity_procedure<PFN_vkCmdBindPipeline>(device, get, "vkCmdBindPipeline");
-    bind_sets_ = velocity_procedure<PFN_vkCmdBindDescriptorSets>(device, get, "vkCmdBindDescriptorSets");
-    set_viewport_ = velocity_procedure<PFN_vkCmdSetViewport>(device, get, "vkCmdSetViewport");
-    set_scissor_ = velocity_procedure<PFN_vkCmdSetScissor>(device, get, "vkCmdSetScissor");
-    bind_vertices_ = velocity_procedure<PFN_vkCmdBindVertexBuffers>(device, get, "vkCmdBindVertexBuffers");
-    bind_indices_ = velocity_procedure<PFN_vkCmdBindIndexBuffer>(device, get, "vkCmdBindIndexBuffer");
-    push_constants_ = velocity_procedure<PFN_vkCmdPushConstants>(device, get, "vkCmdPushConstants");
-    draw_indexed_ = velocity_procedure<PFN_vkCmdDrawIndexed>(device, get, "vkCmdDrawIndexed");
-    draw_indexed_indirect_ = velocity_procedure<PFN_vkCmdDrawIndexedIndirect>(device, get, "vkCmdDrawIndexedIndirect");
+    m_begin_pass = velocity_procedure<PFN_vkCmdBeginRenderPass>(device, get, "vkCmdBeginRenderPass");
+    m_end_pass = velocity_procedure<PFN_vkCmdEndRenderPass>(device, get, "vkCmdEndRenderPass");
+    m_bind_pipeline = velocity_procedure<PFN_vkCmdBindPipeline>(device, get, "vkCmdBindPipeline");
+    m_bind_sets = velocity_procedure<PFN_vkCmdBindDescriptorSets>(device, get, "vkCmdBindDescriptorSets");
+    m_set_viewport = velocity_procedure<PFN_vkCmdSetViewport>(device, get, "vkCmdSetViewport");
+    m_set_scissor = velocity_procedure<PFN_vkCmdSetScissor>(device, get, "vkCmdSetScissor");
+    m_bind_vertices = velocity_procedure<PFN_vkCmdBindVertexBuffers>(device, get, "vkCmdBindVertexBuffers");
+    m_bind_indices = velocity_procedure<PFN_vkCmdBindIndexBuffer>(device, get, "vkCmdBindIndexBuffer");
+    m_push_constants = velocity_procedure<PFN_vkCmdPushConstants>(device, get, "vkCmdPushConstants");
+    m_draw_indexed = velocity_procedure<PFN_vkCmdDrawIndexed>(device, get, "vkCmdDrawIndexed");
+    m_draw_indexed_indirect = velocity_procedure<PFN_vkCmdDrawIndexedIndirect>(device, get, "vkCmdDrawIndexedIndirect");
     const auto fail = [&](pcstr reason)
     {
         error = reason;
@@ -89,39 +89,39 @@ bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
         return false;
     };
     if (!create_pass ||
-        !destroy_pass_ ||
+        !m_destroy_pass ||
         !create_framebuffer ||
-        !destroy_framebuffer_ ||
-        !geometry_dispatch_.create_pipeline_layout ||
-        !geometry_dispatch_.destroy_pipeline_layout ||
-        !geometry_dispatch_.create_graphics_pipelines ||
-        !geometry_dispatch_.destroy_pipeline ||
-        !begin_pass_ ||
-        !end_pass_ ||
-        !bind_pipeline_ ||
-        !bind_sets_ ||
-        !set_viewport_ ||
-        !set_scissor_ ||
-        !bind_vertices_ ||
-        !bind_indices_ ||
-        !push_constants_ ||
-        !draw_indexed_ ||
-        !draw_indexed_indirect_)
+        !m_destroy_framebuffer ||
+        !m_geometry_dispatch.create_pipeline_layout ||
+        !m_geometry_dispatch.destroy_pipeline_layout ||
+        !m_geometry_dispatch.create_graphics_pipelines ||
+        !m_geometry_dispatch.destroy_pipeline ||
+        !m_begin_pass ||
+        !m_end_pass ||
+        !m_bind_pipeline ||
+        !m_bind_sets ||
+        !m_set_viewport ||
+        !m_set_scissor ||
+        !m_bind_vertices ||
+        !m_bind_indices ||
+        !m_push_constants ||
+        !m_draw_indexed ||
+        !m_draw_indexed_indirect)
         return fail("object velocity Vulkan procedures unavailable");
-    geometry_dispatch_.pipeline_cache = cache;
-    geometry_dispatch_.scene_color = VK_FORMAT_R16G16B16A16_SFLOAT;
-    geometry_dispatch_.scene_depth = depth_format;
+    m_geometry_dispatch.pipeline_cache = cache;
+    m_geometry_dispatch.scene_color = VK_FORMAT_R16G16B16A16_SFLOAT;
+    m_geometry_dispatch.scene_depth = depth_format;
     // Velocity uses the same material and pose slots as the main scene.
-    geometry_dispatch_.deferred_pipelines = std::move(pipelines);
-    owners_.initialize(rhi_commands::deferredDevice(geometry_dispatch_));
-    draw_uniforms_ = draw_uniforms;
-    geometry_dispatch_.buffered_draws = draw_uniforms != nullptr;
-    geometry_dispatch_.cmd_bind_pipeline = bind_pipeline_;
-    geometry_dispatch_.cmd_bind_descriptor_sets = bind_sets_;
-    geometry_dispatch_.cmd_bind_vertex_buffers = bind_vertices_;
-    geometry_dispatch_.cmd_bind_index_buffer = bind_indices_;
-    geometry_dispatch_.cmd_push_constants = push_constants_;
-    extent_ = extent;
+    m_geometry_dispatch.deferred_pipelines = std::move(pipelines);
+    m_owners.initialize(rhi_commands::deferredDevice(m_geometry_dispatch));
+    m_draw_uniforms = draw_uniforms;
+    m_geometry_dispatch.buffered_draws = draw_uniforms != nullptr;
+    m_geometry_dispatch.cmd_bind_pipeline = m_bind_pipeline;
+    m_geometry_dispatch.cmd_bind_descriptor_sets = m_bind_sets;
+    m_geometry_dispatch.cmd_bind_vertex_buffers = m_bind_vertices;
+    m_geometry_dispatch.cmd_bind_index_buffer = m_bind_indices;
+    m_geometry_dispatch.cmd_push_constants = m_push_constants;
+    m_extent = extent;
 
     VkAttachmentDescription attachments[2]{};
     attachments[0].format = VK_FORMAT_R16G16B16A16_SFLOAT;
@@ -161,24 +161,24 @@ bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
     pass_info.pAttachments = attachments;
     pass_info.subpassCount = 1;
     pass_info.pSubpasses = &subpass;
-    pass_info.dependencyCount = order_skinned_ ? 3 : 2;
+    pass_info.dependencyCount = m_order_skinned ? 3 : 2;
     pass_info.pDependencies = dependencies;
-    if (owners_.create(create_pass, device_, pass_info, &pass_) != VK_SUCCESS)
+    if (m_owners.create(create_pass, m_device, pass_info, &m_pass) != VK_SUCCESS)
         return fail("object velocity render pass creation failed");
     for (size_t i = 0; i < velocity_views.size(); ++i)
     {
         const VkImageView views[]{ velocity_views[i], depth_views[i] };
         VkFramebufferCreateInfo info{ VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO };
-        info.renderPass = pass_;
+        info.renderPass = m_pass;
         info.attachmentCount = 2;
         info.pAttachments = views;
         info.width = extent.width;
         info.height = extent.height;
         info.layers = 1;
         VkFramebuffer framebuffer{};
-        if (owners_.create(create_framebuffer, device_, info, &framebuffer) != VK_SUCCESS)
+        if (m_owners.create(create_framebuffer, m_device, info, &framebuffer) != VK_SUCCESS)
             return fail("object velocity framebuffer creation failed");
-        framebuffers_.push_back(framebuffer);
+        m_framebuffers.push_back(framebuffer);
     }
     if (pose_layout && !material_layout)
         return fail("object velocity skinning needs a material layout for descriptor set zero");
@@ -193,50 +193,50 @@ bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
     layout_info.pSetLayouts = layout_info.setLayoutCount ? set_layouts : nullptr;
     layout_info.pushConstantRangeCount = draw_uniforms ? 0 : 1;
     layout_info.pPushConstantRanges = ranges;
-    if (rhi_commands::createLayout(geometry_dispatch_, device_, layout_info, &layout_) != VK_SUCCESS)
+    if (rhi_commands::createLayout(m_geometry_dispatch, m_device, layout_info, &m_layout) != VK_SUCCESS)
         return fail("object velocity pipeline layout creation failed");
     ShaderModule vertex, detail_vertex, skinned_vertex, lod_vertex, particle_velocity_vertex, particle_velocity_fragment, fragment, cutout_fragment,
         transparent_fragment, lod_fragment;
     const ShaderModuleDispatch shader_dispatch{ velocity_procedure<PFN_vkCreateShaderModule>(device, get, "vkCreateShaderModule"),
         velocity_procedure<PFN_vkDestroyShaderModule>(device, get, "vkDestroyShaderModule"), draw_uniforms ? 3u : 0u };
-    if (!vertex.initialize(device_, shader_dispatch, object_velocity_shaders::Vertex, sizeof(object_velocity_shaders::Vertex), error) ||
-        !fragment.initialize(device_, shader_dispatch, object_velocity_shaders::Fragment, sizeof(object_velocity_shaders::Fragment), error) ||
-        !detail_vertex.initialize(device_, shader_dispatch, object_velocity_shaders::DetailVertex, sizeof(object_velocity_shaders::DetailVertex), error))
+    if (!vertex.initialize(m_device, shader_dispatch, object_velocity_shaders::Vertex, sizeof(object_velocity_shaders::Vertex), error) ||
+        !fragment.initialize(m_device, shader_dispatch, object_velocity_shaders::Fragment, sizeof(object_velocity_shaders::Fragment), error) ||
+        !detail_vertex.initialize(m_device, shader_dispatch, object_velocity_shaders::DetailVertex, sizeof(object_velocity_shaders::DetailVertex), error))
     {
         const xr_string reason = "object velocity shader: " + error;
         return fail(reason.c_str());
     }
     if (material_layout &&
-        !cutout_fragment.initialize(device_, shader_dispatch, object_velocity_shaders::CutoutFragment, sizeof(object_velocity_shaders::CutoutFragment), error))
+        !cutout_fragment.initialize(m_device, shader_dispatch, object_velocity_shaders::CutoutFragment, sizeof(object_velocity_shaders::CutoutFragment), error))
     {
         const xr_string reason = "object velocity cutout shader: " + error;
         return fail(reason.c_str());
     }
     if (material_layout &&
         !transparent_fragment
-            .initialize(device_, shader_dispatch, object_velocity_shaders::TransparentFragment, sizeof(object_velocity_shaders::TransparentFragment), error))
+            .initialize(m_device, shader_dispatch, object_velocity_shaders::TransparentFragment, sizeof(object_velocity_shaders::TransparentFragment), error))
     {
         const xr_string reason = "object velocity transparent shader: " + error;
         return fail(reason.c_str());
     }
     if (material_layout &&
-        (!particle_velocity_vertex.initialize(device_, shader_dispatch, object_velocity_shaders::ParticleVelocityVertex,
+        (!particle_velocity_vertex.initialize(m_device, shader_dispatch, object_velocity_shaders::ParticleVelocityVertex,
              sizeof(object_velocity_shaders::ParticleVelocityVertex), error) ||
-            !particle_velocity_fragment.initialize(device_, shader_dispatch, object_velocity_shaders::ParticleVelocityFragment,
+            !particle_velocity_fragment.initialize(m_device, shader_dispatch, object_velocity_shaders::ParticleVelocityFragment,
                 sizeof(object_velocity_shaders::ParticleVelocityFragment), error)))
     {
         const xr_string reason = "object velocity particle shader: " + error;
         return fail(reason.c_str());
     }
     if (material_layout &&
-        (!lod_vertex.initialize(device_, shader_dispatch, object_velocity_shaders::LodVertex, sizeof(object_velocity_shaders::LodVertex), error) ||
-            !lod_fragment.initialize(device_, shader_dispatch, object_velocity_shaders::LodFragment, sizeof(object_velocity_shaders::LodFragment), error)))
+        (!lod_vertex.initialize(m_device, shader_dispatch, object_velocity_shaders::LodVertex, sizeof(object_velocity_shaders::LodVertex), error) ||
+            !lod_fragment.initialize(m_device, shader_dispatch, object_velocity_shaders::LodFragment, sizeof(object_velocity_shaders::LodFragment), error)))
     {
         const xr_string reason = "object velocity LOD shader: " + error;
         return fail(reason.c_str());
     }
     if (pose_layout &&
-        !skinned_vertex.initialize(device_, shader_dispatch, object_velocity_shaders::SkinnedVertex, sizeof(object_velocity_shaders::SkinnedVertex), error))
+        !skinned_vertex.initialize(m_device, shader_dispatch, object_velocity_shaders::SkinnedVertex, sizeof(object_velocity_shaders::SkinnedVertex), error))
     {
         const xr_string reason = "object velocity skinning shader: " + error;
         return fail(reason.c_str());
@@ -295,9 +295,9 @@ bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
     pipeline_info.pDepthStencilState = &depth_state;
     pipeline_info.pColorBlendState = &blend;
     pipeline_info.pDynamicState = &dynamic;
-    pipeline_info.layout = layout_;
-    pipeline_info.renderPass = pass_;
-    if (rhi_commands::createDeferred(geometry_dispatch_, device_, pipeline_info, pipeline_) != VK_SUCCESS)
+    pipeline_info.layout = m_layout;
+    pipeline_info.renderPass = m_pass;
+    if (rhi_commands::createDeferred(m_geometry_dispatch, m_device, pipeline_info, m_pipeline) != VK_SUCCESS)
         return fail("object velocity graphics pipeline creation failed");
     const VkVertexInputBindingDescription detail_bindings[]{
         { 0,    sizeof(LevelVertex),   VK_VERTEX_INPUT_RATE_VERTEX },
@@ -316,16 +316,16 @@ bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
     input.pVertexAttributeDescriptions = detail_attributes;
     input.vertexAttributeDescriptionCount = 7;
     stages[0].module = detail_vertex.handle();
-    if (rhi_commands::createDeferred(geometry_dispatch_, device_, pipeline_info, detail_pipeline_) != VK_SUCCESS)
+    if (rhi_commands::createDeferred(m_geometry_dispatch, m_device, pipeline_info, m_detail_pipeline) != VK_SUCCESS)
         return fail("object velocity detail pipeline creation failed");
     if (material_layout)
     {
         stages[1].module = cutout_fragment.handle();
-        if (rhi_commands::createDeferred(geometry_dispatch_, device_, pipeline_info, detail_cutout_pipeline_) != VK_SUCCESS)
+        if (rhi_commands::createDeferred(m_geometry_dispatch, m_device, pipeline_info, m_detail_cutout_pipeline) != VK_SUCCESS)
             return fail("object velocity detail cutout pipeline creation failed");
         stages[1].module = transparent_fragment.handle();
         depth_state.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
-        if (rhi_commands::createDeferred(geometry_dispatch_, device_, pipeline_info, detail_transparent_pipeline_) != VK_SUCCESS)
+        if (rhi_commands::createDeferred(m_geometry_dispatch, m_device, pipeline_info, m_detail_transparent_pipeline) != VK_SUCCESS)
             return fail("object velocity detail transparent pipeline creation failed");
         depth_state.depthCompareOp = VK_COMPARE_OP_EQUAL;
     }
@@ -336,7 +336,7 @@ bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
     if (material_layout)
     {
         stages[1].module = cutout_fragment.handle();
-        if (rhi_commands::createDeferred(geometry_dispatch_, device_, pipeline_info, cutout_pipeline_) != VK_SUCCESS)
+        if (rhi_commands::createDeferred(m_geometry_dispatch, m_device, pipeline_info, m_cutout_pipeline) != VK_SUCCESS)
             return fail("object velocity cutout pipeline creation failed");
 
         const VkVertexInputBindingDescription particle_bindings[]{
@@ -356,10 +356,10 @@ bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
         input.pVertexAttributeDescriptions = particle_attributes;
         stages[0].module = particle_velocity_vertex.handle();
         stages[1].module = particle_velocity_fragment.handle();
-        if (rhi_commands::createDeferred(geometry_dispatch_, device_, pipeline_info, particle_velocity_pipeline_) != VK_SUCCESS)
+        if (rhi_commands::createDeferred(m_geometry_dispatch, m_device, pipeline_info, m_particle_velocity_pipeline) != VK_SUCCESS)
             return fail("object velocity particle pipeline creation failed");
         depth_state.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
-        if (rhi_commands::createDeferred(geometry_dispatch_, device_, pipeline_info, particle_transparent_velocity_pipeline_) != VK_SUCCESS)
+        if (rhi_commands::createDeferred(m_geometry_dispatch, m_device, pipeline_info, m_particle_transparent_velocity_pipeline) != VK_SUCCESS)
             return fail("object velocity transparent particle pipeline creation failed");
         depth_state.depthCompareOp = VK_COMPARE_OP_EQUAL;
 
@@ -376,7 +376,7 @@ bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
         input.pVertexAttributeDescriptions = lod_attributes;
         stages[0].module = lod_vertex.handle();
         stages[1].module = lod_fragment.handle();
-        if (rhi_commands::createDeferred(geometry_dispatch_, device_, pipeline_info, lod_pipeline_) != VK_SUCCESS)
+        if (rhi_commands::createDeferred(m_geometry_dispatch, m_device, pipeline_info, m_lod_pipeline) != VK_SUCCESS)
             return fail("object velocity LOD graphics pipeline creation failed");
     }
     if (pose_layout)
@@ -394,10 +394,10 @@ bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
         input.pVertexAttributeDescriptions = skin_attributes;
         stages[0].module = skinned_vertex.handle();
         stages[1].module = fragment.handle();
-        if (rhi_commands::createDeferred(geometry_dispatch_, device_, pipeline_info, skinned_pipeline_) != VK_SUCCESS)
+        if (rhi_commands::createDeferred(m_geometry_dispatch, m_device, pipeline_info, m_skinned_pipeline) != VK_SUCCESS)
             return fail("object velocity skinning pipeline creation failed");
         stages[1].module = cutout_fragment.handle();
-        if (rhi_commands::createDeferred(geometry_dispatch_, device_, pipeline_info, skinned_cutout_pipeline_) != VK_SUCCESS)
+        if (rhi_commands::createDeferred(m_geometry_dispatch, m_device, pipeline_info, m_skinned_cutout_pipeline) != VK_SUCCESS)
             return fail("object velocity skinning cutout pipeline creation failed");
     }
     error.clear();
@@ -406,20 +406,20 @@ bool ObjectVelocityPass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get
 
 bool ObjectVelocityPass::begin(const FrameRecordingContext& frame) const
 {
-    if (!ready() || !frame.command_buffer || frame.image_index >= framebuffers_.size() || frame.extent.width != extent_.width || frame.extent.height != extent_.height)
+    if (!ready() || !frame.command_buffer || frame.image_index >= m_framebuffers.size() || frame.extent.width != m_extent.width || frame.extent.height != m_extent.height)
         return false;
     VkRenderPassBeginInfo info{ VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO };
-    info.renderPass = pass_;
-    info.framebuffer = framebuffers_[frame.image_index];
-    info.renderArea.extent = extent_;
-    wrote_skinned_ = false;
-    rhi_commands::beginPass(begin_pass_, frame.command_buffer, &info, VK_SUBPASS_CONTENTS_INLINE, 1, &owners_);
-    const VkViewport viewport{ 0.f, 0.f, float(extent_.width), float(extent_.height), 0.f, 1.f };
+    info.renderPass = m_pass;
+    info.framebuffer = m_framebuffers[frame.image_index];
+    info.renderArea.extent = m_extent;
+    m_wrote_skinned = false;
+    rhi_commands::beginPass(m_begin_pass, frame.command_buffer, &info, VK_SUBPASS_CONTENTS_INLINE, 1, &m_owners);
+    const VkViewport viewport{ 0.f, 0.f, float(m_extent.width), float(m_extent.height), 0.f, 1.f };
     const VkRect2D scissor{
         { 0, 0 },
-        extent_
+        m_extent
     };
-    rhi_commands::rasterRegion(set_viewport_, set_scissor_, frame.command_buffer, &viewport, &scissor);
+    rhi_commands::rasterRegion(m_set_viewport, m_set_scissor, frame.command_buffer, &viewport, &scissor);
     return true;
 }
 
@@ -437,16 +437,16 @@ void ObjectVelocityPass::draw(const FrameRecordingContext& frame, VkBuffer verti
         (!index_count && !indirect) ||
         !current_mvp ||
         !previous_mvp ||
-        (material && !cutout_pipeline_) ||
+        (material && !m_cutout_pipeline) ||
         (indirect && (!indirect_draw_count || indirect_offset % sizeof(VkDrawIndexedIndirectCommand))) ||
         (!indirect && (indirect_offset || indirect_draw_count)))
         return;
-    command_cache_.bind_buffers(geometry_dispatch_, frame, material ? cutout_pipeline_ : pipeline_, layout_, vertices, indices, material, previous_vertices);
+    m_command_cache.bind_buffers(m_geometry_dispatch, frame, material ? m_cutout_pipeline : m_pipeline, m_layout, vertices, indices, material, previous_vertices);
     float matrices[32];
     std::memcpy(matrices, current_mvp, sizeof(float) * 16);
     std::memcpy(matrices + 16, previous_mvp, sizeof(float) * 16);
-    command_cache_
-        .push_draw(geometry_dispatch_, frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(matrices), matrices);
+    m_command_cache
+        .push_draw(m_geometry_dispatch, frame.command_buffer, m_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(matrices), matrices);
     float wind[12]{};
     if (current_wind && previous_wind)
     {
@@ -455,12 +455,12 @@ void ObjectVelocityPass::draw(const FrameRecordingContext& frame, VkBuffer verti
         std::copy_n(current_wind->direction, 2, wind + 8);
         std::copy_n(previous_wind->direction, 2, wind + 10);
     }
-    command_cache_
-        .push_draw(geometry_dispatch_, frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 176, sizeof(wind), wind);
+    m_command_cache
+        .push_draw(m_geometry_dispatch, frame.command_buffer, m_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 176, sizeof(wind), wind);
     if (material)
     {
-        if (material_reader_)
-            material_reader_(material);
+        if (m_material_reader)
+            m_material_reader(material);
 
         struct CutoutParams
         {
@@ -479,23 +479,23 @@ void ObjectVelocityPass::draw(const FrameRecordingContext& frame, VkBuffer verti
             std::memcpy(params.base_u, base_rows, sizeof(float) * 4);
             std::memcpy(params.base_v, base_rows + 4, sizeof(float) * 4);
         }
-        command_cache_.push_draw(geometry_dispatch_, frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 128,
+        m_command_cache.push_draw(m_geometry_dispatch, frame.command_buffer, m_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 128,
             sizeof(params), &params);
     }
-    if (!command_cache_.bind_draw(draw_uniforms_, frame, layout_, 3))
+    if (!m_command_cache.bind_draw(m_draw_uniforms, frame, m_layout, 3))
         return;
     if (indirect)
     {
         for (uint32_t first = 0; first < indirect_draw_count;)
         {
-            const uint32_t count = std::min(indirect_draw_count - first, max_draw_indirect_count_);
-            rhi_commands::indexedIndirect(draw_indexed_indirect_, frame.command_buffer, indirect_commands,
+            const uint32_t count = std::min(indirect_draw_count - first, m_max_draw_indirect_count);
+            rhi_commands::indexedIndirect(m_draw_indexed_indirect, frame.command_buffer, indirect_commands,
                 indirect_offset + VkDeviceSize(first) * sizeof(VkDrawIndexedIndirectCommand), count, sizeof(VkDrawIndexedIndirectCommand));
             first += count;
         }
     }
     else
-        rhi_commands::indexed(draw_indexed_, frame.command_buffer, index_count, 1, first_index, vertex_offset, 0);
+        rhi_commands::indexed(m_draw_indexed, frame.command_buffer, index_count, 1, first_index, vertex_offset, 0);
 }
 
 bool ObjectVelocityPass::draw_details(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices, uint32_t index_count,
@@ -503,7 +503,7 @@ bool ObjectVelocityPass::draw_details(const FrameRecordingContext& frame, VkBuff
     const DetailWindParameters& previous_wind, VkDescriptorSet material, float alpha_ref, const float* base_rows, VkBuffer indirect_commands, bool transparent,
     VkDeviceSize instance_offset) const
 {
-    const auto pipeline = transparent ? detail_transparent_pipeline_ : material ? detail_cutout_pipeline_ : detail_pipeline_;
+    const auto pipeline = transparent ? m_detail_transparent_pipeline : material ? m_detail_cutout_pipeline : m_detail_pipeline;
     if (!pipeline ||
         !frame.command_buffer ||
         !vertices ||
@@ -520,9 +520,9 @@ bool ObjectVelocityPass::draw_details(const FrameRecordingContext& frame, VkBuff
     const auto first_instance = instance_offset / sizeof(DetailInstance);
     if (first_instance > UINT32_MAX - (instance_count - 1))
         return false;
-    if (material && material_reader_)
-        material_reader_(material);
-    command_cache_.bind_buffers(geometry_dispatch_, frame, pipeline, layout_, vertices, indices, material, instances);
+    if (material && m_material_reader)
+        m_material_reader(material);
+    m_command_cache.bind_buffers(m_geometry_dispatch, frame, pipeline, m_layout, vertices, indices, material, instances);
     float data[56]{};
     std::copy_n(current_mvp, 16, data);
     std::copy_n(previous_mvp, 16, data + 16);
@@ -534,13 +534,13 @@ bool ObjectVelocityPass::draw_details(const FrameRecordingContext& frame, VkBuff
     std::copy_n(previous_wind.directions, 4, data + 48);
     data[52] = current_wind.phase;
     data[53] = previous_wind.phase;
-    command_cache_.push_draw(geometry_dispatch_, frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(data), data);
-    if (!command_cache_.bind_draw(draw_uniforms_, frame, layout_, 3))
+    m_command_cache.push_draw(m_geometry_dispatch, frame.command_buffer, m_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(data), data);
+    if (!m_command_cache.bind_draw(m_draw_uniforms, frame, m_layout, 3))
         return false;
     if (indirect_commands)
-        rhi_commands::indexedIndirect(draw_indexed_indirect_, frame.command_buffer, indirect_commands, 0, 1, sizeof(VkDrawIndexedIndirectCommand));
+        rhi_commands::indexedIndirect(m_draw_indexed_indirect, frame.command_buffer, indirect_commands, 0, 1, sizeof(VkDrawIndexedIndirectCommand));
     else
-        rhi_commands::indexed(draw_indexed_, frame.command_buffer, index_count, instance_count, 0, 0, uint32_t(first_instance));
+        rhi_commands::indexed(m_draw_indexed, frame.command_buffer, index_count, instance_count, 0, 0, uint32_t(first_instance));
     return true;
 }
 
@@ -549,7 +549,7 @@ void ObjectVelocityPass::draw_skinned(const FrameRecordingContext& frame, VkBuff
     const float* base_rows) const
 {
     if (!ready() ||
-        !skinned_pipeline_ ||
+        !m_skinned_pipeline ||
         !frame.command_buffer ||
         !vertices ||
         !indices ||
@@ -558,19 +558,19 @@ void ObjectVelocityPass::draw_skinned(const FrameRecordingContext& frame, VkBuff
         !previous_mvp ||
         !current_pose ||
         !previous_pose ||
-        (material && !skinned_cutout_pipeline_))
+        (material && !m_skinned_cutout_pipeline))
         return;
-    command_cache_.bind_buffers(geometry_dispatch_, frame, material ? skinned_cutout_pipeline_ : skinned_pipeline_, layout_, vertices, indices, material);
-    command_cache_.bind_auxiliary_sets(geometry_dispatch_, frame.command_buffer, layout_, VK_NULL_HANDLE, current_pose, previous_pose);
+    m_command_cache.bind_buffers(m_geometry_dispatch, frame, material ? m_skinned_cutout_pipeline : m_skinned_pipeline, m_layout, vertices, indices, material);
+    m_command_cache.bind_auxiliary_sets(m_geometry_dispatch, frame.command_buffer, m_layout, VK_NULL_HANDLE, current_pose, previous_pose);
     float matrices[32];
     std::memcpy(matrices, current_mvp, sizeof(float) * 16);
     std::memcpy(matrices + 16, previous_mvp, sizeof(float) * 16);
-    command_cache_
-        .push_draw(geometry_dispatch_, frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(matrices), matrices);
+    m_command_cache
+        .push_draw(m_geometry_dispatch, frame.command_buffer, m_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(matrices), matrices);
     if (material)
     {
-        if (material_reader_)
-            material_reader_(material);
+        if (m_material_reader)
+            m_material_reader(material);
 
         struct CutoutParams
         {
@@ -589,61 +589,61 @@ void ObjectVelocityPass::draw_skinned(const FrameRecordingContext& frame, VkBuff
             std::memcpy(params.base_u, base_rows, sizeof(float) * 4);
             std::memcpy(params.base_v, base_rows + 4, sizeof(float) * 4);
         }
-        command_cache_.push_draw(geometry_dispatch_, frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 128,
+        m_command_cache.push_draw(m_geometry_dispatch, frame.command_buffer, m_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 128,
             sizeof(params), &params);
     }
-    if (!command_cache_.bind_draw(draw_uniforms_, frame, layout_, 3))
+    if (!m_command_cache.bind_draw(m_draw_uniforms, frame, m_layout, 3))
         return;
-    if (order_skinned_)
+    if (m_order_skinned)
     {
-        if (wrote_skinned_)
+        if (m_wrote_skinned)
         {
             VkMemoryBarrier writes{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
             writes.srcAccessMask = writes.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-            rhi_commands::barriers(order_skinned_, frame.command_buffer, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            rhi_commands::barriers(m_order_skinned, frame.command_buffer, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                 VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_DEPENDENCY_BY_REGION_BIT, 1, &writes, 0, nullptr, 0, nullptr);
         }
-        wrote_skinned_ = true;
+        m_wrote_skinned = true;
     }
-    rhi_commands::indexed(draw_indexed_, frame.command_buffer, index_count, 1, first_index, 0, 0);
+    rhi_commands::indexed(m_draw_indexed, frame.command_buffer, index_count, 1, first_index, 0, 0);
 }
 
 void ObjectVelocityPass::draw_lod(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices, uint32_t index_count, uint32_t first_index,
     const float* mvp, VkDescriptorSet material, float alpha_ref, float lod_blend) const
 {
-    if (!ready() || !lod_pipeline_ || !frame.command_buffer || !vertices || !indices || !index_count || !mvp || !material)
+    if (!ready() || !m_lod_pipeline || !frame.command_buffer || !vertices || !indices || !index_count || !mvp || !material)
         return;
-    if (material_reader_)
-        material_reader_(material);
-    command_cache_.bind_buffers(geometry_dispatch_, frame, lod_pipeline_, layout_, vertices, indices, material);
+    if (m_material_reader)
+        m_material_reader(material);
+    m_command_cache.bind_buffers(m_geometry_dispatch, frame, m_lod_pipeline, m_layout, vertices, indices, material);
     float matrices[32]{};
     std::memcpy(matrices, mvp, sizeof(float) * 16);
     std::memcpy(matrices + 16, mvp, sizeof(float) * 16);
-    command_cache_
-        .push_draw(geometry_dispatch_, frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(matrices), matrices);
+    m_command_cache
+        .push_draw(m_geometry_dispatch, frame.command_buffer, m_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(matrices), matrices);
     const float parameters[]{ alpha_ref, lod_blend };
-    command_cache_.push_draw(geometry_dispatch_, frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 128,
+    m_command_cache.push_draw(m_geometry_dispatch, frame.command_buffer, m_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 128,
         sizeof(parameters), parameters);
-    if (!command_cache_.bind_draw(draw_uniforms_, frame, layout_, 3))
+    if (!m_command_cache.bind_draw(m_draw_uniforms, frame, m_layout, 3))
         return;
-    rhi_commands::indexed(draw_indexed_, frame.command_buffer, index_count, 1, first_index, 0, 0);
+    rhi_commands::indexed(m_draw_indexed, frame.command_buffer, index_count, 1, first_index, 0, 0);
 }
 
 bool ObjectVelocityPass::draw_particle_velocity(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer previous_vertices, VkBuffer indices,
     uint32_t index_count, const float* current_mvp, const float* previous_mvp, VkDescriptorSet material, float alpha_ref, const float* base_rows,
     bool transparent, int32_t vertex_base) const
 {
-    const VkPipeline particle_pipeline = transparent ? particle_transparent_velocity_pipeline_ : particle_velocity_pipeline_;
+    const VkPipeline particle_pipeline = transparent ? m_particle_transparent_velocity_pipeline : m_particle_velocity_pipeline;
     if (!ready() || !particle_pipeline || !frame.command_buffer || !vertices || !previous_vertices || !indices || !index_count || !current_mvp || !previous_mvp || !material)
         return false;
-    if (material_reader_)
-        material_reader_(material);
-    command_cache_.bind_buffers(geometry_dispatch_, frame, particle_pipeline, layout_, vertices, { indices, VK_INDEX_TYPE_UINT32 }, material, previous_vertices);
+    if (m_material_reader)
+        m_material_reader(material);
+    m_command_cache.bind_buffers(m_geometry_dispatch, frame, particle_pipeline, m_layout, vertices, { indices, VK_INDEX_TYPE_UINT32 }, material, previous_vertices);
     float matrices[32];
     std::memcpy(matrices, current_mvp, sizeof(float) * 16);
     std::memcpy(matrices + 16, previous_mvp, sizeof(float) * 16);
-    command_cache_
-        .push_draw(geometry_dispatch_, frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(matrices), matrices);
+    m_command_cache
+        .push_draw(m_geometry_dispatch, frame.command_buffer, m_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(matrices), matrices);
 
     struct CutoutParams
     {
@@ -663,52 +663,52 @@ bool ObjectVelocityPass::draw_particle_velocity(const FrameRecordingContext& fra
         std::memcpy(params.base_u, base_rows, sizeof(float) * 4);
         std::memcpy(params.base_v, base_rows + 4, sizeof(float) * 4);
     }
-    command_cache_
-        .push_draw(geometry_dispatch_, frame.command_buffer, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 128, sizeof(params), &params);
-    if (!command_cache_.bind_draw(draw_uniforms_, frame, layout_, 3))
+    m_command_cache
+        .push_draw(m_geometry_dispatch, frame.command_buffer, m_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 128, sizeof(params), &params);
+    if (!m_command_cache.bind_draw(m_draw_uniforms, frame, m_layout, 3))
         return false;
-    rhi_commands::indexed(draw_indexed_, frame.command_buffer, index_count, 1, 0, vertex_base, 0);
+    rhi_commands::indexed(m_draw_indexed, frame.command_buffer, index_count, 1, 0, vertex_base, 0);
     return true;
 }
 
 void ObjectVelocityPass::end(const FrameRecordingContext& frame) const
 {
     if (ready() && frame.command_buffer)
-        rhi_commands::endPass(end_pass_, frame.command_buffer);
+        rhi_commands::endPass(m_end_pass, frame.command_buffer);
 }
 
 void ObjectVelocityPass::destroy()
 {
-    if (device_)
+    if (m_device)
     {
-        for (auto pipeline : { detail_pipeline_, detail_cutout_pipeline_, detail_transparent_pipeline_, skinned_cutout_pipeline_, skinned_pipeline_,
-                 particle_velocity_pipeline_, particle_transparent_velocity_pipeline_, lod_pipeline_, cutout_pipeline_, pipeline_ })
+        for (auto pipeline : { m_detail_pipeline, m_detail_cutout_pipeline, m_detail_transparent_pipeline, m_skinned_cutout_pipeline, m_skinned_pipeline,
+                 m_particle_velocity_pipeline, m_particle_transparent_velocity_pipeline, m_lod_pipeline, m_cutout_pipeline, m_pipeline })
             if (pipeline)
-                rhi_commands::destroyPipeline(geometry_dispatch_, device_, pipeline);
-        if (layout_)
-            rhi_commands::destroyLayout(geometry_dispatch_, device_, layout_);
-        geometry_dispatch_ = {};
-        for (VkFramebuffer framebuffer : framebuffers_)
-            if (framebuffer && destroy_framebuffer_)
-                owners_.destroyFramebuffer(destroy_framebuffer_, device_, framebuffer);
-        if (pass_ && destroy_pass_)
-            owners_.destroy(destroy_pass_, device_, pass_);
+                rhi_commands::destroyPipeline(m_geometry_dispatch, m_device, pipeline);
+        if (m_layout)
+            rhi_commands::destroyLayout(m_geometry_dispatch, m_device, m_layout);
+        m_geometry_dispatch = {};
+        for (VkFramebuffer framebuffer : m_framebuffers)
+            if (framebuffer && m_destroy_framebuffer)
+                m_owners.destroyFramebuffer(m_destroy_framebuffer, m_device, framebuffer);
+        if (m_pass && m_destroy_pass)
+            m_owners.destroy(m_destroy_pass, m_device, m_pass);
     }
-    device_ = VK_NULL_HANDLE;
-    extent_ = {};
-    max_draw_indirect_count_ = 1;
-    owners_ = {};
-    pass_ = VK_NULL_HANDLE;
-    layout_ = VK_NULL_HANDLE;
-    pipeline_ = VK_NULL_HANDLE;
-    cutout_pipeline_ = VK_NULL_HANDLE;
-    detail_pipeline_ = detail_cutout_pipeline_ = VK_NULL_HANDLE;
-    detail_transparent_pipeline_ = VK_NULL_HANDLE;
-    lod_pipeline_ = VK_NULL_HANDLE;
-    particle_velocity_pipeline_ = VK_NULL_HANDLE;
-    particle_transparent_velocity_pipeline_ = VK_NULL_HANDLE;
-    skinned_pipeline_ = VK_NULL_HANDLE;
-    skinned_cutout_pipeline_ = VK_NULL_HANDLE;
-    framebuffers_.clear();
+    m_device = VK_NULL_HANDLE;
+    m_extent = {};
+    m_max_draw_indirect_count = 1;
+    m_owners = {};
+    m_pass = VK_NULL_HANDLE;
+    m_layout = VK_NULL_HANDLE;
+    m_pipeline = VK_NULL_HANDLE;
+    m_cutout_pipeline = VK_NULL_HANDLE;
+    m_detail_pipeline = m_detail_cutout_pipeline = VK_NULL_HANDLE;
+    m_detail_transparent_pipeline = VK_NULL_HANDLE;
+    m_lod_pipeline = VK_NULL_HANDLE;
+    m_particle_velocity_pipeline = VK_NULL_HANDLE;
+    m_particle_transparent_velocity_pipeline = VK_NULL_HANDLE;
+    m_skinned_pipeline = VK_NULL_HANDLE;
+    m_skinned_cutout_pipeline = VK_NULL_HANDLE;
+    m_framebuffers.clear();
 }
 } // namespace xray::render::vulkan

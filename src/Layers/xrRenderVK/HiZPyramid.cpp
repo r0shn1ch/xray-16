@@ -118,27 +118,27 @@ bool HiZPyramid::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGe
     if ((support.optimalTilingFeatures & (VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) !=
         (VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT))
     {
-        unsupported_format_ = true;
+        m_unsupported_format = true;
         error = "R32F storage and sampling are unavailable for Hi-Z";
         return false;
     }
-    device_ = device;
-    depth_images_ = depth_images;
-    motion_images_ = motion_images;
-    images_ = images;
-    image_pool_ = image_pool;
-    sharing_ = sharing ? *sharing : FrameImageSharing{};
-    memory_ = memory;
-    source_extent_ = scene_extent;
-    extent_ = { half(scene_extent.width), half(scene_extent.height) };
-    for (VkExtent2D size = extent_;; size = { half(size.width), half(size.height) })
+    m_device = device;
+    m_depth_images = depth_images;
+    m_motion_images = motion_images;
+    m_images = images;
+    m_image_pool = image_pool;
+    m_sharing = sharing ? *sharing : FrameImageSharing{};
+    m_memory = memory;
+    m_source_extent = scene_extent;
+    m_extent = { half(scene_extent.width), half(scene_extent.height) };
+    for (VkExtent2D size = m_extent;; size = { half(size.width), half(size.height) })
     {
-        ++levels_;
+        ++m_levels;
         if (size.width == 1 && size.height == 1)
             break;
     }
     auto create_sampler = procedure<PFN_vkCreateSampler>(device, get, "vkCreateSampler");
-    destroy_sampler_ = procedure<PFN_vkDestroySampler>(device, get, "vkDestroySampler");
+    m_destroy_sampler = procedure<PFN_vkDestroySampler>(device, get, "vkDestroySampler");
     auto update_sets = procedure<PFN_vkUpdateDescriptorSets>(device, get, "vkUpdateDescriptorSets");
     const auto fail = [&](pcstr message)
     {
@@ -146,13 +146,13 @@ bool HiZPyramid::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGe
         destroy();
         return false;
     };
-    if (!create_sampler || !destroy_sampler_ || !update_sets)
+    if (!create_sampler || !m_destroy_sampler || !update_sets)
         return fail("Hi-Z compute procedures unavailable");
     VkSamplerCreateInfo sampler{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
     sampler.magFilter = sampler.minFilter = VK_FILTER_NEAREST;
     sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
     sampler.addressModeU = sampler.addressModeV = sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    if (create_sampler(device_, &sampler, nullptr, &sampler_) != VK_SUCCESS)
+    if (create_sampler(m_device, &sampler, nullptr, &m_sampler) != VK_SUCCESS)
         return fail("Hi-Z sampler creation failed");
     const VkDescriptorSetLayoutBinding bindings[]{
         { 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
@@ -163,35 +163,35 @@ bool HiZPyramid::initialize(VkPhysicalDevice physical, VkDevice device, PFN_vkGe
     VkDescriptorSetLayoutCreateInfo set_info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
     set_info.bindingCount = std::size(bindings);
     set_info.pBindings = bindings;
-    const uint32_t set_count = static_cast<uint32_t>(depth_views.size()) * levels_;
-    if (!sets_.initialize(images.compute_device, device_, get, set_info, set_count, sizeof(ReductionOptions)))
+    const uint32_t set_count = static_cast<uint32_t>(depth_views.size()) * m_levels;
+    if (!m_sets.initialize(images.compute_device, m_device, get, set_info, set_count, sizeof(ReductionOptions)))
         return fail("HiZPyramid descriptor allocation failed");
-    if (!pipeline_.initialize(images.compute_device, device_, get, cache, sets_, sizeof(ReductionOptions), hiz_shaders::Build, sizeof(hiz_shaders::Build), error))
+    if (!m_pipeline.initialize(images.compute_device, m_device, get, cache, m_sets, sizeof(ReductionOptions), hiz_shaders::Build, sizeof(hiz_shaders::Build), error))
     {
         destroy();
         return false;
     }
-    if (levels_ > 1)
+    if (m_levels > 1)
     {
         xr_string paired_error;
-        pair_pipeline_.initialize(images.compute_device, device_, get, cache, sets_, sizeof(ReductionOptions), hiz_shaders::BuildPair,
+        m_pair_pipeline.initialize(images.compute_device, m_device, get, cache, m_sets, sizeof(ReductionOptions), hiz_shaders::BuildPair,
             sizeof(hiz_shaders::BuildPair), paired_error);
     }
-    targets_.resize(depth_views.size());
+    m_targets.resize(depth_views.size());
     for (size_t i = 0; i < depth_views.size(); ++i)
     {
-        if (!create_target(targets_[i], error))
+        if (!create_target(m_targets[i], error))
         {
             destroy();
             return false;
         }
-        for (uint32_t mip = 0; mip < levels_; ++mip)
+        for (uint32_t mip = 0; mip < m_levels; ++mip)
         {
-            const VkDescriptorImageInfo input{ sampler_, mip ? targets_[i].mips[mip - 1] : depth_views[i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-            const VkDescriptorImageInfo output{ VK_NULL_HANDLE, targets_[i].mips[mip], VK_IMAGE_LAYOUT_GENERAL };
-            const VkDescriptorImageInfo dynamic_mask{ sampler_, motion_views[i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-            const VkDescriptorImageInfo next_output{ VK_NULL_HANDLE, targets_[i].mips[std::min(mip + 1, levels_ - 1)], VK_IMAGE_LAYOUT_GENERAL };
-            sets_.write(update_sets, i * levels_ + mip,
+            const VkDescriptorImageInfo input{ m_sampler, mip ? m_targets[i].mips[mip - 1] : depth_views[i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+            const VkDescriptorImageInfo output{ VK_NULL_HANDLE, m_targets[i].mips[mip], VK_IMAGE_LAYOUT_GENERAL };
+            const VkDescriptorImageInfo dynamic_mask{ m_sampler, motion_views[i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+            const VkDescriptorImageInfo next_output{ VK_NULL_HANDLE, m_targets[i].mips[std::min(mip + 1, m_levels - 1)], VK_IMAGE_LAYOUT_GENERAL };
+            m_sets.write(update_sets, i * m_levels + mip,
                 {
                     { 0, input },
                     { 1, output, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE },
@@ -209,33 +209,33 @@ bool HiZPyramid::create_target(Target& target, xr_string& error)
     VkImageCreateInfo image{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
     image.imageType = VK_IMAGE_TYPE_2D;
     image.format = VK_FORMAT_R32_SFLOAT;
-    image.extent = { extent_.width, extent_.height, 1 };
-    image.mipLevels = levels_;
+    image.extent = { m_extent.width, m_extent.height, 1 };
+    image.mipLevels = m_levels;
     image.arrayLayers = 1;
     image.samples = VK_SAMPLE_COUNT_1_BIT;
     image.tiling = VK_IMAGE_TILING_OPTIMAL;
     image.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    sharing_.apply(image);
-    if (image_pool_)
+    m_sharing.apply(image);
+    if (m_image_pool)
     {
-        if (!image_pool_->acquire(image, target.image, error, ImageOwner::History))
+        if (!m_image_pool->acquire(image, target.image, error, ImageOwner::History))
         {
             error = "Hi-Z image: " + error;
             return false;
         }
     }
-    else if (images_.create_image(device_, &image, nullptr, &target.image) != VK_SUCCESS)
+    else if (m_images.create_image(m_device, &image, nullptr, &target.image) != VK_SUCCESS)
     {
         error = "Hi-Z image creation failed";
         return false;
     }
-    if (!image_pool_)
+    if (!m_image_pool)
     {
         VkMemoryRequirements requirements{};
-        images_.get_image_memory_requirements(device_, target.image, &requirements);
+        m_images.get_image_memory_requirements(m_device, target.image, &requirements);
         uint32_t type = UINT32_MAX;
-        for (uint32_t i = 0; i < memory_.memoryTypeCount; ++i)
-            if ((requirements.memoryTypeBits & (1u << i)) && (memory_.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
+        for (uint32_t i = 0; i < m_memory.memoryTypeCount; ++i)
+            if ((requirements.memoryTypeBits & (1u << i)) && (m_memory.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
             {
                 type = i;
                 break;
@@ -248,8 +248,8 @@ bool HiZPyramid::create_target(Target& target, xr_string& error)
         VkMemoryAllocateInfo allocation{ VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
         allocation.allocationSize = requirements.size;
         allocation.memoryTypeIndex = type;
-        if (images_.allocate_memory(device_, &allocation, nullptr, &target.memory) != VK_SUCCESS ||
-            images_.bind_image_memory(device_, target.image, target.memory, 0) != VK_SUCCESS)
+        if (m_images.allocate_memory(m_device, &allocation, nullptr, &target.memory) != VK_SUCCESS ||
+            m_images.bind_image_memory(m_device, target.image, target.memory, 0) != VK_SUCCESS)
         {
             error = "Hi-Z image memory allocation failed";
             return false;
@@ -260,19 +260,19 @@ bool HiZPyramid::create_target(Target& target, xr_string& error)
     view.viewType = VK_IMAGE_VIEW_TYPE_2D;
     view.format = VK_FORMAT_R32_SFLOAT;
     view.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    view.subresourceRange.levelCount = levels_;
+    view.subresourceRange.levelCount = m_levels;
     view.subresourceRange.layerCount = 1;
-    if (images_.create_image_view(device_, &view, nullptr, &target.view) != VK_SUCCESS)
+    if (m_images.create_image_view(m_device, &view, nullptr, &target.view) != VK_SUCCESS)
     {
         error = "Hi-Z full image view creation failed";
         return false;
     }
     view.subresourceRange.levelCount = 1;
-    for (uint32_t mip = 0; mip < levels_; ++mip)
+    for (uint32_t mip = 0; mip < m_levels; ++mip)
     {
         view.subresourceRange.baseMipLevel = mip;
         VkImageView single{};
-        if (images_.create_image_view(device_, &view, nullptr, &single) != VK_SUCCESS)
+        if (m_images.create_image_view(m_device, &view, nullptr, &single) != VK_SUCCESS)
         {
             error = "Hi-Z mip view creation failed";
             return false;
@@ -284,29 +284,29 @@ bool HiZPyramid::create_target(Target& target, xr_string& error)
 
 bool HiZPyramid::record(const FrameRecordingContext& frame, bool reject_dynamic_occluders, bool pair_reduction, const HiZExclusions* exclusions)
 {
-    pending_image_index_ = UINT32_MAX;
-    recorded_dispatches_ = 0;
-    if (!ready() || !frame.command_buffer || frame.image_index >= targets_.size())
+    m_pending_image_index = UINT32_MAX;
+    m_recorded_dispatches = 0;
+    if (!ready() || !frame.command_buffer || frame.image_index >= m_targets.size())
         return false;
     ReductionOptions options{};
     options.dynamic = reject_dynamic_occluders;
     if (exclusions)
     {
-        if (exclusions->unknown || !exclusions->pending_particles.empty() || exclusions->width != source_extent_.width || exclusions->height != source_extent_.height)
+        if (exclusions->unknown || !exclusions->pending_particles.empty() || exclusions->width != m_source_extent.width || exclusions->height != m_source_extent.height)
             return false;
         for (const auto& rect : exclusions->rectangles)
         {
-            if (rect[0] >= rect[2] || rect[1] >= rect[3] || rect[2] > source_extent_.width || rect[3] > source_extent_.height)
+            if (rect[0] >= rect[2] || rect[1] >= rect[3] || rect[2] > m_source_extent.width || rect[3] > m_source_extent.height)
                 return false;
             options.include(rect);
         }
     }
-    Target& target = targets_[frame.image_index];
+    Target& target = m_targets[frame.image_index];
     const bool use_generated_compute = frame.compute_command_buffer &&
         frame.submission_graph &&
-        frame.compute_submission_pass != FrameSubmissionGraph::InvalidPass &&
-        frame.graphics_prepass_pass != FrameSubmissionGraph::InvalidPass &&
-        frame.graphics_continuation_pass != FrameSubmissionGraph::InvalidPass &&
+        frame.compute_submission_pass != FrameSubmissionGraph::INVALID_PASS &&
+        frame.graphics_prepass_pass != FrameSubmissionGraph::INVALID_PASS &&
+        frame.graphics_continuation_pass != FrameSubmissionGraph::INVALID_PASS &&
         frame.request_submission_command_buffer;
     const FrameSubmissionGraph::Queue compute_queue = use_generated_compute ? FrameSubmissionGraph::Queue::Compute : frame.command_queue;
     // The per-pass graphics query pool uses the graphics timestamp domain.
@@ -315,22 +315,22 @@ bool HiZPyramid::record(const FrameRecordingContext& frame, bool reject_dynamic_
     xr_string error;
     ImageStateTracker states;
     const VkImageSubresourceRange depth_range{ VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1 };
-    if (!states.register_image(depth_images_[frame.image_index], depth_range, ImageUse::SampledGraphicsCompute, error))
+    if (!states.register_image(m_depth_images[frame.image_index], depth_range, ImageUse::SampledGraphicsCompute, error))
         return false;
     const VkImageSubresourceRange motion_range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    if (reject_dynamic_occluders && !states.register_image(motion_images_[frame.image_index], motion_range, ImageUse::SampledGraphicsCompute, error))
+    if (reject_dynamic_occluders && !states.register_image(m_motion_images[frame.image_index], motion_range, ImageUse::SampledGraphicsCompute, error))
         return false;
-    const VkImageSubresourceRange whole{ VK_IMAGE_ASPECT_COLOR_BIT, 0, levels_, 0, 1 };
+    const VkImageSubresourceRange whole{ VK_IMAGE_ASPECT_COLOR_BIT, 0, m_levels, 0, 1 };
     if (!states.register_image(target.image, whole, target.initialized ? final_output_use : ImageUse::Undefined, error))
         return false;
     FrameImageGraph graph(compute_queue);
     FrameImageGraph::Resource depth;
-    if (!graph.import_image(depth_images_[frame.image_index], depth_range, depth, error, FrameSubmissionGraph::Queue::Graphics, 0, sharing_.mode,
-            sharing_.queue_families, ImageUse::SampledGraphicsCompute, frame.graphics_prepass_pass))
+    if (!graph.import_image(m_depth_images[frame.image_index], depth_range, depth, error, FrameSubmissionGraph::Queue::Graphics, 0, m_sharing.mode,
+            m_sharing.queue_families, ImageUse::SampledGraphicsCompute, frame.graphics_prepass_pass))
         return false;
     FrameImageGraph::Resource motion;
-    if (!graph.import_image(motion_images_[frame.image_index], motion_range, motion, error, FrameSubmissionGraph::Queue::Graphics, 0, sharing_.mode,
-            sharing_.queue_families, ImageUse::SampledGraphicsCompute, frame.geometry_motion_submission_pass))
+    if (!graph.import_image(m_motion_images[frame.image_index], motion_range, motion, error, FrameSubmissionGraph::Queue::Graphics, 0, m_sharing.mode,
+            m_sharing.queue_families, ImageUse::SampledGraphicsCompute, frame.geometry_motion_submission_pass))
         return false;
     const uint64_t previous_submission = target.initialized ? frame.previous_graphics_submission : 0;
     // FrameContext waits the acquired swapchain image's fence before this
@@ -338,20 +338,20 @@ bool HiZPyramid::record(const FrameRecordingContext& frame, bool reject_dynamic_
     // fence has already completed the previous graphics continuation, which
     // itself waits for this target's compute producer.
     xr_vector<FrameImageGraph::Resource> mips;
-    mips.reserve(levels_);
-    for (uint32_t mip = 0; mip < levels_; ++mip)
+    mips.reserve(m_levels);
+    for (uint32_t mip = 0; mip < m_levels; ++mip)
     {
         const VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, mip, 1, 0, 1 };
         FrameImageGraph::Resource resource;
         if (!graph.import_image(target.image, range, resource, error, target.initialized ? FrameSubmissionGraph::Queue::Graphics : compute_queue,
-                previous_submission, sharing_.mode, sharing_.queue_families, target.initialized ? final_output_use : ImageUse::Undefined))
+                previous_submission, m_sharing.mode, m_sharing.queue_families, target.initialized ? final_output_use : ImageUse::Undefined))
             return false;
         mips.push_back(resource);
     }
-    VkExtent2D size = extent_;
-    for (uint32_t mip = 0; mip < levels_;)
+    VkExtent2D size = m_extent;
+    for (uint32_t mip = 0; mip < m_levels;)
     {
-        const bool pair = pair_reduction && pair_pipeline_ && mip + 1 < levels_;
+        const bool pair = pair_reduction && m_pair_pipeline && mip + 1 < m_levels;
         const uint32_t outputs = pair ? 2 : 1;
         const auto build = graph.add_command_pass("Hi-Z reduction", compute_queue,
             [&, mip, size, pair, outputs](VkCommandBuffer command)
@@ -359,10 +359,10 @@ bool HiZPyramid::record(const FrameRecordingContext& frame, bool reject_dynamic_
                 if (sample_graphics && !mip)
                     frame.mark_pass(FrameRecordingContext::SampledPass::HiZ, 0, command);
                 const ReductionOptions empty{};
-                (pair ? pair_pipeline_ : pipeline_)
-                    .record(command, sets_.binding(frame.image_index * levels_ + mip), mip ? &empty : &options, (size.width + 7) / 8, (size.height + 7) / 8);
-                ++recorded_dispatches_;
-                if (sample_graphics && mip + outputs == levels_)
+                (pair ? m_pair_pipeline : m_pipeline)
+                    .record(command, m_sets.binding(frame.image_index * m_levels + mip), mip ? &empty : &options, (size.width + 7) / 8, (size.height + 7) / 8);
+                ++m_recorded_dispatches;
+                if (sample_graphics && mip + outputs == m_levels)
                     frame.mark_pass(FrameRecordingContext::SampledPass::HiZ, 1, command);
             });
         if (!graph.read(build, mip ? mips[mip - 1] : depth, ImageUse::ComputeSampled, error))
@@ -402,87 +402,87 @@ bool HiZPyramid::record(const FrameRecordingContext& frame, bool reject_dynamic_
         for (const FrameImageGraph::QueueGroup& group : groups)
         {
             VkCommandBuffer command = VK_NULL_HANDLE;
-            if (group.submission == FrameSubmissionGraph::InvalidPass || !frame.request_submission_command_buffer(group.submission, group.queue, command, error))
+            if (group.submission == FrameSubmissionGraph::INVALID_PASS || !frame.request_submission_command_buffer(group.submission, group.queue, command, error))
                 return false;
-            if (!graph.execute_group(group, command, states, execution, { images_.cmd_pipeline_barrier }, error, frame.compute_queue_flags,
+            if (!graph.execute_group(group, command, states, execution, { m_images.cmd_pipeline_barrier }, error, frame.compute_queue_flags,
                     frame.semaphore_handoff))
                 return false;
         }
     }
-    else if (!graph.execute(frame.command_buffer, states, { images_.cmd_pipeline_barrier }, error, frame.command_queue_flags, frame.semaphore_handoff,
+    else if (!graph.execute(frame.command_buffer, states, { m_images.cmd_pipeline_barrier }, error, frame.command_queue_flags, frame.semaphore_handoff,
                  frame.command_queue))
         return false;
-    pending_image_index_ = frame.image_index;
-    pending_dynamic_safe_ = reject_dynamic_occluders;
+    m_pending_image_index = frame.image_index;
+    m_pending_dynamic_safe = reject_dynamic_occluders;
     return true;
 }
 
 void HiZPyramid::commit_history(bool dynamic_mask_recorded)
 {
-    if (pending_image_index_ >= targets_.size())
+    if (m_pending_image_index >= m_targets.size())
     {
         // The camera history can advance even when no depth pyramid was recorded.
         reset_history();
         return;
     }
-    targets_[pending_image_index_].initialized = true;
-    last_image_index_ = pending_image_index_;
-    pending_image_index_ = UINT32_MAX;
-    history_valid_ = true;
-    last_dynamic_safe_ = pending_dynamic_safe_ && dynamic_mask_recorded;
+    m_targets[m_pending_image_index].initialized = true;
+    m_last_image_index = m_pending_image_index;
+    m_pending_image_index = UINT32_MAX;
+    m_history_valid = true;
+    m_last_dynamic_safe = m_pending_dynamic_safe && dynamic_mask_recorded;
 }
 
 VkImageView HiZPyramid::view(uint32_t index) const
 {
-    return index < targets_.size() ? targets_[index].view : VK_NULL_HANDLE;
+    return index < m_targets.size() ? m_targets[index].view : VK_NULL_HANDLE;
 }
 
 VkImage HiZPyramid::image(uint32_t index) const
 {
-    return index < targets_.size() ? targets_[index].image : VK_NULL_HANDLE;
+    return index < m_targets.size() ? m_targets[index].image : VK_NULL_HANDLE;
 }
 
 void HiZPyramid::destroy()
 {
-    unsupported_format_ = false;
-    if (device_)
+    m_unsupported_format = false;
+    if (m_device)
     {
-        for (Target& target : targets_)
+        for (Target& target : m_targets)
         {
-            if (images_.destroy_image_view)
+            if (m_images.destroy_image_view)
             {
                 for (VkImageView mip : target.mips)
                     if (mip)
-                        images_.destroy_image_view(device_, mip, nullptr);
+                        m_images.destroy_image_view(m_device, mip, nullptr);
                 if (target.view)
-                    images_.destroy_image_view(device_, target.view, nullptr);
+                    m_images.destroy_image_view(m_device, target.view, nullptr);
             }
             if (target.image)
             {
-                if (image_pool_)
-                    image_pool_->release(target.image);
-                else if (images_.destroy_image)
-                    images_.destroy_image(device_, target.image, nullptr);
+                if (m_image_pool)
+                    m_image_pool->release(target.image);
+                else if (m_images.destroy_image)
+                    m_images.destroy_image(m_device, target.image, nullptr);
             }
-            if (target.memory && images_.free_memory)
-                images_.free_memory(device_, target.memory, nullptr);
+            if (target.memory && m_images.free_memory)
+                m_images.free_memory(m_device, target.memory, nullptr);
         }
-        pipeline_.destroy();
-        pair_pipeline_.destroy();
-        sets_.clear();
-        if (sampler_ && destroy_sampler_)
-            destroy_sampler_(device_, sampler_, nullptr);
+        m_pipeline.destroy();
+        m_pair_pipeline.destroy();
+        m_sets.clear();
+        if (m_sampler && m_destroy_sampler)
+            m_destroy_sampler(m_device, m_sampler, nullptr);
     }
-    targets_.clear();
-    depth_images_.clear();
-    motion_images_.clear();
+    m_targets.clear();
+    m_depth_images.clear();
+    m_motion_images.clear();
     reset_history();
-    device_ = VK_NULL_HANDLE;
-    extent_ = {};
-    levels_ = 0;
-    sampler_ = VK_NULL_HANDLE;
-    recorded_dispatches_ = 0;
-    image_pool_ = nullptr;
-    sharing_ = {};
+    m_device = VK_NULL_HANDLE;
+    m_extent = {};
+    m_levels = 0;
+    m_sampler = VK_NULL_HANDLE;
+    m_recorded_dispatches = 0;
+    m_image_pool = nullptr;
+    m_sharing = {};
 }
 } // namespace xray::render::vulkan

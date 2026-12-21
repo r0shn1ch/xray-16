@@ -16,7 +16,7 @@ void VulkanLensFlareRender::Copy(ILensFlareRender& source)
     // CLensFlare owns the flare descriptors. The renderer stores only the
     // device; individual VulkanFlareRender::Copy calls reacquire texture leases.
     const auto& other = static_cast<VulkanLensFlareRender&>(source);
-    R_ASSERT2(&other.device_ == &device_, "lens flare renderer belongs to another Vulkan device");
+    R_ASSERT2(&other.m_device == &m_device, "lens flare renderer belongs to another Vulkan device");
 }
 
 void VulkanLensFlareRender::OnDeviceCreate()
@@ -33,7 +33,7 @@ void VulkanFlareRender::Copy(IFlareRender& source)
 {
     if (&source == this) return;
     const auto& other = static_cast<VulkanFlareRender&>(source);
-    const xr_string name = other.texture_name_;
+    const xr_string name = other.m_texture_name;
     DestroyShader();
     CreateShader(nullptr, name.c_str());
 }
@@ -42,18 +42,18 @@ void VulkanFlareRender::CreateShader(LPCSTR, LPCSTR texture)
 {
     DestroyShader();
     if (!texture || !*texture) return;
-    texture_name_ = texture;
+    m_texture_name = texture;
     xr_string error;
-    if (!device_.textures().ui(texture_name_, device_.ui_pass(), texture_set_, error))
+    if (!m_device.textures().ui(m_texture_name, m_device.ui_pass(), m_texture_set, error))
         Msg("! [renderer-vulkan] flare texture '%s': %s", texture, error.c_str());
 }
 
 void VulkanFlareRender::DestroyShader()
 {
-    if (texture_set_)
-        device_.textures().release_ui(texture_set_, device_.ui_pass());
-    texture_set_ = VK_NULL_HANDLE;
-    texture_name_.clear();
+    if (m_texture_set)
+        m_device.textures().release_ui(m_texture_set, m_device.ui_pass());
+    m_texture_set = VK_NULL_HANDLE;
+    m_texture_name.clear();
 }
 
 void VulkanLensFlareRender::draw(const Fvector& center, const Fvector& axis_x,
@@ -72,7 +72,7 @@ void VulkanLensFlareRender::draw(const Fvector& center, const Fvector& axis_x,
     corners[1].add(center, x).add(y);
     corners[2].sub(center, x).sub(y);
     corners[3].sub(center, x).add(y);
-    auto& ui = device_.ui();
+    auto& ui = m_device.ui();
     ui.SetTextureDescriptor(texture);
     ui.CacheSetXformWorld(Fidentity);
     ui.CacheSetCullMode(IUIRender::cmNONE);

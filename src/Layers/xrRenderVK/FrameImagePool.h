@@ -60,12 +60,12 @@ public:
 
     nvrhi::IDevice* nvrhi_device() const
     {
-        return nvrhi_device_.Get();
+        return m_nvrhi_device.Get();
     }
 
     bool initialized() const
     {
-        return device_ != VK_NULL_HANDLE;
+        return m_device != VK_NULL_HANDLE;
     }
 
     bool acquire(const VkImageCreateInfo& info, VkImage& image, xr_string& error, ImageOwner owner = ImageOwner::Frame);
@@ -76,7 +76,7 @@ public:
 
     VkDeviceSize allocation_bytes(VkImage image) const
     {
-        for (const auto& entry : entries_)
+        for (const auto& entry : m_entries)
             if (entry.in_use && entry.image == image)
                 return entry.allocation;
         return 0;
@@ -142,14 +142,14 @@ private:
     static Descriptor describe(const VkImageCreateInfo& info);
     void destroy(Entry& entry);
 
-    VkDevice device_{};
-    VkPhysicalDeviceMemoryProperties memory_{};
-    FrameImagePoolDispatch vk_{};
-    nvrhi::vulkan::DeviceHandle nvrhi_device_;
-    xr_vector<Entry> entries_;
-    mutable FrameMemoryUsage usage_{};
-    mutable bool usage_dirty_{ true };
-    uint64_t frame_{};
-    static constexpr uint64_t EvictAfterFrames = 4;
+    VkDevice m_device{};
+    VkPhysicalDeviceMemoryProperties m_memory{};
+    FrameImagePoolDispatch m_vk{};
+    nvrhi::vulkan::DeviceHandle m_nvrhi_device;
+    xr_vector<Entry> m_entries;
+    mutable FrameMemoryUsage m_usage{};
+    mutable bool m_usage_dirty{ true };
+    uint64_t m_frame{};
+    static constexpr uint64_t EVICT_AFTER_FRAMES = 4;
 };
 } // namespace xray::render::vulkan

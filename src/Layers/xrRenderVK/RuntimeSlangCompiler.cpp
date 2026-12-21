@@ -74,7 +74,7 @@ bool normalize_shader_path(const xr_string& path, xr_string& normalized)
 class GameShaderFileSystem final : public ISlangFileSystem
 {
 public:
-    GameShaderFileSystem(GameShaderResources::Source source, xr_string parent) : source_(std::move(source)), parent_(std::move(parent)) {}
+    GameShaderFileSystem(GameShaderResources::Source source, xr_string parent) : m_source(std::move(source)), m_parent(std::move(parent)) {}
 
     SLANG_NO_THROW SlangResult SLANG_MCALL queryInterface(SlangUUID const& uuid, void** outObject) override
     {
@@ -92,12 +92,12 @@ public:
 
     SLANG_NO_THROW uint32_t SLANG_MCALL addRef() override
     {
-        return ++references_;
+        return ++m_references;
     }
 
     SLANG_NO_THROW uint32_t SLANG_MCALL release() override
     {
-        const uint32_t count = --references_;
+        const uint32_t count = --m_references;
         if (!count)
             delete this;
         return count;
@@ -122,14 +122,14 @@ public:
 
         xr_vector<uint8_t> bytes;
         xr_string reason;
-        const bool already_parented = !parent_.empty() && (requested == parent_ || requested.compare(0, parent_.size() + 1, parent_ + "/") == 0);
+        const bool already_parented = !m_parent.empty() && (requested == m_parent || requested.compare(0, m_parent.size() + 1, m_parent + "/") == 0);
         bool loaded = false;
-        if (!already_parented && !parent_.empty())
+        if (!already_parented && !m_parent.empty())
         {
             xr_string relative_to_shader;
-            if (normalize_shader_path(parent_ + "/" + requested, relative_to_shader) && relative_to_shader != requested)
+            if (normalize_shader_path(m_parent + "/" + requested, relative_to_shader) && relative_to_shader != requested)
             {
-                loaded = source_(relative_to_shader, bytes, reason);
+                loaded = m_source(relative_to_shader, bytes, reason);
             }
         }
         // Quoted HLSL includes resolve beside the including shader before the
@@ -138,7 +138,7 @@ public:
         if (!loaded)
         {
             bytes.clear();
-            loaded = source_(requested, bytes, reason);
+            loaded = m_source(requested, bytes, reason);
         }
         if (!loaded)
             return SLANG_E_NOT_FOUND;
@@ -149,9 +149,9 @@ public:
 
 private:
     ~GameShaderFileSystem() = default;
-    std::atomic<uint32_t> references_{ 1 };
-    GameShaderResources::Source source_;
-    xr_string parent_;
+    std::atomic<uint32_t> m_references{ 1 };
+    GameShaderResources::Source m_source;
+    xr_string m_parent;
 };
 
 SlangStage slang_stage(GameShaderStage stage)
@@ -201,7 +201,7 @@ struct RuntimeSlangCompiler::Impl
 };
 
 RuntimeSlangCompiler::RuntimeSlangCompiler(uint32_t api_version)
-    : impl_(xr_make_unique<Impl>()), profile_(api_version < VK_API_VERSION_1_1 ? "spirv_1_0" : "spirv_1_3")
+    : m_impl(xr_make_unique<Impl>()), m_profile(api_version < VK_API_VERSION_1_1 ? "spirv_1_0" : "spirv_1_3")
 {}
 
 RuntimeSlangCompiler::~RuntimeSlangCompiler() = default;
@@ -261,8 +261,8 @@ bool RuntimeSlangCompiler::compile(const xr_string& path, GameShaderStage stage,
     }
     xr_string source_text(source_bytes.begin(), source_bytes.end());
 
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    if (!impl_->global_session && SLANG_FAILED(slang::createGlobalSession(impl_->global_session.writeRef())))
+    std::lock_guard<std::mutex> lock(m_impl->mutex);
+    if (!m_impl->global_session && SLANG_FAILED(slang::createGlobalSession(m_impl->global_session.writeRef())))
     {
         error = "Slang could not create its global session";
         return false;
@@ -340,10 +340,10 @@ bool RuntimeSlangCompiler::compile(const xr_string& path, GameShaderStage stage,
     };
     slang::TargetDesc target{};
     target.format = SLANG_SPIRV;
-    target.profile = impl_->global_session->findProfile(profile_);
+    target.profile = m_impl->global_session->findProfile(m_profile);
     if (target.profile == SLANG_PROFILE_UNKNOWN)
     {
-        error = xr_string("Unsupported Slang profile: ") + profile_;
+        error = xr_string("Unsupported Slang profile: ") + m_profile;
         return false;
     }
     target.compilerOptionEntries = target_options;
@@ -357,7 +357,7 @@ bool RuntimeSlangCompiler::compile(const xr_string& path, GameShaderStage stage,
     description.compilerOptionEntries = session_options.data();
     description.compilerOptionEntryCount = static_cast<uint32_t>(session_options.size());
     Slang::ComPtr<slang::ISession> session;
-    if (SLANG_FAILED(impl_->global_session->createSession(description, session.writeRef())))
+    if (SLANG_FAILED(m_impl->global_session->createSession(description, session.writeRef())))
     {
         error = "Slang could not create a SPIR-V compilation session";
         return false;

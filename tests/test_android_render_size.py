@@ -80,7 +80,7 @@ def vulkan_fixture(source):
 #include "AndroidRenderSize.h"
 struct VkExtent2D { uint32_t width, height; };
 struct { const char* Params; } Core{};
-uint32_t render_scale_percent = 50;
+uint32_t g_render_scale_percent = 50;
 uint32_t effective_spatial_upscaler() { return 2; }
 ''' + source[start:end] + source[android_start:android_end] + r'''
 int main() {
@@ -92,18 +92,18 @@ int main() {
     scene = android_scene_extent(display);
     assert(scene.width == 1800 && scene.height == 810);
     Core.Params = "-android-render-width 1200 -android-render-height 540 -android-render-auto";
-    render_scale_percent = 75;
+    g_render_scale_percent = 75;
     scene = android_scene_extent(display);
     assert(scene.width == 1800 && scene.height == 810);
-    render_scale_percent = 100;
+    g_render_scale_percent = 100;
     scene = android_scene_extent(display);
     assert(scene.width == 2400 && scene.height == 1080);
-    render_scale_percent = 0;
+    g_render_scale_percent = 0;
     scene = android_scene_extent(display);
     assert(scene.width == 1200 && scene.height == 540);
 
     // The same launcher selection follows the surface after a display resize.
-    render_scale_percent = 50;
+    g_render_scale_percent = 50;
     Core.Params = "-android-render-scale 75";
     assert(android_render_size_requested(Core.Params) && !android_render_size_is_auto(Core.Params));
     scene = android_scene_extent({2712, 1220});
@@ -118,10 +118,10 @@ int main() {
     assert(scene.width == 2401 && scene.height == 1081);
     Core.Params = "-android-render-scale 50 -android-render-auto";
     assert(android_render_size_requested(Core.Params) && android_render_size_is_auto(Core.Params));
-    render_scale_percent = 75;
+    g_render_scale_percent = 75;
     scene = android_scene_extent(display);
     assert(scene.width == 1800 && scene.height == 810);
-    render_scale_percent = 0;
+    g_render_scale_percent = 0;
     scene = android_scene_extent(display);
     assert(scene.width == 1200 && scene.height == 540);
 }

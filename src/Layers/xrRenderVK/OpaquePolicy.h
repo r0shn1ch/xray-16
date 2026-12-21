@@ -27,20 +27,20 @@ struct OpaqueCost
 // Keep separate decisions for small and large views of the same level.
 class OpaquePolicy
 {
-    static constexpr unsigned Pairs = 5;
+    static constexpr unsigned PAIRS = 5;
 
     struct Band
     {
-        std::array<double, Pairs> savings{};
+        std::array<double, PAIRS> savings{};
         unsigned pairs{}, next{}, until_probe{};
         uint32_t baseline_draws{};
         double baseline{};
         bool parallel{};
     };
 
-    std::array<Band, 32> bands_{};
-    uint64_t revision_{};
-    uint32_t previous_{};
+    std::array<Band, 32> m_bands{};
+    uint64_t m_revision{};
+    uint32_t m_previous{};
 
     static unsigned band(uint32_t draws)
     {
@@ -53,34 +53,34 @@ class OpaquePolicy
 public:
     uint32_t split() const
     {
-        return previous_ / 2;
+        return m_previous / 2;
     }
 
     bool choose(uint64_t revision, size_t workers)
     {
-        if (revision_ != revision)
+        if (m_revision != revision)
         {
             *this = {};
-            revision_ = revision;
+            m_revision = revision;
         }
         // Two recordings must at least amortize their begin/end and execute
         // commands, even before accounting for task scheduling.
-        if (workers < 2 || previous_ <= 2 * 2 + 1)
+        if (workers < 2 || m_previous <= 2 * 2 + 1)
             return false;
-        const auto& b = bands_[band(previous_)];
-        if (b.pairs < Pairs)
+        const auto& b = m_bands[band(m_previous)];
+        if (b.pairs < PAIRS)
             return b.baseline_draws != 0;
         return b.parallel && (b.until_probe || b.baseline_draws);
     }
 
     void observe(uint32_t draws, bool attempted, bool executed, const OpaqueCost& cost)
     {
-        const auto old = previous_;
-        previous_ = draws;
+        const auto old = m_previous;
+        m_previous = draws;
         if (!draws || cost.total <= 0)
             return;
-        auto& b = bands_[band(draws)];
-        if (b.pairs == Pairs)
+        auto& b = m_bands[band(draws)];
+        if (b.pairs == PAIRS)
         {
             if (!b.parallel)
                 return;
@@ -114,24 +114,24 @@ public:
         const double serial = b.baseline * draws;
         const bool useful = executed && cost.jobs >= 2 && serial * overlap > cost.assembly && cost.wait + cost.assembly < serial;
         b.savings[b.next] = useful ? b.baseline - cost.total / draws : -b.baseline;
-        b.next = (b.next + 1) % Pairs;
-        if (b.pairs < Pairs)
+        b.next = (b.next + 1) % PAIRS;
+        if (b.pairs < PAIRS)
             ++b.pairs;
         b.baseline_draws = 0;
-        if (b.pairs == Pairs)
+        if (b.pairs == PAIRS)
         {
             auto ordered = b.savings;
             std::sort(ordered.begin(), ordered.end());
             // Require a saving at the lower quartile, tolerating one
             // scheduling outlier without locking in a noisy startup win.
-            b.parallel = ordered[Pairs / 4] > 0;
-            b.until_probe = Pairs * Pairs;
+            b.parallel = ordered[PAIRS / 4] > 0;
+            b.until_probe = PAIRS * PAIRS;
         }
     }
 
     bool calibrated() const
     {
-        return bands_[band(previous_)].pairs == Pairs;
+        return m_bands[band(m_previous)].pairs == PAIRS;
     }
 };
 } // namespace xray::render::vulkan

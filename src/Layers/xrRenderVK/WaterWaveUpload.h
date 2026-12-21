@@ -9,12 +9,12 @@ namespace xray::render::vulkan
 // Vulkan's minimum uniform buffer range, including both elevation layers.
 struct alignas(16) WaterWaveUpload
 {
-    static constexpr int width = 60;
+    static constexpr int WIDTH = 60;
 
     struct Layer
     {
         float origin_x, origin_z, elevation, inverse_spacing;
-        uint32_t slopes[width * width / 2];
+        uint32_t slopes[WIDTH * WIDTH / 2];
     };
 
     Layer layers[2];

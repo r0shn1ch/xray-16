@@ -42,7 +42,7 @@ int main()
         {
             const uint32_t height = width / 2 + 1;
             const auto tile = ForwardLightTiles::tile_size(width, height);
-            assert(tile * ForwardLightTiles::Size >= width);
+            assert(tile * ForwardLightTiles::SIZE >= width);
             ForwardLightTiles grid{};
             grid.rectangle(0, tile, 0, 0, tile, tile);
             grid.rectangle(31, tile, 0, 0, width, height);
@@ -50,8 +50,8 @@ int main()
             grid.rectangle(63, tile, width - 1, height - 1, width, height);
             grid.rectangle(4, tile, 2, 1, 2, 3);
             grid.finish();
-            for (unsigned y = 0; y < ForwardLightTiles::Size; ++y)
-                for (unsigned x = 0; x < ForwardLightTiles::Size; ++x)
+            for (unsigned y = 0; y < ForwardLightTiles::SIZE; ++y)
+                for (unsigned x = 0; x < ForwardLightTiles::SIZE; ++x)
                 {
                     uint32_t lo = x == 0 && y == 0 ? 1u : 0u;
                     if (x * tile < width && y * tile < height)
@@ -133,14 +133,14 @@ int main()
         assert(std::adjacent_find(origins.begin(), origins.end()) == origins.end());
         assert(atlas.UsedTexels() == 0 && atlas.Alloc(0) == 0);
         atlas.Free(0);
-        for (uint32_t level = 0; level < xray::render::framegraph::kLocalAtlasLevels; ++level)
+        for (uint32_t level = 0; level < xray::render::framegraph::LOCAL_ATLAS_LEVELS; ++level)
         {
             xr_vector<uint32_t> allocated;
             const uint32_t side = 1u << level;
             for (uint32_t i = 0; i < side * side; ++i)
             {
                 const auto node = atlas.Alloc(level);
-                assert(node < xray::render::framegraph::kLocalAtlasNodes);
+                assert(node < xray::render::framegraph::LOCAL_ATLAS_NODES);
                 allocated.push_back(node);
             }
             assert(atlas.Alloc(level) == UINT32_MAX);
@@ -391,7 +391,7 @@ int main()
     assert(detail_streaming_cell(83.f * 83.f, 85.f, 2.f, 80.f));
     assert(!detail_streaming_cell(85.f * 85.f, 0.f, 2.f, 80.f));
     assert(!detail_streaming_cell(0.f, 87.f, 2.f, 80.f));
-    assert(!tessellation_enabled && !legacy_level_lights);
+    assert(!g_tessellation_enabled && !g_legacy_level_lights);
     assert(is_water_contact_effect("hit_fx\\effects\\hit_water_hit_distort_big"));
     assert(!is_water_contact_effect("hit_fx\\effects\\hit_water_hit_splash"));
     assert(is_water_contact_emitter("hit_fx\\hit_water_00"));
@@ -465,49 +465,49 @@ int main()
     decal.vertices[0].uv[0] = .3f;
     offset_level_wallmark(decal);
     assert(decal.vertices[0].position[0] == 12 && std::abs(decal.vertices[0].position[1] - .007f) < 1e-7f && decal.vertices[0].uv[0] == .3f);
-    quality_preset = 4;
-    detail_radius = 80;
-    detail_spacing = .25f;
-    ambient_scale = .1f;
-    hemisphere_scale = .2f;
+    g_quality_preset = 4;
+    g_detail_radius = 80;
+    g_detail_spacing = .25f;
+    g_ambient_scale = .1f;
+    g_hemisphere_scale = .2f;
     apply_vulkan_launch_settings("-cop -android-mobile-preset Minimum -vk-detail-distance 0 -vk-ambient-scale 1 -vk-hemi-scale 1");
-    assert(quality_preset == 0 &&
-        detail_radius == 0 &&
-        detail_spacing == 1.f &&
-        texture_anisotropy == 2 &&
-        detail_update_cells == 8 &&
-        point_shadow_budget == 0 &&
-        spot_shadow_budget == 1 &&
-        ambient_scale == 1 &&
-        hemisphere_scale == 1);
-    quality_preset = 0;
+    assert(g_quality_preset == 0 &&
+        g_detail_radius == 0 &&
+        g_detail_spacing == 1.f &&
+        g_texture_anisotropy == 2 &&
+        g_detail_update_cells == 8 &&
+        g_point_shadow_budget == 0 &&
+        g_spot_shadow_budget == 1 &&
+        g_ambient_scale == 1 &&
+        g_hemisphere_scale == 1);
+    g_quality_preset = 0;
     apply_vulkan_launch_settings("-android-mobile-preset Default");
-    assert(quality_preset == 2);
+    assert(g_quality_preset == 2);
     apply_vulkan_launch_settings("-android-mobile-preset Extreme -vk-detail-distance 20");
-    assert(quality_preset == 4 &&
-        detail_radius == 20 &&
-        detail_spacing == .25f &&
-        texture_anisotropy == 16 &&
-        detail_update_cells == 32 &&
-        point_shadow_budget == 2 &&
-        spot_shadow_budget == 2);
+    assert(g_quality_preset == 4 &&
+        g_detail_radius == 20 &&
+        g_detail_spacing == .25f &&
+        g_texture_anisotropy == 16 &&
+        g_detail_update_cells == 32 &&
+        g_point_shadow_budget == 2 &&
+        g_spot_shadow_budget == 2);
     apply_vulkan_launch_settings("-vk-hemi-scale nan -vk-detail-distance invalid");
-    assert(hemisphere_scale == 1 && detail_radius == 20);
-    assert(texture_anisotropy == 16);
+    assert(g_hemisphere_scale == 1 && g_detail_radius == 20);
+    assert(g_texture_anisotropy == 16);
     apply_vulkan_launch_settings("-vk-anisotropy 3");
     apply_vulkan_launch_settings("-vk-msaa 4");
-    assert(gbuffer_msaa_samples == 4);
+    assert(g_gbuffer_msaa_samples == 4);
     apply_vulkan_launch_settings("-vk-msaa 2");
-    assert(gbuffer_msaa_samples == 2);
+    assert(g_gbuffer_msaa_samples == 2);
     apply_vulkan_launch_settings("-vk-msaa 0");
-    assert(gbuffer_msaa_samples == 1);
+    assert(g_gbuffer_msaa_samples == 1);
     apply_vulkan_launch_settings("-vk-msaa 4 -vk-msaa 1");
-    assert(gbuffer_msaa_samples == 1);
-    assert(texture_anisotropy == 3);
+    assert(g_gbuffer_msaa_samples == 1);
+    assert(g_texture_anisotropy == 3);
     // Commands loaded from user.ltx can override the preset independently.
-    detail_radius = 37;
+    g_detail_radius = 37;
     apply_vulkan_launch_settings("-cop -renderer-vulkan -android-render-width 640");
-    assert(quality_preset == 4 && detail_radius == 37 && texture_anisotropy == 3);
+    assert(g_quality_preset == 4 && g_detail_radius == 37 && g_texture_anisotropy == 3);
 
     LocalShadowBudget slots{ 2, 1, 1 };
     assert(local_shadow_resolution(1.f, 2.f, 1.f, 1080, 512, .2f, .5f) == 256);
@@ -614,15 +614,15 @@ int main()
     for (const char* name : { "ui\\ui_actor_menu", "UI\\ui_font", "intro\\intro_zaton_1", "map\\zaton", "lmap#1", "sky\\sky_1_cube", "wpn\\wpn_crosshair" })
         assert(!world_texture_uses_quality(name));
     assert(world_texture_uses_quality("act\\stalker"));
-    assert(quality_preset == 0 && render_quality(quality_preset).texture_limit == 512);
+    assert(g_quality_preset == 0 && render_quality(g_quality_preset).texture_limit == 512);
     apply_vulkan_launch_settings("-android-mobile-preset Low");
-    assert(quality_preset == 1 && render_quality(quality_preset).texture_limit == 512);
+    assert(g_quality_preset == 1 && render_quality(g_quality_preset).texture_limit == 512);
     apply_vulkan_launch_settings("-android-mobile-preset LowExtra");
-    assert(quality_preset == 1);
+    assert(g_quality_preset == 1);
     apply_vulkan_launch_settings("-android-mobile-preset hIgH");
-    assert(quality_preset == 3 && render_quality(quality_preset).texture_limit == 0);
+    assert(g_quality_preset == 3 && render_quality(g_quality_preset).texture_limit == 0);
     apply_vulkan_launch_settings("-vk-detail-distance 999 -vk-anisotropy 999");
-    assert(detail_radius == 80 && texture_anisotropy == 16);
+    assert(g_detail_radius == 80 && g_texture_anisotropy == 16);
     assert(world_texture_mip_skip(1, false) == 0 && world_texture_mip_skip(2, false) == 1);
     assert(world_texture_mip_skip(3, false) == 1 && world_texture_mip_skip(4, false) == 2);
     assert(world_texture_mip_skip(1, true) == 1 && world_texture_mip_skip(3, true) == 2);

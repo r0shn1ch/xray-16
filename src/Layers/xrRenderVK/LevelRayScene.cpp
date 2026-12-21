@@ -208,7 +208,7 @@ bool LevelRayScene::build(VkDevice device, VkQueue queue, VkCommandPool pool, co
         !hit_geometry_buffer.initialize(device, hit_geometries.size() * sizeof(hit_geometries[0]), storage_usage, host_memory, memory, vk.buffers, error) ||
         !hit_geometry_buffer.write(0, hit_geometries.data(), hit_geometries.size() * sizeof(hit_geometries[0]), error))
         return false;
-    std::array<BufferResource, FrameSlots> transform_buffers;
+    std::array<BufferResource, FRAME_SLOTS> transform_buffers;
     const xr_vector<RayTextureTransform> identity(hit_geometries.size());
     for (auto& buffer : transform_buffers)
         if (!buffer.initialize(device, identity.size() * sizeof(identity[0]), storage_usage, host_memory, memory, vk.buffers, error) ||
@@ -269,23 +269,23 @@ bool LevelRayScene::build(VkDevice device, VkQueue queue, VkCommandPool pool, co
         return false;
     if (!allow_transform_updates)
         tlas->release_scratch();
-    ray_blas_ = std::move(blas);
-    ray_tlas_ = std::move(tlas);
-    ray_instances_ = std::move(instance_buffer);
-    hit_batches_ = std::move(hit_batch_buffer);
-    hit_geometries_ = std::move(hit_geometry_buffer);
-    texture_transforms_ = std::move(transform_buffers);
-    hit_batch_count_ = hit_batches.size();
-    hit_geometry_count_ = hit_geometries.size();
-    instance_batch_indices_ = std::move(batch_indices);
-    batch_blas_addresses_ = std::move(batch_addresses);
+    m_ray_blas = std::move(blas);
+    m_ray_tlas = std::move(tlas);
+    m_ray_instances = std::move(instance_buffer);
+    m_hit_batches = std::move(hit_batch_buffer);
+    m_hit_geometries = std::move(hit_geometry_buffer);
+    m_texture_transforms = std::move(transform_buffers);
+    m_hit_batch_count = hit_batches.size();
+    m_hit_geometry_count = hit_geometries.size();
+    m_instance_batch_indices = std::move(batch_indices);
+    m_batch_blas_addresses = std::move(batch_addresses);
     if (allow_transform_updates)
     {
-        instance_data_ = std::move(instances);
-        batch_data_ = std::move(hit_batches);
-        instance_address_ = instance_address;
-        update_barrier_ = upload.cmd_pipeline_barrier;
-        transform_updates_ = true;
+        m_instance_data = std::move(instances);
+        m_batch_data = std::move(hit_batches);
+        m_instance_address = instance_address;
+        m_update_barrier = upload.cmd_pipeline_barrier;
+        m_transform_updates = true;
     }
     error.clear();
     return true;
@@ -293,27 +293,27 @@ bool LevelRayScene::build(VkDevice device, VkQueue queue, VkCommandPool pool, co
 
 void LevelRayScene::destroy()
 {
-    ray_tlas_.reset();
-    ray_blas_.clear();
-    ray_instances_.destroy();
-    hit_batches_.destroy();
-    hit_geometries_.destroy();
-    for (auto& buffer : texture_transforms_)
+    m_ray_tlas.reset();
+    m_ray_blas.clear();
+    m_ray_instances.destroy();
+    m_hit_batches.destroy();
+    m_hit_geometries.destroy();
+    for (auto& buffer : m_texture_transforms)
         buffer.destroy();
-    hit_batch_count_ = 0;
-    hit_geometry_count_ = 0;
-    instance_batch_indices_.clear();
-    batch_blas_addresses_.clear();
-    instance_data_.clear();
-    batch_data_.clear();
-    instance_address_ = 0;
-    update_barrier_ = nullptr;
-    transform_updates_ = false;
+    m_hit_batch_count = 0;
+    m_hit_geometry_count = 0;
+    m_instance_batch_indices.clear();
+    m_batch_blas_addresses.clear();
+    m_instance_data.clear();
+    m_batch_data.clear();
+    m_instance_address = 0;
+    m_update_barrier = nullptr;
+    m_transform_updates = false;
 }
 
 bool LevelRayScene::record_transform_update(VkCommandBuffer command, const xr_vector<VkTransformMatrixKHR>& transforms, xr_string& error)
 {
-    if (!transform_updates_ || !command || transforms.size() != batch_data_.size() || !ray_tlas_ || !instance_address_ || !update_barrier_)
+    if (!m_transform_updates || !command || transforms.size() != m_batch_data.size() || !m_ray_tlas || !m_instance_address || !m_update_barrier)
     {
         error = "ray scene does not support this transform update";
         return false;
@@ -324,46 +324,46 @@ bool LevelRayScene::record_transform_update(VkCommandBuffer command, const xr_ve
             error = "ray scene transform update is singular or non-finite";
             return false;
         }
-    auto updated_batches = batch_data_;
-    auto updated_instances = instance_data_;
+    auto updated_batches = m_batch_data;
+    auto updated_instances = m_instance_data;
     for (size_t i = 0; i < transforms.size(); ++i)
         copy_transform(updated_batches[i], transforms[i]);
     for (size_t i = 0; i < updated_instances.size(); ++i)
-        updated_instances[i].transform = transforms[instance_batch_indices_[i]];
-    if (!ray_instances_.write(0, updated_instances.data(), updated_instances.size() * sizeof(updated_instances[0]), error) ||
-        !hit_batches_.write(0, updated_batches.data(), updated_batches.size() * sizeof(updated_batches[0]), error))
+        updated_instances[i].transform = transforms[m_instance_batch_indices[i]];
+    if (!m_ray_instances.write(0, updated_instances.data(), updated_instances.size() * sizeof(updated_instances[0]), error) ||
+        !m_hit_batches.write(0, updated_batches.data(), updated_batches.size() * sizeof(updated_batches[0]), error))
         return false;
     VkMemoryBarrier before{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
     before.srcAccessMask = VK_ACCESS_HOST_WRITE_BIT | VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
     before.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR | VK_ACCESS_SHADER_READ_BIT;
-    rhi_commands::barriers(update_barrier_, command,
+    rhi_commands::barriers(m_update_barrier, command,
         VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
         VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &before, 0, nullptr, 0, nullptr);
     VkAccelerationStructureGeometryKHR geometry{ VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR };
     geometry.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
     geometry.geometry.instances.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
-    geometry.geometry.instances.data.deviceAddress = instance_address_;
-    if (!ray_tlas_->record_build(command, geometry, static_cast<uint32_t>(updated_instances.size()), true, error))
+    geometry.geometry.instances.data.deviceAddress = m_instance_address;
+    if (!m_ray_tlas->record_build(command, geometry, static_cast<uint32_t>(updated_instances.size()), true, error))
         return false;
     VkMemoryBarrier after{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
     after.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
     after.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
-    rhi_commands::barriers(update_barrier_, command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &after,
+    rhi_commands::barriers(m_update_barrier, command, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &after,
         0, nullptr, 0, nullptr);
-    batch_data_ = std::move(updated_batches);
-    instance_data_ = std::move(updated_instances);
+    m_batch_data = std::move(updated_batches);
+    m_instance_data = std::move(updated_instances);
     error.clear();
     return true;
 }
 
 bool LevelRayScene::write_texture_transforms(uint32_t slot, const xr_vector<RayTextureTransform>& transforms, xr_string& error) const
 {
-    if (slot >= FrameSlots || transforms.size() != hit_geometry_count_ || transforms.empty())
+    if (slot >= FRAME_SLOTS || transforms.size() != m_hit_geometry_count || transforms.empty())
     {
         error = "ray texture transform count or frame slot is invalid";
         return false;
     }
-    return texture_transforms_[slot].write(0, transforms.data(), transforms.size() * sizeof(transforms[0]), error);
+    return m_texture_transforms[slot].write(0, transforms.data(), transforms.size() * sizeof(transforms[0]), error);
 }
 
 bool FrameRayScenes::Slot::live() const
@@ -378,15 +378,15 @@ bool FrameRayScenes::Slot::live() const
 
 void FrameRayScenes::invalidate(uint32_t index)
 {
-    if (index < slots_.size())
-        slots_[index].valid = false;
+    if (index < m_slots.size())
+        m_slots[index].valid = false;
 }
 
 void FrameRayScenes::complete(uint32_t index)
 {
-    if (index >= slots_.size())
+    if (index >= m_slots.size())
         return;
-    auto& frame = slots_[index];
+    auto& frame = m_slots[index];
     frame.leases.clear();
     if (!frame.live() && frame.scene.handle())
         discard(index);
@@ -397,7 +397,7 @@ bool FrameRayScenes::prepare(uint32_t slot, uint64_t topology_revision, VkComman
     const xr_vector<RayGeometryBatch>& batches, const AccelerationStructureDispatch& dispatch,
     const VkPhysicalDeviceAccelerationStructurePropertiesKHR& properties, xr_string& error, bool force_update)
 {
-    if (slot >= slots_.size() || !command || batches.empty())
+    if (slot >= m_slots.size() || !command || batches.empty())
     {
         error = "frame ray scene needs a valid slot, command and geometry";
         return false;
@@ -408,7 +408,7 @@ bool FrameRayScenes::prepare(uint32_t slot, uint64_t topology_revision, VkComman
             error = "frame ray scene requires retained external BLAS inputs";
             return false;
         }
-    auto& frame = slots_[slot];
+    auto& frame = m_slots[slot];
     xr_vector<VkTransformMatrixKHR> transforms;
     transforms.reserve(batches.size());
     for (const auto& batch : batches)
@@ -480,14 +480,14 @@ bool FrameRayScenes::prepare(uint32_t slot, uint64_t topology_revision, VkComman
 
 const LevelRayScene* FrameRayScenes::scene(uint32_t slot) const
 {
-    return slot < slots_.size() && slots_[slot].live() ? &slots_[slot].scene : nullptr;
+    return slot < m_slots.size() && m_slots[slot].live() ? &m_slots[slot].scene : nullptr;
 }
 
 void FrameRayScenes::discard(uint32_t index)
 {
-    if (index >= slots_.size())
+    if (index >= m_slots.size())
         return;
-    auto& slot = slots_[index];
+    auto& slot = m_slots[index];
     slot.scene.destroy();
     slot.transforms.clear();
     slot.leases.clear();
@@ -498,7 +498,7 @@ void FrameRayScenes::discard(uint32_t index)
 
 void FrameRayScenes::destroy()
 {
-    for (uint32_t i = 0; i < slots_.size(); ++i)
+    for (uint32_t i = 0; i < m_slots.size(); ++i)
         discard(i);
 }
 } // namespace xray::render::vulkan

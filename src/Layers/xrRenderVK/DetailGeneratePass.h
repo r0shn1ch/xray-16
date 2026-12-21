@@ -56,16 +56,16 @@ public:
         }
         xr_vector<uint32_t> words(binary.size() / sizeof(uint32_t));
         std::memcpy(words.data(), binary.data(), binary.size());
-        max_groups_x_ = std::min(limits.maxComputeWorkGroupCount[0], 65535u);
-        max_groups_y_ = std::min(limits.maxComputeWorkGroupCount[1], 65535u);
-        max_candidates_ = limits.maxStorageBufferRange / sizeof(GeneratedDetail);
-        return compute_.initialize(device, get, slots, 5, sizeof(Parameters), limits.maxStorageBufferRange, cache, words.data(), binary.size(), error, rhi);
+        m_max_groups_x = std::min(limits.maxComputeWorkGroupCount[0], 65535u);
+        m_max_groups_y = std::min(limits.maxComputeWorkGroupCount[1], 65535u);
+        m_max_candidates = limits.maxStorageBufferRange / sizeof(GeneratedDetail);
+        return m_compute.initialize(device, get, slots, 5, sizeof(Parameters), limits.maxStorageBufferRange, cache, words.data(), binary.size(), error, rhi);
     }
 
     bool candidate_count(const Parameters& params, uint32_t& count, xr_string& error) const
     {
         const uint64_t per_cell = uint64_t(params.grid_size) * params.grid_size;
-        if (!per_cell || !params.slot_count || per_cell > max_candidates_ / params.slot_count)
+        if (!per_cell || !params.slot_count || per_cell > m_max_candidates / params.slot_count)
         {
             error = "GPU detail candidates exceed storage buffer capacity";
             return false;
@@ -90,9 +90,9 @@ public:
             return false;
         }
         const uint64_t groups = (count - 1) / 64 + 1;
-        const uint32_t groups_x = static_cast<uint32_t>(std::min<uint64_t>(groups, max_groups_x_));
+        const uint32_t groups_x = static_cast<uint32_t>(std::min<uint64_t>(groups, m_max_groups_x));
         const uint64_t groups_y = groups_x ? (groups - 1) / groups_x + 1 : 0;
-        if (!groups_y || groups_y > max_groups_y_)
+        if (!groups_y || groups_y > m_max_groups_y)
         {
             error = "GPU detail generation exceeds dispatch capacity";
             return false;
@@ -106,13 +106,13 @@ public:
             {  selection.handle(), 0,                selection.size() }
         };
         if (indirect_arguments)
-            return compute_.record_indirect(command, slot, descriptors, &params, *indirect_arguments, 0, error);
-        return compute_.record(command, slot, descriptors, &params, groups_x, static_cast<uint32_t>(groups_y), error);
+            return m_compute.record_indirect(command, slot, descriptors, &params, *indirect_arguments, 0, error);
+        return m_compute.record(command, slot, descriptors, &params, groups_x, static_cast<uint32_t>(groups_y), error);
     }
 
 private:
-    StorageComputePass compute_;
-    uint32_t max_groups_x_{}, max_groups_y_{};
-    uint32_t max_candidates_{};
+    StorageComputePass m_compute;
+    uint32_t m_max_groups_x{}, m_max_groups_y{};
+    uint32_t m_max_candidates{};
 };
 } // namespace xray::render::vulkan

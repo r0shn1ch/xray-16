@@ -50,11 +50,11 @@ class ViewHistory
 public:
     bool begin(const ViewHistoryKey& key, bool camera_cut)
     {
-        if (generation_ && key_ == key && !camera_cut)
+        if (m_generation && m_key == key && !camera_cut)
             return false;
-        key_ = key;
-        ++generation_;
-        writes_ = {};
+        m_key = key;
+        ++m_generation;
+        m_writes = {};
         return true;
     }
 
@@ -62,19 +62,19 @@ public:
     // temporal color of the overlay. Loading and surface changes end the view.
     bool retain_scene(const ViewHistoryKey& key, bool paused, bool cleared) const
     {
-        return paused && !cleared && key_.view == key.view && key_.surface == key.surface && written(HistorySource::Camera) != 0;
+        return paused && !cleared && m_key.view == key.view && m_key.surface == key.surface && written(HistorySource::Camera) != 0;
     }
 
     bool begin_indirect(uint64_t revision, VkDeviceAddress scene, uint64_t previous, bool temporal)
     {
         const bool reuse = previous &&
             scene &&
-            scene == ray_scene_ &&
-            revision == geometry_ &&
+            scene == m_ray_scene &&
+            revision == m_geometry &&
             written(HistorySource::Reservoir) == previous &&
             (!temporal || written(HistorySource::Indirect) == previous);
-        ray_scene_ = scene;
-        geometry_ = revision;
+        m_ray_scene = scene;
+        m_geometry = revision;
         if (!reuse)
         {
             publish(HistorySource::Indirect, 0);
@@ -90,29 +90,29 @@ public:
 
     void invalidate()
     {
-        writes_ = {};
+        m_writes = {};
     }
 
     uint64_t generation() const
     {
-        return generation_;
+        return m_generation;
     }
 
     uint64_t written(HistorySource source) const
     {
-        return writes_[static_cast<unsigned>(source)];
+        return m_writes[static_cast<unsigned>(source)];
     }
 
     void publish(HistorySource source, uint64_t submission)
     {
-        writes_[static_cast<unsigned>(source)] = submission;
+        m_writes[static_cast<unsigned>(source)] = submission;
     }
 
 private:
-    ViewHistoryKey key_{};
-    uint64_t generation_{};
-    uint64_t geometry_{};
-    VkDeviceAddress ray_scene_{};
-    std::array<uint64_t, static_cast<unsigned>(HistorySource::Count)> writes_{};
+    ViewHistoryKey m_key{};
+    uint64_t m_generation{};
+    uint64_t m_geometry{};
+    VkDeviceAddress m_ray_scene{};
+    std::array<uint64_t, static_cast<unsigned>(HistorySource::Count)> m_writes{};
 };
 } // namespace xray::render::vulkan

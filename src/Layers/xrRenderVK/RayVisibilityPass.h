@@ -32,11 +32,11 @@ public:
     void destroy();
 
 private:
-    VkDevice device_{};
-    VkExtent2D extent_{};
-    FrameKernel kernel_;
-    FrameBindings sets_;
-    xr_vector<VkImage> images_;
-    PFN_vkCmdPipelineBarrier barrier_{};
+    VkDevice m_device{};
+    VkExtent2D m_extent{};
+    FrameKernel m_kernel;
+    FrameBindings m_sets;
+    xr_vector<VkImage> m_images;
+    PFN_vkCmdPipelineBarrier m_barrier{};
 };
 } // namespace xray::render::vulkan

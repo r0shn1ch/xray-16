@@ -422,7 +422,7 @@ int main(int argc, char** argv)
         sampler_info.magFilter = sampler_info.minFilter = VK_FILTER_NEAREST;
         sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
         check(vkCreateSampler(device, &sampler_info, nullptr, &sampler));
-        constexpr uint32_t material_slots = xray::render::vulkan::SurfaceMaterialTextureCount;
+        constexpr uint32_t material_slots = xray::render::vulkan::SURFACE_MATERIAL_TEXTURE_COUNT;
         std::array<VkDescriptorSetLayoutBinding, material_slots> bindings{};
         for (uint32_t i = 0; i < bindings.size(); ++i)
             bindings[i] = { i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr };
@@ -935,7 +935,7 @@ int main(int argc, char** argv)
         LocalLightUniform local_uniform{};
         const auto set_local_shadow_tiles = [&]
         {
-            for (unsigned face = 0; face < LocalShadowFaces; ++face)
+            for (unsigned face = 0; face < LOCAL_SHADOW_FACES; ++face)
             {
                 local_uniform.shadow_tiles[face][0] = 0;
                 local_uniform.shadow_tiles[face][1] = 0;
@@ -1004,7 +1004,7 @@ int main(int argc, char** argv)
         for (unsigned i = 0; i < 16; i += 5)
             forward_data.inverse_view_projection[i] = 1;
         forward_data.sun_direction_ambient[2] = -1;
-        forward_data.sun_color_count[3] = ForwardLightCapacity;
+        forward_data.sun_color_count[3] = FORWARD_LIGHT_CAPACITY;
         forward_data.viewport[0] = forward_data.viewport[1] = 1;
         for (unsigned i : { 32u, 63u })
         {
@@ -1302,7 +1302,7 @@ int main(int argc, char** argv)
             vkCmdBindVertexBuffers(cmd, 0, 1, &vertices, &offset);
             vkCmdPushConstants(cmd, pipeline_info.layout, range.stageFlags, 0, weather ? 128 : sizeof(push), &push);
             if (skinned)
-                vkCmdPushConstants(cmd, pipeline_info.layout, range.stageFlags, xray::render::vulkan::skinned_object_pose_index_offset,
+                vkCmdPushConstants(cmd, pipeline_info.layout, range.stageFlags, xray::render::vulkan::SKINNED_OBJECT_POSE_INDEX_OFFSET,
                     sizeof(object_pose_index), &object_pose_index);
             if (instanced)
                 vkCmdBindVertexBuffers(cmd, 1, 1, &instance_buffer, &offset);
@@ -2444,7 +2444,7 @@ int main(int argc, char** argv)
         // A short occluder must still darken the receiver after D16 quantization
         // and the constant part of the caster's raster bias.
         check(vkMapMemory(device, weather_shadow.memory, 0, VK_WHOLE_SIZE, 0, &mapped));
-        constexpr float depth_span = SunShadowFarPlane - SunShadowNearPlane;
+        constexpr float depth_span = SUN_SHADOW_FAR_PLANE - SUN_SHADOW_NEAR_PLANE;
         constexpr float d16 = 65535.f;
         for (unsigned x = 0; x < 128; ++x)
         {
@@ -2919,7 +2919,7 @@ int main(int argc, char** argv)
         projection[10] = 100.f / 99.9f;
         projection[11] = 1;
         projection[14] = -.1f * 100.f / 99.9f;
-        local_uniform.shadow_params[1] = LocalShadowReceiverOffset;
+        local_uniform.shadow_params[1] = LOCAL_SHADOW_RECEIVER_OFFSET;
         write_local();
         const auto projected_depth = [&](float z)
         {

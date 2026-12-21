@@ -28,7 +28,7 @@ public:
 
 private:
     struct Impl;
-    xr_unique_ptr<Impl> impl_;
+    xr_unique_ptr<Impl> m_impl;
 };
 } // namespace xray::render::vulkan
 

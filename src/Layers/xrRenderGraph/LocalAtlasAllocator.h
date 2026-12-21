@@ -7,24 +7,24 @@
 namespace xray::render::framegraph
 {
 // Quad-tree allocator shared by static and dynamic local shadow atlas views.
-constexpr uint32_t kLocalShadowAtlas = 4096;
-constexpr uint32_t kLocalAtlasLevels = 6;
+constexpr uint32_t LOCAL_SHADOW_ATLAS = 4096;
+constexpr uint32_t LOCAL_ATLAS_LEVELS = 6;
 // A complete quadtree has 1 + 4 + ... + 4^(levels - 1) nodes.
-constexpr uint32_t kLocalAtlasNodes = ((1u << (2 * kLocalAtlasLevels)) - 1) / 3;
-static_assert(kLocalAtlasNodes <= UINT16_MAX && kLocalShadowAtlas <= UINT16_MAX);
+constexpr uint32_t LOCAL_ATLAS_NODES = ((1u << (2 * LOCAL_ATLAS_LEVELS)) - 1) / 3;
+static_assert(LOCAL_ATLAS_NODES <= UINT16_MAX && LOCAL_SHADOW_ATLAS <= UINT16_MAX);
 
 struct LocalAtlasAllocator
 {
-    uint16_t nodeX[kLocalAtlasNodes] = {};
-    uint16_t nodeY[kLocalAtlasNodes] = {};
-    uint8_t nodeLevel[kLocalAtlasNodes] = {};
-    uint8_t nodeState[kLocalAtlasNodes] = {};
-    uint16_t nodeSlot[kLocalAtlasNodes] = {};
-    xr_vector<uint32_t> freeList[kLocalAtlasLevels];
+    uint16_t nodeX[LOCAL_ATLAS_NODES] = {};
+    uint16_t nodeY[LOCAL_ATLAS_NODES] = {};
+    uint8_t nodeLevel[LOCAL_ATLAS_NODES] = {};
+    uint8_t nodeState[LOCAL_ATLAS_NODES] = {};
+    uint16_t nodeSlot[LOCAL_ATLAS_NODES] = {};
+    xr_vector<uint32_t> freeList[LOCAL_ATLAS_LEVELS];
     uint32_t usedTexels = 0;
     bool built = false;
 
-    void Reset(uint32_t width = kLocalShadowAtlas, uint32_t height = kLocalShadowAtlas);
+    void Reset(uint32_t width = LOCAL_SHADOW_ATLAS, uint32_t height = LOCAL_SHADOW_ATLAS);
     uint32_t Alloc(uint32_t level);
     bool AllocateFaces(uint32_t level, uint32_t count, std::array<uint32_t, 6>& faces);
     void Free(uint32_t node);
@@ -37,7 +37,7 @@ struct LocalAtlasAllocator
 
     static uint32_t SizeOf(uint32_t level)
     {
-        return kLocalShadowAtlas >> level;
+        return LOCAL_SHADOW_ATLAS >> level;
     }
 
     static uint32_t LevelOf(uint32_t size);
@@ -53,8 +53,8 @@ private:
 inline uint32_t LocalAtlasAllocator::LevelOf(uint32_t size)
 {
     uint32_t level = 0;
-    uint32_t s = kLocalShadowAtlas;
-    while (s > size && level + 1 < kLocalAtlasLevels)
+    uint32_t s = LOCAL_SHADOW_ATLAS;
+    while (s > size && level + 1 < LOCAL_ATLAS_LEVELS)
     {
         s >>= 1;
         ++level;
@@ -69,7 +69,7 @@ inline void LocalAtlasAllocator::Build()
     nodeLevel[0] = 0;
     uint32_t base = 0;
     uint32_t count = 1;
-    for (uint32_t level = 1; level < kLocalAtlasLevels; ++level)
+    for (uint32_t level = 1; level < LOCAL_ATLAS_LEVELS; ++level)
     {
         const uint32_t childBase = base + count;
         const uint32_t size = SizeOf(level);
@@ -119,7 +119,7 @@ inline void LocalAtlasAllocator::AddFreeRegion(uint32_t node, uint32_t width, ui
         ListPush(node);
         return;
     }
-    if (level + 1 == kLocalAtlasLevels)
+    if (level + 1 == LOCAL_ATLAS_LEVELS)
         return;
     nodeState[node] = 1;
     for (uint32_t child = node * 4 + 4; child > node * 4; --child)
@@ -130,12 +130,12 @@ inline void LocalAtlasAllocator::Reset(uint32_t width, uint32_t height)
 {
     if (!built)
         Build();
-    for (uint32_t i = 0; i < kLocalAtlasNodes; ++i)
+    for (uint32_t i = 0; i < LOCAL_ATLAS_NODES; ++i)
     {
         nodeState[i] = 3;
         nodeSlot[i] = 0;
     }
-    for (uint32_t l = 0; l < kLocalAtlasLevels; ++l)
+    for (uint32_t l = 0; l < LOCAL_ATLAS_LEVELS; ++l)
         freeList[l].clear();
     usedTexels = 0;
     AddFreeRegion(0, width, height);
@@ -172,7 +172,7 @@ inline uint32_t LocalAtlasAllocator::Alloc(uint32_t level)
 {
     if (!built)
         Reset();
-    if (level >= kLocalAtlasLevels)
+    if (level >= LOCAL_ATLAS_LEVELS)
         return uint32_t(-1);
     const uint32_t node = Take(level);
     if (node == uint32_t(-1))
@@ -185,7 +185,7 @@ inline uint32_t LocalAtlasAllocator::Alloc(uint32_t level)
 
 inline void LocalAtlasAllocator::Free(uint32_t node)
 {
-    if (node >= kLocalAtlasNodes || nodeState[node] != 2)
+    if (node >= LOCAL_ATLAS_NODES || nodeState[node] != 2)
         return;
     uint32_t level = nodeLevel[node];
     const uint32_t size = SizeOf(level);

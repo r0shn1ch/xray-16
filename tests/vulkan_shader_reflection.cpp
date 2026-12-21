@@ -25,10 +25,10 @@ int main()
         vertex.interface_complete = false;
         assert(vertex_inputs::declared(vertex) == UINT32_MAX);
     };
-    check_locations(deferred_shaders::GBufferVertex, vertex_inputs::GBuffer);
-    check_locations(shadow_shaders::Vertex, vertex_inputs::Shadow);
-    check_locations(shadow_shaders::SkinVertex, vertex_inputs::ShadowSkin);
-    check_locations(distortion_shaders::Vertex, vertex_inputs::Distortion);
+    check_locations(deferred_shaders::GBufferVertex, vertex_inputs::G_BUFFER);
+    check_locations(shadow_shaders::Vertex, vertex_inputs::SHADOW);
+    check_locations(shadow_shaders::SkinVertex, vertex_inputs::SHADOW_SKIN);
+    check_locations(distortion_shaders::Vertex, vertex_inputs::DISTORTION);
     {
         ShaderReflection fog;
         xr_string reason;
