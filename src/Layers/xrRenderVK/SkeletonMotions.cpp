@@ -61,6 +61,34 @@ struct Cursor
         return true;
     }
 
+    template <class Key, size_t components>
+    bool keys(size_t count, std::vector<std::array<Key, components>>& result)
+    {
+        constexpr size_t stride = sizeof(Key) * components;
+        const uint8_t* payload;
+        if (count > (bytes.size - at) / stride || !take(count * stride, payload))
+            return false;
+        static_assert(sizeof(std::array<Key, components>) == stride);
+        result.resize(count);
+#if defined(_WIN32) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+        if (count)
+            std::memcpy(result.data(), payload, count * stride);
+#else
+        for (auto& key : result)
+            for (auto& component : key)
+            {
+                if constexpr (sizeof(Key) == 1)
+                    component = static_cast<Key>(*payload++);
+                else
+                {
+                    component = static_cast<Key>(uint16_t(payload[0]) | (uint16_t(payload[1]) << 8));
+                    payload += sizeof(Key);
+                }
+            }
+#endif
+        return true;
+    }
+
     bool f32(float& value)
     {
         uint32_t bits;
@@ -229,10 +257,24 @@ bool read_motions(LevelBytes bytes, const std::vector<uint16_t>& remap, MotionSl
     for (const auto& definition : slot.definitions)
         if (definition.motion >= count)
             return false;
+    slot.clips.reserve(count);
+    // OMF tracks are normally in chunk ID order. Keep the general lookup
+    // for files that store clips in a different order.
+    Cursor next_chunk{ bytes };
+    bool ordered = next_chunk.skip(8 + count_bytes.size) && count_bytes.data == bytes.data + 8;
     for (uint32_t m = 0; m < count; ++m)
     {
         LevelBytes data;
-        if (!find_chunk(bytes, m + 1, data) || !data.data)
+        if (ordered)
+        {
+            uint32_t id, size;
+            const uint8_t* payload;
+            ordered = next_chunk.u32(id) && next_chunk.u32(size) && id == m + 1 &&
+                next_chunk.take(size, payload);
+            if (ordered)
+                data = {payload, size};
+        }
+        if (!ordered && (!find_chunk(bytes, m + 1, data) || !data.data))
             return false;
         Cursor r{ data };
         MotionClip clip;
@@ -256,56 +298,18 @@ bool read_motions(LevelBytes bytes, const std::vector<uint16_t>& remap, MotionSl
                 if (!r.u32(crc))
                     return false;
             }
-            if (rotations > (data.size - r.at) / 8)
+            if (!r.keys(rotations, motion.rotations))
                 return false;
-            for (size_t k = 0; k < rotations; ++k)
-            {
-                std::array<int16_t, 4> key;
-                for (auto& component : key)
-                {
-                    uint16_t value;
-                    if (!r.u16(value))
-                        return false;
-                    component = static_cast<int16_t>(value);
-                }
-                motion.rotations.push_back(key);
-            }
             if (motion.flags & 1)
             {
                 uint32_t crc;
                 if (!r.u32(crc))
                     return false;
                 const bool wide = (motion.flags & 4) != 0;
-                const size_t stride = wide ? 6 : 3;
-                if (clip.frames > (data.size - r.at) / stride)
+                const bool loaded = wide ? r.keys(clip.frames, motion.translations16) :
+                    r.keys(clip.frames, motion.translations8);
+                if (!loaded)
                     return false;
-                for (size_t k = 0; k < clip.frames; ++k)
-                {
-                    if (wide)
-                    {
-                        std::array<int16_t, 3> key;
-                        for (auto& component : key)
-                        {
-                            uint16_t value;
-                            if (!r.u16(value))
-                                return false;
-                            component = static_cast<int16_t>(value);
-                        }
-                        motion.translations16.push_back(key);
-                    }
-                    else
-                    {
-                        std::array<int8_t, 3> key;
-                        for (auto& component : key)
-                        {
-                            uint8_t value;
-                            if (!r.u8(value))
-                                return false;
-                            component = static_cast<int8_t>(value);
-                        }
-                        motion.translations8.push_back(key);
-                    }
-                }
                 if (!r.vec3(motion.translation_size))
                     return false;
             }

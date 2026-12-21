@@ -2,8 +2,7 @@
 #ifndef xrsharedmemH
 #define xrsharedmemH
 
-//#include "_stl_extensions.h"
-#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
 #include "Common/Noncopyable.hpp"
 
 // fwd. decl.
@@ -21,40 +20,8 @@ struct XRCORE_API smem_value
     u32 _align_16;
     u8 value[];
 };
-// generic predicate for "less"
-IC bool smem_sort(const smem_value* A, const smem_value* B)
-{
-    if (A->dwCRC < B->dwCRC)
-        return true;
-    if (A->dwCRC > B->dwCRC)
-        return false;
-    if (A->dwLength < B->dwLength)
-        return true;
-    if (A->dwLength > B->dwLength)
-        return false;
-    return memcmp(A->value, B->value, A->dwLength) < 0;
-};
-
-// predicate for insertion - just a quick estimate
-IC bool smem_search(const smem_value* A, const smem_value* B)
-{
-    if (A->dwCRC < B->dwCRC)
-        return true;
-    if (A->dwCRC > B->dwCRC)
-        return false;
-    return A->dwLength < B->dwLength;
-};
-
-// predicate for exact (byte level) comparition
-IC bool smem_equal(const smem_value* A, u32 dwCRC, u32 dwLength, u8* ptr)
-{
-    if (A->dwCRC != dwCRC)
-        return false;
-    if (A->dwLength != dwLength)
-        return false;
-    return 0 == memcmp(A->value, ptr, dwLength);
-};
 #pragma warning(pop)
+#pragma pack(pop)
 
 //////////////////////////////////////////////////////////////////////////
 class XRCORE_API smem_container : Noncopyable
@@ -72,13 +39,15 @@ public:
     size_t stat_economy() const;
 
 private:
-    typedef xr_vector<smem_value*> cdb;
+    using BlockIndex = std::unordered_multimap<u64, smem_value*, std::hash<u64>,
+        std::equal_to<u64>, xr_allocator<std::pair<const u64, smem_value*>>>;
     mutable Lock lock;
-    cdb container;
+    BlockIndex container;
 };
 XRCORE_API extern smem_container* g_pSharedMemoryContainer;
 
 //////////////////////////////////////////////////////////////////////////
+#pragma pack(push, 4)
 template <class T>
 class ref_smem
 {
