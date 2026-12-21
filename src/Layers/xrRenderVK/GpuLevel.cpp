@@ -43,9 +43,6 @@
 #include <cstring>
 #include <charconv>
 #include <limits>
-#if defined(XR_PLATFORM_ANDROID)
-#    include <unistd.h>
-#endif
 
 namespace xray::render::vulkan
 {
@@ -245,7 +242,6 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
     LevelModelData models;
     if (!load_engine_level_models(level, models, error))
         return false;
-    Msg("[renderer-vulkan] level.geometry decoded models=%zu materials=%zu visuals=%zu", models.models.size(), models.materials.size(), models.visuals.size());
     // The export build audits every material before the first GPU upload.
     // One unsupported blender must not hide the rest of the level's material
     // requirements in the next device log.
@@ -269,10 +265,8 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
         Msg("[renderer-vulkan] level.material.audit total=%zu unsupported=%zu", models.materials.size(), unsupported);
     }
     DetailAssets details;
-    Msg("[renderer-vulkan] level.details decoding");
     if (!load_engine_detail_assets(details, error))
         return false;
-    Msg("[renderer-vulkan] level.details decoded prototypes=%zu", details.prototypes.size());
     // Portal data is an optimization input. If an old or incomplete level
     // omits it, the renderer uses the complete root list rather than hiding
     // geometry based on partial visibility information.
@@ -291,10 +285,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
     prepared.m_roots = std::move(models.roots);
     prepared.m_sectors = std::move(models.sectors);
     prepared.m_portals = std::move(models.portals);
-    const auto upload_start = std::chrono::steady_clock::now();
-    std::chrono::steady_clock::duration material_time{}, pipeline_time{};
     size_t uploaded_models = 0;
-    size_t legacy_surface_materials = 0;
     const bool specialize_level_materials = !Core.Params || !std::strstr(Core.Params, "-vk-generic-level-materials");
     [[maybe_unused]] bool prefer_device_local = true;
     [[maybe_unused]] bool direct_upload = true;
@@ -588,7 +579,6 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
     const auto describe_material = [&](const LevelModel& model, Mesh& mesh, MaterialPlan& plan) -> bool
     {
         const auto& material = models.materials[model.material];
-        const auto material_start = std::chrono::steady_clock::now();
         SurfaceMode mode;
         int blend_mode = -1;
         uint32_t material_flags = 0;
@@ -906,7 +896,6 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
             if (mesh.environment)
                 requests.add(plan.environment);
         }
-        material_time += std::chrono::steady_clock::now() - material_start;
         return true;
     };
     prepared.m_meshes.resize(models.models.size());
@@ -1080,7 +1069,6 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
             mesh.windows = model.windows;
             return true;
         }
-        const auto material_start = std::chrono::steady_clock::now();
         const auto& plan = plans.at(material_key);
         const auto& diffuse = plan.diffuse;
         const auto& lightmap = plan.lightmap;
@@ -1107,14 +1095,12 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
         for (uint8_t index = 0; index < mesh.pass_graph.count; ++index)
         {
             auto& node = mesh.pass_graph.passes[index];
-            const auto pipeline_start = std::chrono::steady_clock::now();
             bool pipeline_ready = false;
             if (specialize_level_materials && index == 0 && !surface_map_flags && !mesh.terrain && (mode == SurfaceMode::Opaque || mode == SurfaceMode::AlphaTest))
                 if (pcstr legacy = legacy_surface_fragment(node.fragment);
                     legacy && pass.request_game_pipeline(node.vertex, legacy, mode, false, false, error, node.shader_defines, &node.shader_variant_hash))
                 {
                     node.fragment = legacy;
-                    ++legacy_surface_materials;
                     pipeline_ready = true;
                 }
             if (!pipeline_ready)
@@ -1132,7 +1118,6 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
                 pipeline_ready =
                     pass.request_game_pipeline(node.vertex, node.fragment, mode, false, false, error, node.shader_defines, &node.shader_variant_hash);
             }
-            pipeline_time += std::chrono::steady_clock::now() - pipeline_start;
             if (!pipeline_ready)
             {
                 error =
@@ -1149,7 +1134,6 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
         }
         if (mesh.terrain && vulkan_detailed_diagnostics())
             Msg("[renderer-vulkan] terrain.material id=%u maps=0x%x shader='%s'", model.material, terrain_map_flags, mesh.pass_graph.passes[0].fragment.c_str());
-        material_time += std::chrono::steady_clock::now() - material_start;
         mesh.mode = mode;
         mesh.tree = model.tree;
         if (!tessellate())
@@ -1169,7 +1153,6 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
             plans.erase(material_key);
         return true;
     };
-    size_t released_cpu_bytes = 0;
     const auto describe_upload_failure = [&](const LevelModel& model, size_t mesh_id, pcstr geometry)
     {
         xr_string context = "profile=" +
@@ -1188,9 +1171,6 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
         return false;
     for (LevelModel& model : models.models)
     {
-        if (vulkan_detailed_diagnostics() && uploaded_models % 64 == 0)
-            Msg("[renderer-vulkan] level.geometry progress=%zu/%zu pending=%zu elapsed-ms=%lld", uploaded_models, models.models.size(), prepared.m_pending.size(),
-                static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - upload_start).count()));
         Mesh& mesh = prepared.m_meshes[uploaded_models];
         if (!upload_mesh(model, mesh))
         {
@@ -1237,12 +1217,10 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
             fast.index_count = static_cast<uint32_t>(model.fast->indices.size());
             fast.vertex_bytes = model.fast->vertices.size() * sizeof(LevelVertex);
             awaiting_batch.push_back(&fast);
-            released_cpu_bytes += model.fast->vertices.capacity() * sizeof(LevelVertex) + model.fast->indices.capacity() * sizeof(uint32_t);
             model.fast.reset();
         }
         // The CPU batch now owns a copy. Release each decoded mesh while the
         // batch is assembled, before allocating its Vulkan buffers.
-        released_cpu_bytes += model.vertices.capacity() * sizeof(LevelVertex) + model.indices.capacity() * sizeof(uint32_t);
         xr_vector<LevelVertex>().swap(model.vertices);
         xr_vector<uint32_t>().swap(model.indices);
         xr_vector<SlideWindow>().swap(model.windows);
@@ -1554,24 +1532,6 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
             Msg("! [renderer-vulkan] shadow indirect buffers unavailable: %s", issue.c_str());
         }
     }
-    size_t geometry_buffers = 0;
-    uint64_t compact_index_bytes = 0, full_index_bytes = 0;
-    for (const auto& batch : prepared.m_geometry_batches)
-    {
-        geometry_buffers += 1 + bool(batch.indices.handle()) + bool(batch.compact_indices.handle());
-        compact_index_bytes += batch.compact_indices.size();
-        full_index_bytes += batch.indices.size();
-    }
-    Msg("[renderer-vulkan] level.geometry batches=%zu vk-buffers=%zu materials=%zu (regular/fast meshes=%zu) "
-        "uint16-index-bytes=%llu uint32-index-bytes=%llu",
-        prepared.m_geometry_batches.size(), geometry_buffers, material_cache.size(), uploaded_models, static_cast<unsigned long long>(compact_index_bytes),
-        static_cast<unsigned long long>(full_index_bytes));
-    Msg("[renderer-vulkan] level.material.legacy-maps materials=%zu", legacy_surface_materials);
-    Msg("[renderer-vulkan] level.geometry uploaded=%zu elapsed-ms=%lld pending=%zu cpu-released=%zu", uploaded_models,
-        static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - upload_start).count()),
-        prepared.m_pending.size(), released_cpu_bytes);
-    Msg("[renderer-vulkan] level.geometry preparation material-ms=%.1f pipeline-ms=%.1f",
-        std::chrono::duration<double, std::milli>(material_time - pipeline_time).count(), std::chrono::duration<double, std::milli>(pipeline_time).count());
     prepared.m_details = std::move(details);
     prepared.m_detail_meshes.reserve(prepared.m_details.prototypes.size());
     for (const DetailPrototype& prototype : prepared.m_details.prototypes)
