@@ -1842,14 +1842,31 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
             buffer_accesses[access.resource.index].push_back({ pass, access.use, access.resource.index });
     }
 
+    // Keep scratch capacity across subresources without retaining it between graph builds.
+    xr_vector<uint32_t> resources, active_resources, mip_boundaries, layer_boundaries;
+    xr_vector<ImagePassUse> image_uses;
+    xr_vector<BufferPassUse> buffer_uses;
+    xr_vector<VkDeviceSize> boundaries;
+    xr_vector<Pass> initial_consumers;
+    const auto collect_consumers = [&](const auto& accesses)
+    {
+        initial_consumers.clear();
+        initial_consumers.reserve(accesses.size());
+        for (const auto& access : accesses)
+            initial_consumers.push_back(access.pass);
+        std::sort(initial_consumers.begin(), initial_consumers.end());
+        initial_consumers.erase(std::unique(initial_consumers.begin(), initial_consumers.end()), initial_consumers.end());
+    };
+
     xr_vector<bool> image_processed(m_images.size(), false);
     for (uint32_t first_resource = 0; first_resource < m_images.size(); ++first_resource)
     {
         if (image_processed[first_resource])
             continue;
         const VkImage image_handle = m_images[first_resource].image;
-        xr_vector<uint32_t> resources;
-        xr_vector<uint32_t> mip_boundaries, layer_boundaries;
+        resources.clear();
+        mip_boundaries.clear();
+        layer_boundaries.clear();
         VkImageAspectFlags aspects = 0;
         for (uint32_t resource = first_resource; resource < m_images.size(); ++resource)
         {
@@ -1886,8 +1903,9 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
                     if (layer_begin == layer_end)
                         continue;
                     const VkImageSubresourceRange cell{ aspect, mip_begin, mip_end - mip_begin, layer_begin, layer_end - layer_begin };
-                    xr_vector<uint32_t> active_resources;
-                    xr_vector<ImagePassUse> accesses;
+                    active_resources.clear();
+                    auto& accesses = image_uses;
+                    accesses.clear();
                     for (uint32_t resource : resources)
                     {
                         const Image& imported = m_images[resource];
@@ -1978,12 +1996,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
                         transfer.source_image_use = initial.initial_use;
                         transfer.destination_image_use = first.use;
                         transfer.image_range = cell;
-                        xr_vector<Pass> initial_consumers;
-                        initial_consumers.reserve(accesses.size());
-                        for (const ImagePassUse& access : accesses)
-                            initial_consumers.push_back(access.pass);
-                        std::sort(initial_consumers.begin(), initial_consumers.end());
-                        initial_consumers.erase(std::unique(initial_consumers.begin(), initial_consumers.end()), initial_consumers.end());
+                        collect_consumers(accesses);
                         if (!add_initial_release(initial.initial_queue, source_family, initial.initial_submission, initial.initial_producer_pass, transfer,
                                 first.pass, initial_consumers))
                             return false;
@@ -2033,8 +2046,8 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
         if (buffer_processed[first_resource])
             continue;
         const VkBuffer buffer_handle = m_buffers[first_resource].buffer;
-        xr_vector<uint32_t> resources;
-        xr_vector<VkDeviceSize> boundaries;
+        resources.clear();
+        boundaries.clear();
         for (uint32_t resource = first_resource; resource < m_buffers.size(); ++resource)
         {
             const Buffer& buffer = m_buffers[resource];
@@ -2053,8 +2066,9 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
             const VkDeviceSize end = boundaries[boundary_index];
             if (begin == end)
                 continue;
-            xr_vector<uint32_t> active_resources;
-            xr_vector<BufferPassUse> accesses;
+            active_resources.clear();
+            auto& accesses = buffer_uses;
+            accesses.clear();
             for (uint32_t resource : resources)
             {
                 const Buffer& imported = m_buffers[resource];
@@ -2141,12 +2155,7 @@ bool FrameImageGraph::add_generated_ownership_transfers(FrameSubmissionGraph& su
                 transfer.destination_buffer_use = first.use;
                 transfer.buffer_offset = begin;
                 transfer.buffer_size = end - begin;
-                xr_vector<Pass> initial_consumers;
-                initial_consumers.reserve(accesses.size());
-                for (const BufferPassUse& access : accesses)
-                    initial_consumers.push_back(access.pass);
-                std::sort(initial_consumers.begin(), initial_consumers.end());
-                initial_consumers.erase(std::unique(initial_consumers.begin(), initial_consumers.end()), initial_consumers.end());
+                collect_consumers(accesses);
                 if (!add_initial_release(initial.initial_queue, source_family, initial.initial_submission, initial.initial_producer_pass, transfer, first.pass,
                         initial_consumers))
                     return false;
