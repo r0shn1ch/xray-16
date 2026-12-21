@@ -2788,6 +2788,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
             probe->lighting_depth_control = lighting_depth_control;
         }
         callback_context.mark_pass(FrameRecordingContext::SampledPass::LightingLoad, 1, recording_command);
+        VkBuffer lighting_readback{};
         if (recorder)
         {
             crash_stage("vulkan frame: record scene");
@@ -2795,11 +2796,23 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 recording_command, scene_render_pass, render_info.framebuffer, m_extent, 0, {},
                 FrameSubmissionGraph::Queue::Graphics);
             frame.lighting_without_depth = color_only_lighting;
+            frame.lighting_readback = &lighting_readback;
             recorder(frame, user_data);
         }
         callback_context.mark_pass(FrameRecordingContext::SampledPass::LightingStore, 0, recording_command);
         const auto end_start = probe ? Clock::now() : Clock::time_point{};
         m_vk.cmd_end_render_pass(recording_command);
+        if (lighting_readback)
+        {
+            VkBufferMemoryBarrier readback{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+            readback.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+            readback.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+            readback.srcQueueFamilyIndex = readback.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            readback.buffer = lighting_readback;
+            readback.size = VK_WHOLE_SIZE;
+            m_vk.cmd_pipeline_barrier(recording_command, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &readback, 0, nullptr);
+        }
         if (probe)
             probe->lighting_end_cpu_ms = milliseconds(end_start);
         callback_context.mark_pass(FrameRecordingContext::SampledPass::LightingStore, 1, recording_command);
