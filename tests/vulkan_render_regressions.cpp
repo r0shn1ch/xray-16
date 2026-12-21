@@ -132,6 +132,27 @@ int main()
         std::sort(origins.begin(), origins.end());
         assert(std::adjacent_find(origins.begin(), origins.end()) == origins.end());
         assert(atlas.UsedTexels() == 0 && atlas.Alloc(0) == 0);
+        atlas.Free(0);
+        for (uint32_t level = 0; level < xray::render::framegraph::kLocalAtlasLevels; ++level)
+        {
+            xr_vector<uint32_t> allocated;
+            const uint32_t side = 1u << level;
+            for (uint32_t i = 0; i < side * side; ++i)
+            {
+                const auto node = atlas.Alloc(level);
+                assert(node < xray::render::framegraph::kLocalAtlasNodes);
+                allocated.push_back(node);
+            }
+            assert(atlas.Alloc(level) == UINT32_MAX);
+            assert(atlas.UsedTexels() == 4096 * 4096);
+            std::sort(allocated.begin(), allocated.end());
+            assert(std::adjacent_find(allocated.begin(), allocated.end()) == allocated.end());
+            for (unsigned parity = 0; parity < 2; ++parity)
+                for (size_t i = parity; i < allocated.size(); i += 2)
+                    atlas.Free(allocated[i]);
+            assert(atlas.UsedTexels() == 0 && atlas.Alloc(0) == 0);
+            atlas.Free(0);
+        }
     }
     {
         xray::render::framegraph::SkyProbeLayout sky;

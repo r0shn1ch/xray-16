@@ -9,7 +9,9 @@ namespace xray::render::framegraph
 // Quad-tree allocator shared by static and dynamic local shadow atlas views.
 constexpr uint32_t kLocalShadowAtlas = 4096;
 constexpr uint32_t kLocalAtlasLevels = 6;
-constexpr uint32_t kLocalAtlasNodes = 1365;
+// A complete quadtree has 1 + 4 + ... + 4^(levels - 1) nodes.
+constexpr uint32_t kLocalAtlasNodes = ((1u << (2 * kLocalAtlasLevels)) - 1) / 3;
+static_assert(kLocalAtlasNodes <= UINT16_MAX && kLocalShadowAtlas <= UINT16_MAX);
 
 struct LocalAtlasAllocator
 {
@@ -141,28 +143,29 @@ inline void LocalAtlasAllocator::Reset(uint32_t width, uint32_t height)
 
 inline uint32_t LocalAtlasAllocator::Take(uint32_t level)
 {
-    if (!freeList[level].empty())
+    uint32_t available = level;
+    while (freeList[available].empty())
     {
-        const uint32_t node = freeList[level].back();
-        ListRemove(node);
-        nodeState[node] = 3;
-        return node;
+        if (!available)
+            return UINT32_MAX;
+        --available;
     }
-    if (level == 0)
-        return uint32_t(-1);
-    const uint32_t parent = Take(level - 1);
-    if (parent == uint32_t(-1))
-        return uint32_t(-1);
-    nodeState[parent] = 1;
-    const uint32_t parentBase = ((1u << (2u * (level - 1))) - 1u) / 3u;
-    const uint32_t base = ((1u << (2u * level)) - 1u) / 3u + (parent - parentBase) * 4u;
-    for (uint32_t k = 3; k > 0; --k)
+
+    auto& list = freeList[available];
+    uint32_t node = list.back();
+    list.pop_back();
+    while (available < level)
     {
-        nodeState[base + k] = 0;
-        ListPush(base + k);
+        nodeState[node] = 1;
+        node = node * 4 + 1;
+        for (uint32_t k = 3; k > 0; --k)
+        {
+            nodeState[node + k] = 0;
+            ListPush(node + k);
+        }
+        ++available;
     }
-    nodeState[base] = 3;
-    return base;
+    return node;
 }
 
 inline uint32_t LocalAtlasAllocator::Alloc(uint32_t level)
@@ -191,8 +194,8 @@ inline void LocalAtlasAllocator::Free(uint32_t node)
     ListPush(node);
     while (level > 0)
     {
-        const uint32_t levelBase = ((1u << (2u * level)) - 1u) / 3u;
-        const uint32_t sibBase = levelBase + (((node - levelBase) >> 2) << 2);
+        const uint32_t parent = (node - 1) / 4;
+        const uint32_t sibBase = parent * 4 + 1;
         bool all = true;
         for (uint32_t k = 0; k < 4; ++k)
             if (nodeState[sibBase + k] != 0)
@@ -204,8 +207,7 @@ inline void LocalAtlasAllocator::Free(uint32_t node)
             ListRemove(sibBase + k);
             nodeState[sibBase + k] = 3;
         }
-        const uint32_t parentBase = ((1u << (2u * (level - 1))) - 1u) / 3u;
-        node = parentBase + ((node - levelBase) >> 2);
+        node = parent;
         --level;
         nodeState[node] = 0;
         ListPush(node);
