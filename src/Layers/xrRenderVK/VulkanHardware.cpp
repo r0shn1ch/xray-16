@@ -472,6 +472,8 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
             candidate.synchronization2_extension = supports_extension(extensions, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
             candidate.synchronization2 = probe_synchronization2_availability(device,
                 extensions, candidate.properties.apiVersion, vk.get_physical_features2);
+            candidate.diagnostic_checkpoints = supports_extension(extensions,
+                VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
             candidate.hdr_metadata = supports_extension(extensions, VK_EXT_HDR_METADATA_EXTENSION_NAME);
             candidate.create_render_pass2_extension = supports_extension(extensions,
                 VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
@@ -595,6 +597,8 @@ bool create_logical_device(const PhysicalDevice &physical_device, const DeviceDi
         queue_info.pQueuePriorities = priorities.data();
     }
     std::vector<const char*> extensions{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    if (vk.enable_diagnostic_checkpoints && physical_device.diagnostic_checkpoints)
+        extensions.push_back(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
     const bool use_float16 = physical_device.fsr_shader_float16 &&
         (effective_api_version >= VK_API_VERSION_1_2 || physical_device.fsr_shader_float16_extension);
     const bool use_subgroup_size_control = physical_device.fsr_subgroup_size_control &&

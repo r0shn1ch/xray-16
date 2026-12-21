@@ -2969,7 +2969,11 @@ bool DeferredPass::record_water(const FrameRecordingContext &frame, VkBuffer ver
     const float params[]{time, 1.f / frame.extent.width, 1.f / frame.extent.height, opacity};
     command_cache_.push(vk_, frame.command_buffer, water_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, sizeof(mvp),
                         sizeof(params), params);
+    using SampledPass = FrameRecordingContext::SampledPass;
+    const auto surface_pass = opacity < 0.f ? SampledPass::RefractiveGlass : SampledPass::WaterSurface;
+    frame.mark_checkpoint(surface_pass, 0);
     vk_.cmd_draw_indexed(frame.command_buffer, index_count, 1, first_index, vertex_base, 0);
+    frame.mark_checkpoint(surface_pass, 1);
     ++draw_calls_;
     triangles_ += index_count / 3;
     return true;

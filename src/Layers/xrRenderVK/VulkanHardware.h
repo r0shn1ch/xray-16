@@ -67,6 +67,7 @@ struct PhysicalDevice
     bool fsr_subgroup_size_control{};
     bool fsr_subgroup_size_control_extension{};
     bool hdr_metadata{};
+    bool diagnostic_checkpoints{};
 };
 
 struct FrameGenerationQueues
@@ -81,6 +82,7 @@ struct DeviceDispatch
 {
     PFN_vkCreateDevice create_device{};
     PFN_vkGetDeviceProcAddr get_device_proc{};
+    bool enable_diagnostic_checkpoints{};
 };
 
 struct EnabledDeviceInfo
