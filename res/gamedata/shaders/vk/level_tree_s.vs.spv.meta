@@ -3,5 +3,5 @@ source=vk/opaque.vs
 stage=vs
 entry=main
 defines=VK_TREE_STATIC=1|LEVEL_GEOMETRY=1
-source-fingerprint=55a5bb9710bd39e3
+source-fingerprint=27b20caddcb84af4
 spirv-fingerprint=64f62c434a1f4f4a

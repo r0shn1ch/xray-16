@@ -428,7 +428,8 @@ bool parse_record(const u8* bytes, size_t size, xr_string& name, SurfaceMode& mo
         ((cls == "LM_AREF " || cls == "V_AREF  " || cls == "MODELEbB" || cls == "LmEbB   ") && blend) ||
         (cls == "MODEL   " && blend && !model_cutout))
         mode = SurfaceMode::Transparent;
-    else if ((cls == "PARTICLE" && blending == 0) || cls == "LM_AREF " || cls == "V_AREF  " || cls == "D_TREE  " || cls == "D_STILL " || model_cutout)
+    else if ((cls == "PARTICLE" && blending == 0) || cls == "LM_AREF " || cls == "V_AREF  " ||
+        (cls == "D_TREE  " && blend) || cls == "D_STILL " || model_cutout)
         mode = SurfaceMode::AlphaTest;
     else
         mode = SurfaceMode::Opaque;

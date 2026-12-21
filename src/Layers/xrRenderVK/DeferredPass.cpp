@@ -825,7 +825,7 @@ bool DeferredPass::try_level_bindless(const FrameRecordingContext& frame, VkBuff
     };
     // These built-in vertex aliases all use the same opaque.vs interface.
     constexpr std::string_view vertices_by_name[]{ "vk\\level_opaque.vs", "vk\\level_lightmap.vs", "vk\\level_detail.vs", "vk\\level_detail_unlit.vs",
-        "vk\\level_lightmap_cutout.vs", "vk\\level_detail_cutout.vs", "vk\\level_cutout.vs", "vk\\progressive_opaque.vs", "vk\\tree_opaque.vs" };
+        "vk\\level_lightmap_cutout.vs", "vk\\level_detail_cutout.vs", "vk\\level_cutout.vs", "vk\\progressive_opaque.vs" };
     const bool wind = std::string_view(vertex_name) == "vk\\level_tree_w.vs";
     if (!wind && std::find(std::begin(vertices_by_name), std::end(vertices_by_name), vertex_name) == std::end(vertices_by_name))
     {

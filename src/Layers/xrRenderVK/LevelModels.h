@@ -20,9 +20,9 @@ enum class SurfaceMode : uint8_t
     Transparent
 };
 
-inline bool use_fast_depth_proxy(SurfaceMode mode, uint8_t tessellation)
+inline bool use_fast_depth_proxy(SurfaceMode mode, uint8_t tessellation, bool treeWave = false)
 {
-    return mode == SurfaceMode::Opaque && tessellation == 0;
+    return mode == SurfaceMode::Opaque && tessellation == 0 && !treeWave;
 }
 
 // Decoded static subset of level.geom and the level's OGF visual table. The

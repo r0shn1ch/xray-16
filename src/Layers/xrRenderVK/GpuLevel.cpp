@@ -1944,7 +1944,7 @@ bool GpuLevel::record_sun_shadow(const FrameRecordingContext& frame, const Defer
             {
                 // Alpha-tested casters need original UVs; displaced meshes need
                 // their tessellated silhouette. Only opaque flat proxies qualify.
-                const Mesh& mesh = base.fast && use_fast_depth_proxy(base.mode, base.tessellation) ? *base.fast : base;
+                const Mesh& mesh = base.fast && use_fast_depth_proxy(base.mode, base.tessellation, base.tree_wave) ? *base.fast : base;
                 const float dx = visual.bounds[6] - lod_view.origin[0];
                 const float dy = visual.bounds[7] - lod_view.origin[1];
                 const float dz = visual.bounds[8] - lod_view.origin[2];

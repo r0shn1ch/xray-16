@@ -662,10 +662,10 @@ int main()
     assert(!library.resolve("hud\\alpha", mode, error, nullptr, nullptr, true) && error.find("Z-test") != xr_string::npos);
     assert(library.resolve("DEF_SHADERS/LEAF", mode, error) && mode == SurfaceMode::AlphaTest);
     assert(library.resolve("def_shaders\\glass", mode, error) && mode == SurfaceMode::Transparent);
-    assert(library.resolve("trees\\leaf", mode, error) && mode == SurfaceMode::AlphaTest);
+    assert(library.resolve("trees\\leaf", mode, error) && mode == SurfaceMode::Opaque);
     MaterialDefinition object_lod_definition;
     assert(library.resolve("trees\\object_lod", mode, error, nullptr, nullptr, false, false, true, false, nullptr, nullptr, &object_lod_definition));
-    assert(object_lod_definition.object_lod && mode == SurfaceMode::AlphaTest && object_lod_definition.pipeline_supported);
+    assert(object_lod_definition.object_lod && mode == SurfaceMode::Opaque && object_lod_definition.pipeline_supported);
     assert(!library.find("trees\\leaf")->object_lod);
     int foliage_alpha_ref = -1;
     assert(library.resolve("trees\\blended", mode, error, &foliage_alpha_ref) && mode == SurfaceMode::AlphaTest && foliage_alpha_ref == 200);

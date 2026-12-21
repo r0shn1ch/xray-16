@@ -469,6 +469,7 @@ int main()
     assert(!load_level_models(input(shaders), input(positions_only), input(progressive_ib), input(progressive_visuals), result, error));
     assert(error.find("POSITION0/NORMAL0/TEXCOORD0 required") != xr_string::npos);
     assert(use_fast_depth_proxy(SurfaceMode::Opaque, 0));
+    assert(!use_fast_depth_proxy(SurfaceMode::Opaque, 0, true));
     assert(!use_fast_depth_proxy(SurfaceMode::AlphaTest, 0));
     assert(!use_fast_depth_proxy(SurfaceMode::Transparent, 0));
     assert(!use_fast_depth_proxy(SurfaceMode::Opaque, 1));

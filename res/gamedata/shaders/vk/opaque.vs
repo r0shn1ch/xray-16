@@ -114,7 +114,7 @@ Fragment main(Vertex vertex)
     fragment.tangent=rotate_object(vertex.tangent);fragment.bitangent=rotate_object(vertex.bitangent);
 #endif
     fragment.hemi = saturate(0.5 + 0.5 * fragment.normal.y);
-#if defined(VK_TREE_STATIC) && defined(LEVEL_GEOMETRY)
+#if defined(LEVEL_GEOMETRY) && (defined(VK_TREE_STATIC) || defined(VK_TREE_WAVE) || defined(VK_TREE))
     fragment.hemi = vertex.baked.a;
 #endif
 #if !defined(LEVEL_GEOMETRY)
