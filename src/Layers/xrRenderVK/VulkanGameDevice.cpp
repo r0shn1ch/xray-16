@@ -2674,8 +2674,9 @@ bool VulkanGameDevice::render(const GpuLevel& level, const float (&mvp)[16], con
         sun_uniform.rain_params[3] = std::fmod(std::max(Device.fTimeGlobal, 0.f), 4096.f);
     }
     const bool sun_visible = light.color[0] > 1e-4f || light.color[1] > 1e-4f || light.color[2] > 1e-4f;
-    const bool ray_shadows = sun_visible && sun_shadow_draws_enabled(Core.Params) && (g_ray_shadows_enabled || m_window.force_ray_shadows());
-    const bool indirect_active = render_world && g_rtgi_strength > 0.f && m_indirect_surfaces && m_indirect_frames.output_view(0);
+    const bool ray_shadows = sun_visible && sun_shadow_draws_enabled(Core.Params) && (g_ray_shadows_enabled || m_window.force_ray_tracing());
+    const bool indirect_active = render_world && (g_rtgi_enabled || m_window.force_ray_tracing()) &&
+        g_rtgi_strength > 0.f && m_indirect_surfaces && m_indirect_frames.output_view(0);
     const bool ray_active = render_world &&
         (ray_shadows || indirect_active) &&
         m_ray_queries &&

@@ -22,7 +22,8 @@
 <string id="st_vk_bloom_intensity"><text>Світіння</text></string>
 <string id="st_vk_motion_blur"><text>Розмиття руху</text></string>
 <string id="st_vk_ray_shadows"><text>Тіні сонця RT</text></string>
-<string id="st_vk_rtgi_strength"><text>Непряме світло RT</text></string>
+<string id="st_vk_rtgi"><text>Непряме світло RT</text></string>
+<string id="st_vk_rtgi_strength"><text>Яскравість RTGI</text></string>
 
 	<string id="st_unload_magazine_after_pickup">
 		<text>Розряд. зброю при піднятті</text>

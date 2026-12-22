@@ -43,7 +43,7 @@ class AndroidMenuContractTest(unittest.TestCase):
         display = {"r_vk_upscaler", "r_vk_render_scale", "r_vk_forward_plus", "r_vk_frame_generation",
                    "r_vk_aa", "r_vk_hdr10", "r_vk_sun_shadows", "r_vk_point_shadows", "r_vk_spot_shadows",
                    "r_vk_water_waves", "r_vk_detail_shadow_radius", "r_vk_bloom_intensity", "r_vk_motion_blur",
-                   "r_vk_ray_shadows", "r_vk_rtgi_strength"}
+                   "r_vk_ray_shadows", "r_vk_rtgi", "r_vk_rtgi_strength"}
         display_layouts = 0
         for language in (ROOT / "res/gamedata/configs/text").glob("*/openxray.xml"):
             labels = language.read_bytes().decode("latin1")

@@ -552,11 +552,18 @@
       <options_item entry="r_vk_ray_shadows" group="mm_opt_video_adv" depend="restart"/>
     </check_vk_ray_shadows>
 
+    <cap_vk_rtgi x="17" y="0" width="119" height="21">
+      <text font="letterica16" color="ui_6">st_vk_rtgi</text>
+    </cap_vk_rtgi>
+    <check_vk_rtgi x="162" y="0" width="27" height="21" stretch="1">
+      <options_item entry="r_vk_rtgi" group="mm_opt_video_adv" depend="restart"/>
+    </check_vk_rtgi>
+
     <cap_vk_rtgi_strength x="17" y="0" width="119" height="21">
       <text font="letterica16" color="ui_6">st_vk_rtgi_strength</text>
     </cap_vk_rtgi_strength>
     <track_vk_rtgi_strength x="162" y="0" width="200" height="21" step="0.05">
-      <options_item entry="r_vk_rtgi_strength" group="mm_opt_video_adv" depend="restart"/>
+      <options_item entry="r_vk_rtgi_strength" group="mm_opt_video_adv"/>
     </track_vk_rtgi_strength>
 
     <cap_r2_sun x="17" y="0" width="119" height="21">

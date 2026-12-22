@@ -154,6 +154,7 @@ function opt_video_adv:InitControls(x, y, xml, handler)
 		add_option("track", "bloom_intensity", xml.InitTrackBar)
 		add_option("track", "motion_blur", xml.InitTrackBar)
 		add_option("check", "ray_shadows", xml.InitCheck)
+		add_option("check", "rtgi", xml.InitCheck)
 		add_option("track", "rtgi_strength", xml.InitTrackBar)
 	end
 

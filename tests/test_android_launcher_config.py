@@ -65,6 +65,8 @@ class AndroidLauncherConfigTest(unittest.TestCase):
                                 assert lines.get(0).equals("cfg_load custom");
                                 assert lines.get(1).equals("_preset High");
                                 assert lines.get(lines.size()-1).equals(option.command+" "+option.consoleValue(value));
+                                if (option == RTGI)
+                                    assert lines.get(lines.size()-2).equals("r_vk_rtgi " + (value > 0 ? "on" : "off"));
                                 if (option == RENDER_PATH)
                                     assert lines.get(lines.size()-1).equals("r_vk_forward_plus " + i);
                                 assert lines.contains("r_vk_upscaler FSR 3.1") == ((option == FRAME_GENERATION && value == 1)
@@ -85,6 +87,11 @@ class AndroidLauncherConfigTest(unittest.TestCase):
                         assert Files.readAllLines(file).equals(Arrays.asList("cfg_load custom", "_preset Minimum",
                                 "r_vk_forward_plus 1", "r_vk_upscaler FSR 3.1", "r_vk_frame_generation on"));
                         assert DOF.canRestoreAfterPreset("1") && DOF.canRestoreAfterPreset("off");
+                        Map<String,String> legacy = new HashMap<>();
+                        legacy.put("r_vk_rtgi_strength", "1.");
+                        assert RTGI.savedCommand(legacy).equals("0");
+                        legacy.put("r_vk_rtgi", "1");
+                        assert RTGI.savedCommand(legacy).equals("1.");
                         assert !DOF.canRestoreAfterPreset("on;quit") && !BLOOM.canRestoreAfterPreset("NaN");
                         choices.clear();
                         choices.put(ANISOTROPY, GAME);

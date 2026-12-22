@@ -238,7 +238,9 @@ inline int effective_volumetric_lights()
 }
 
 inline int g_ray_shadows_enabled = 0;
-inline float g_rtgi_strength = 0.f;
+// Older profiles always stored a nonzero intensity, even with ray tracing off.
+inline int g_rtgi_enabled = 0;
+inline float g_rtgi_strength = 1.f;
 inline int g_rtgi_available = 0;
 // Requested G-buffer MSAA sample count (0 disables MSAA). This setting is
 // latched when the Vulkan game device is created.
@@ -307,7 +309,8 @@ inline void visit_vulkan_quality(unsigned preset, const Apply& apply)
     apply("r_vk_frame_generation", g_frame_generation, 0);
     apply("r_vk_hdr10", g_hdr10_enabled, 0);
     apply("r_vk_ray_shadows", g_ray_shadows_enabled, 0);
-    apply("r_vk_rtgi_strength", g_rtgi_strength, 0.f);
+    apply("r_vk_rtgi", g_rtgi_enabled, 0);
+    apply("r_vk_rtgi_strength", g_rtgi_strength, 1.f);
     apply("r__detail_radius", g_detail_radius, quality.detail_distance);
     apply("r__detail_density", g_detail_spacing, PRESET_DETAIL_SPACING[preset]);
     apply("r_vk_detail_update_cells", g_detail_update_cells, quality.detail_updates);

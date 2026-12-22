@@ -22,7 +22,8 @@
 <string id="st_vk_bloom_intensity"><text>Poœwiata</text></string>
 <string id="st_vk_motion_blur"><text>Rozmycie ruchu</text></string>
 <string id="st_vk_ray_shadows"><text>Cienie s³oñca RT</text></string>
-<string id="st_vk_rtgi_strength"><text>Œwiat³o poœr. RT</text></string>
+<string id="st_vk_rtgi"><text>Œwiat³o poœr. RT</text></string>
+<string id="st_vk_rtgi_strength"><text>Si³a RTGI</text></string>
 
 	<string id="st_unload_magazine_all">
 		<text>roz³aduj wszystkie bronie</text>

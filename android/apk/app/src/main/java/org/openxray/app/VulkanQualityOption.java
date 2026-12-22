@@ -139,8 +139,18 @@ enum VulkanQualityOption {
         return GAME;
     }
 
+    String savedCommand(Map<String, String> values) {
+        String saved = values.get(command);
+        if (this == RTGI && saved != null) {
+            String enabled = values.get("r_vk_rtgi");
+            if (!"1".equals(enabled) && !"on".equalsIgnoreCase(enabled))
+                return "0";
+        }
+        return saved;
+    }
+
     String savedLabel(Context context, Map<String, String> values) {
-        int value = savedValue(values.get(command));
+        int value = savedValue(savedCommand(values));
         return value == GAME ? null : label(context, value);
     }
 

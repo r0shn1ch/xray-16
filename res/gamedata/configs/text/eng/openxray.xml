@@ -21,7 +21,8 @@
 <string id="st_vk_bloom_intensity"><text>Bloom</text></string>
 <string id="st_vk_motion_blur"><text>Motion blur</text></string>
 <string id="st_vk_ray_shadows"><text>RT sun shadows</text></string>
-<string id="st_vk_rtgi_strength"><text>Indirect light (RT)</text></string>
+<string id="st_vk_rtgi"><text>Indirect light (RT)</text></string>
+<string id="st_vk_rtgi_strength"><text>RTGI intensity</text></string>
 
 	<string id="st_unload_magazine_after_pickup">
 		<text>Autounload weapon after pickup</text>

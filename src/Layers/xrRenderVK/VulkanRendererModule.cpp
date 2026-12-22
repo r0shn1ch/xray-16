@@ -1358,6 +1358,7 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     static CCC_Float sun_shafts("r_vk_sun_shafts_strength", &g_sun_shafts_strength, 0.f, 1.f);
     static VulkanTokenAlias sun_shafts_quality("r_vk_sun_shafts_quality", &g_shaft_quality_id, AO_QUALITY_TOKENS);
     static VulkanSwitch ray_shadows("r_vk_ray_shadows", &g_ray_shadows_enabled);
+    static VulkanSwitch rtgi_switch("r_vk_rtgi", &g_rtgi_enabled);
     static CCC_Float rtgi("r_vk_rtgi_strength", &g_rtgi_strength, 0.f, 2.f);
     static VulkanReadonlyState rtgi_support("r_vk_rtgi_available", &g_rtgi_available);
     static VulkanReadonlyState frame_generation_support("r_vk_frame_generation_available", &g_frame_generation_available);
@@ -1399,6 +1400,7 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     Console->AddCommand(&sun_shafts);
     Console->AddCommand(&sun_shafts_quality);
     Console->AddCommand(&ray_shadows);
+    Console->AddCommand(&rtgi_switch);
     Console->AddCommand(&rtgi);
     Console->AddCommand(&rtgi_support);
     Console->AddCommand(&frame_generation_support);

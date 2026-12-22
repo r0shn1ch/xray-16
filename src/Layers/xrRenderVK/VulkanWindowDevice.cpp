@@ -158,8 +158,8 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
             }))
         extensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
     pcstr rt_requested_env = SDL_getenv("XRAY_VK_RAY_TRACING");
-    m_force_ray_shadows = rt_requested_env && std::strcmp(rt_requested_env, "0") != 0;
-    const bool rt_requested = rt_requested_env ? m_force_ray_shadows : g_ray_shadows_enabled || g_rtgi_strength > 0.f;
+    m_force_ray_tracing = rt_requested_env && std::strcmp(rt_requested_env, "0") != 0;
+    const bool rt_requested = rt_requested_env ? m_force_ray_tracing : g_ray_shadows_enabled || g_rtgi_enabled;
     uint32_t loader_api_version = VK_API_VERSION_1_0;
     const auto enumerate_version = load_instance_proc<PFN_vkEnumerateInstanceVersion>(VK_NULL_HANDLE, m_instance_proc, "vkEnumerateInstanceVersion");
     if (enumerate_version && enumerate_version(&loader_api_version) != VK_SUCCESS)

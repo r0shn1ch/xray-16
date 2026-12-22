@@ -22,7 +22,8 @@
 <string id="st_vk_bloom_intensity"><text>Überstrahlung</text></string>
 <string id="st_vk_motion_blur"><text>Bewegungsunschärfe</text></string>
 <string id="st_vk_ray_shadows"><text>RT-Schatten</text></string>
-<string id="st_vk_rtgi_strength"><text>Indirektes Licht (RT)</text></string>
+<string id="st_vk_rtgi"><text>Indirektes Licht (RT)</text></string>
+<string id="st_vk_rtgi_strength"><text>RTGI-Intensität</text></string>
 
 	<string id="st_unequip">
 		<text>wegstecken</text>

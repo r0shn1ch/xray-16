@@ -239,6 +239,7 @@ static void check_module()
             console.Execute("r_vk_frame_generation on");
             console.Execute("r_vk_aa FXAA");
             console.Execute("r_vk_ray_shadows 1");
+            console.Execute("r_vk_rtgi 1");
             console.Execute("r_vk_rtgi_strength 0.7");
             console.Execute("r_vk_detail_shadow_radius 60");
             console.Execute("r_vk_motion_blur 0.5");
@@ -256,7 +257,8 @@ static void check_module()
                 assert(preview.at("r_vk_water_waves") == "off");
                 assert(preview.at("r_vk_aa") == "off");
                 assert(preview.at("r_vk_detail_shadow_radius") == "0");
-                assert(preview.at("r_vk_rtgi_strength") == "0");
+                assert(preview.at("r_vk_rtgi") == "0");
+                assert(preview.at("r_vk_rtgi_strength") == "1");
                 assert(preview.at("r_vk_ray_shadows") == "0");
                 assert(preview.at("r_vk_bloom_intensity") == "0");
                 assert(preview.at("r_vk_motion_blur") == "0");
@@ -266,14 +268,16 @@ static void check_module()
             console.Execute("_preset Minimum");
             assert(console.GetBool("r_vk_forward_plus"));
             for (auto name : { "r2_detail_bump", "r2_steep_parallax", "r2_soft_particles", "r2_soft_water", "r3_volumetric_smoke",
-                     "r4_enable_tessellation", "r2_volumetric_lights", "r2_dof_enable", "r_vk_ray_shadows" })
+                     "r4_enable_tessellation", "r2_volumetric_lights", "r2_dof_enable", "r_vk_ray_shadows", "r_vk_rtgi" })
                 assert(console.GetCommand(name) && !console.GetBool(name));
             for (auto name : { "r_vk_sun_shadows", "r_vk_frame_generation", "r_vk_water_waves", "r_vk_aa" })
                 assert(std::strcmp(console.GetToken(name), "off") == 0);
             for (auto name : { "r_vk_point_shadows", "r_vk_spot_shadows", "r__detail_radius", "r_vk_detail_shadow_radius" })
                 assert(console.GetInteger(name, aniso_min, aniso_max) == 0);
             float lo{}, hi{};
-            for (auto name : { "r_vk_ao_strength", "r_vk_dof_strength", "r_vk_bloom_intensity", "r_vk_rtgi_strength", "r_vk_motion_blur" })
+            console.Execute("r_vk_rtgi_strength 1.");
+            assert(!console.GetBool("r_vk_rtgi"));
+            for (auto name : { "r_vk_ao_strength", "r_vk_dof_strength", "r_vk_bloom_intensity", "r_vk_motion_blur" })
                 assert(console.GetFloat(name, lo, hi) == 0.f);
             assert(std::strcmp(console.GetToken("r_vk_upscaler"), "Bilinear") == 0);
             assert(console.GetInteger("r__tf_aniso", aniso_min, aniso_max) == 1);

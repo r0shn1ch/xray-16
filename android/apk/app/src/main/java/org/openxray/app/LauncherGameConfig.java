@@ -47,13 +47,18 @@ final class LauncherGameConfig {
         for (VulkanQualityOption option : VulkanQualityOption.values()) {
             int value = option == VulkanQualityOption.UPSCALER && generation ? VulkanQualityOption.FSR
                     : settings.getOrDefault(option, VulkanQualityOption.PRESET);
-            if (value >= 0) {
-                text.append(option.command).append(' ').append(option.consoleValue(value)).append('\n');
-            } else if (value == VulkanQualityOption.GAME && !preset.isEmpty()) {
-                String savedValue = savedOptions.get(option.command);
-                if (option.canRestoreAfterPreset(savedValue))
-                    text.append(option.command).append(' ').append(savedValue).append('\n');
-            }
+            String setting;
+            if (value >= 0)
+                setting = option.consoleValue(value);
+            else if (value == VulkanQualityOption.GAME && !preset.isEmpty()) {
+                setting = option.savedCommand(savedOptions);
+                if (!option.canRestoreAfterPreset(setting))
+                    continue;
+            } else
+                continue;
+            if (option == VulkanQualityOption.RTGI)
+                text.append("r_vk_rtgi ").append(Float.parseFloat(setting) > 0 ? "on" : "off").append('\n');
+            text.append(option.command).append(' ').append(setting).append('\n');
         }
         if (!language.isEmpty() && GameLanguages.validCode(language))
             text.append("g_language ").append(language).append('\n');
