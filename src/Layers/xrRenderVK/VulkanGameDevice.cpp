@@ -928,6 +928,17 @@ bool VulkanGameDevice::initialize(SDL_Window* window, VkExtent2D extent, xr_stri
             const VkSpecializationInfo* vertex_specialization, const VkSpecializationInfo* hull_specialization, const VkSpecializationInfo* domain_specialization,
             const VkSpecializationInfo* geometry_specialization, const VkSpecializationInfo* pixel_specialization, uint64_t& variant_hash, xr_string& reason)
         {
+            // A streamed mesh can reuse an active built-in pipeline without
+            // reopening the shader sources and all their includes. Custom
+            // variants and explicit shader reloads still use the resource path.
+            if (defines.empty() && !vertex_specialization && !hull_specialization && !domain_specialization &&
+                !geometry_specialization && !pixel_specialization && m_deferred.has_game_pipeline(vs, ps) &&
+                GameShaderResources::has_manifest_variant(vs, GameShaderStage::Vertex, "main") &&
+                GameShaderResources::has_manifest_variant(ps, GameShaderStage::Pixel, "main"))
+            {
+                variant_hash = 0;
+                return m_deferred.require_game_pipeline(vs, ps, mode, hud, skinned, reason);
+            }
             return request_shader_pair(vs, ps, mode, hud, skinned, reason, defines, &variant_hash, vertex_specialization, hull_specialization,
                 domain_specialization, geometry_specialization, pixel_specialization);
         });
