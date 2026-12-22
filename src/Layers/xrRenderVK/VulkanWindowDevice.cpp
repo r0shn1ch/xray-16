@@ -158,13 +158,8 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
             }))
         extensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
     pcstr rt_requested_env = SDL_getenv("XRAY_VK_RAY_TRACING");
-#if defined(XR_PLATFORM_ANDROID)
-    // Mobile Vulkan requests RT features when available; devices without them
-    // continue through the raster path. The environment setting can opt out.
-    const bool rt_requested = !rt_requested_env || std::strcmp(rt_requested_env, "0") != 0;
-#else
-    const bool rt_requested = rt_requested_env && std::strcmp(rt_requested_env, "0") != 0;
-#endif
+    m_force_ray_shadows = rt_requested_env && std::strcmp(rt_requested_env, "0") != 0;
+    const bool rt_requested = rt_requested_env ? m_force_ray_shadows : g_ray_shadows_enabled || g_rtgi_strength > 0.f;
     uint32_t loader_api_version = VK_API_VERSION_1_0;
     const auto enumerate_version = load_instance_proc<PFN_vkEnumerateInstanceVersion>(VK_NULL_HANDLE, m_instance_proc, "vkEnumerateInstanceVersion");
     if (enumerate_version && enumerate_version(&loader_api_version) != VK_SUCCESS)

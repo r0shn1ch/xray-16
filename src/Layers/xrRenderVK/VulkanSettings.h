@@ -30,7 +30,7 @@ inline constexpr unsigned DEFAULT_VULKAN_QUALITY = 1;
 #else
 inline constexpr unsigned DEFAULT_VULKAN_QUALITY = 2;
 #endif
-inline constexpr int PRESET_ANISOTROPY[]{ 2, 4, 8, 16, 16 };
+inline constexpr int PRESET_ANISOTROPY[]{ 1, 1, 4, 8, 16 };
 inline constexpr uint32_t PRESET_SUN_SHAFT_SAMPLES[]{ 8, 12, 16, 24, 32 };
 inline constexpr uint32_t PRESET_AO_DIRECTIONS[]{ 4, 8, 8, 12, 16 };
 inline constexpr float PRESET_DETAIL_SPACING[]{ 1.f, .75f, .5f, .375f, .25f };
@@ -42,7 +42,7 @@ static_assert(std::size(PRESET_SUN_SHAFT_SAMPLES) == RENDER_QUALITIES.size());
 inline constexpr int MAX_DETAIL_RADIUS = RENDER_QUALITIES.back().detail_distance;
 inline constexpr int MAX_TEXTURE_ANISOTROPY = 16;
 inline uint32_t g_quality_preset = DEFAULT_VULKAN_QUALITY;
-inline int g_detail_shadow_radius = RENDER_QUALITIES[DEFAULT_VULKAN_QUALITY].detail_distance;
+inline int g_detail_shadow_radius = 0;
 inline int g_detail_radius = RENDER_QUALITIES[DEFAULT_VULKAN_QUALITY].detail_distance;
 inline float g_detail_spacing = PRESET_DETAIL_SPACING[DEFAULT_VULKAN_QUALITY];
 inline int g_tessellation_enabled = 0;
@@ -67,7 +67,7 @@ inline float g_light_fade = .5f;
 inline float g_local_shadow_quality = 1.f;
 inline int g_point_shadow_budget = RENDER_QUALITIES[DEFAULT_VULKAN_QUALITY].point_shadows;
 inline int g_spot_shadow_budget = RENDER_QUALITIES[DEFAULT_VULKAN_QUALITY].spot_shadows;
-inline uint32_t g_water_waves_enabled = 1;
+inline uint32_t g_water_waves_enabled = 0;
 inline int g_ros_ray_budget = 128;
 inline float g_hemi_sky_scale = .08f;
 inline float g_hemi_light_scale = .2f, g_hemi_light_flow = .1f, g_hemi_smooth = 1.f;
@@ -145,7 +145,7 @@ inline float g_tonemap_amount = .7f;
 inline float g_tonemap_adaptation_speed = 1.5f;
 inline float g_tonemap_low_luminance = .0001f;
 inline float g_wallmark_ttl = 50.f;
-inline float g_bloom_intensity = .14f;
+inline float g_bloom_intensity = 0.f;
 inline int g_hdr10_enabled = 0;
 inline int g_hdr10_output_available = 0;
 inline float g_hdr_paper_white_nits = 203.f;
@@ -237,13 +237,14 @@ inline int effective_volumetric_lights()
     return setting < 0 ? g_volumetric_lights_enabled : setting;
 }
 
-inline float g_rtgi_strength = 1.f;
+inline int g_ray_shadows_enabled = 0;
+inline float g_rtgi_strength = 0.f;
 inline int g_rtgi_available = 0;
 // Requested G-buffer MSAA sample count (0 disables MSAA). This setting is
 // latched when the Vulkan game device is created.
 inline uint32_t g_gbuffer_msaa_samples = 1;
 // Independent of desktop MSAA: off, FXAA, or temporal color resolve.
-inline uint32_t g_antialiasing = 1;
+inline uint32_t g_antialiasing = 0;
 
 inline uint32_t effective_antialiasing()
 {
@@ -270,25 +271,59 @@ inline bool frame_generation_requested()
     return (setting < 0 ? g_frame_generation != 0 : setting == 1) && effective_spatial_upscaler() == 3;
 }
 
+// The console, options preview and command-line fallback share a single set
+// of defaults. Game-specific legacy settings come from rspec_*.ltx.
+template <typename Apply>
+inline void visit_vulkan_quality(unsigned preset, const Apply& apply)
+{
+    preset = std::min<unsigned>(preset, RENDER_QUALITIES.size() - 1);
+    const auto& quality = render_quality(preset);
+    const bool advanced = preset >= 2;
+    apply("r_vk_sun_shadows", g_sun_shadows_enabled, preset != 0);
+    apply("r2_sun_shafts", g_shaft_quality_id, advanced ? preset - 1 : 0);
+    apply("r_vk_sun_shafts_strength", g_sun_shafts_strength, 1.f);
+    apply("r2_sun_quality", g_sun_quality, preset / 2);
+    apply("r2_smap_size", g_sun_map_size, 0);
+    apply("r2_ls_squality", g_local_shadow_quality, advanced ? 1.f : (preset ? .75f : .5f));
+    apply("r2_slight_fade", g_light_fade, .5f);
+    apply("r_vk_detail_shadow_radius", g_detail_shadow_radius, 0);
+    apply("r3_dynamic_wet_surfaces", g_dynamic_wet_surfaces, preset != 0);
+    apply("r2_volumetric_lights", g_volumetric_lights_enabled, advanced);
+    apply("r2_detail_bump", g_detail_bump, advanced);
+    apply("r2_steep_parallax", g_steep_parallax, advanced);
+    apply("r2_soft_particles", g_soft_particles, advanced);
+    apply("r2_soft_water", g_soft_water, advanced);
+    apply("r3_volumetric_smoke", g_volumetric_smoke, preset >= 3);
+    apply("r2_dof_enable", g_dof_enabled, advanced);
+    apply("r2_ssao_mode", g_ao_mode, 1);
+    apply("r2_ssao", g_ao_quality_id, advanced ? preset - 1 : 0);
+    apply("r_vk_aa", g_antialiasing, 0);
+    apply("r3_msaa", g_gbuffer_msaa_samples, 1);
+    apply("r4_enable_tessellation", g_tessellation_enabled, 0);
+    apply("r_vk_water_waves", g_water_waves_enabled, 0);
+    apply("r_vk_bloom_intensity", g_bloom_intensity, 0.f);
+    apply("r_vk_motion_blur", g_motion_blur_strength, 0.f);
+    apply("r_vk_upscaler", g_spatial_upscaler, 0);
+    apply("r_vk_frame_generation", g_frame_generation, 0);
+    apply("r_vk_hdr10", g_hdr10_enabled, 0);
+    apply("r_vk_ray_shadows", g_ray_shadows_enabled, 0);
+    apply("r_vk_rtgi_strength", g_rtgi_strength, 0.f);
+    apply("r__detail_radius", g_detail_radius, quality.detail_distance);
+    apply("r__detail_density", g_detail_spacing, PRESET_DETAIL_SPACING[preset]);
+    apply("r_vk_detail_update_cells", g_detail_update_cells, quality.detail_updates);
+    apply("r_vk_point_shadows", g_point_shadow_budget, quality.point_shadows);
+    apply("r_vk_spot_shadows", g_spot_shadow_budget, quality.spot_shadows);
+    apply("r__tf_aniso", g_texture_anisotropy, PRESET_ANISOTROPY[preset]);
+    apply("r__geometry_lod", g_geometry_lod_scale, std::max(.5f, preset * .25f));
+    apply("r__wallmark_ttl", g_wallmark_ttl, 20.f + 10.f * preset);
+}
+
 inline void set_vulkan_quality(unsigned preset)
 {
-    preset = std::min<unsigned>(preset, std::size(PRESET_ANISOTROPY) - 1);
-    g_quality_preset = preset;
-    const auto& quality = render_quality(g_quality_preset);
-    const bool minimum = g_quality_preset == 0;
-    g_sun_shadows_enabled = !minimum;
-    g_shaft_quality_id = minimum ? 0u : AUTO_QUALITY;
-    g_detail_shadow_radius = quality.detail_distance;
-    g_dynamic_wet_surfaces = !minimum;
-    g_volumetric_lights_enabled = !minimum;
-    g_ao_strength = minimum ? 0.f : .75f;
-    g_antialiasing = minimum ? 0u : 1u;
-    g_detail_radius = quality.detail_distance;
-    g_detail_spacing = PRESET_DETAIL_SPACING[g_quality_preset];
-    g_detail_update_cells = quality.detail_updates;
-    g_point_shadow_budget = quality.point_shadows;
-    g_spot_shadow_budget = quality.spot_shadows;
-    g_texture_anisotropy = PRESET_ANISOTROPY[g_quality_preset];
+    g_quality_preset = std::min<unsigned>(preset, RENDER_QUALITIES.size() - 1);
+    visit_vulkan_quality(g_quality_preset, [](const char*, auto& setting, auto value) { setting = value; });
+    g_dof_strength = g_dof_enabled ? 1.f : 0.f;
+    g_ao_strength = g_ao_quality_id ? .75f : 0.f;
 }
 
 // Interpret explicit command-line overrides as defaults. The saved user

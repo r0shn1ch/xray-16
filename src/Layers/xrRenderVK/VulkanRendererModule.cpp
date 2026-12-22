@@ -111,6 +111,34 @@ public:
     void Save(IWriter*) override {}
 };
 
+class VulkanSsao final : public CCC_Token
+{
+public:
+    VulkanSsao() : CCC_Token("r2_ssao", &g_ao_quality_id, EFFECT_QUALITY_TOKENS) {}
+
+    void Execute(pcstr args) override
+    {
+        CCC_Token::Execute(args);
+        if (!g_ao_quality_id)
+            g_ao_strength = 0.f;
+        else if (g_ao_strength <= 0.f)
+            g_ao_strength = .75f;
+    }
+};
+
+class VulkanAoStrength final : public CCC_Float
+{
+public:
+    VulkanAoStrength() : CCC_Float("r_vk_ao_strength", &g_ao_strength, 0.f, 2.f) {}
+
+    void Execute(pcstr args) override
+    {
+        CCC_Float::Execute(args);
+        if (g_ao_strength > 0.f && !g_ao_quality_id)
+            g_ao_quality_id = AUTO_QUALITY;
+    }
+};
+
 class VulkanDofStrength final : public CCC_Float
 {
 public:
@@ -157,10 +185,63 @@ const xr_token OFF_ON_TOKENS[]{
     { nullptr, 0 }
 };
 
-class VulkanPreset final : public CCC_Token
+class VulkanPreset final : public CCC_RenderPreset
 {
 public:
-    explicit VulkanPreset(VulkanLevelRender& renderer) : CCC_Token("_preset", &g_quality_preset, QualityPresets), m_renderer(renderer) {}
+    explicit VulkanPreset(VulkanLevelRender& renderer) : CCC_RenderPreset("_preset", &g_quality_preset, QualityPresets), m_renderer(renderer) {}
+
+    Values GetValues(u32 preset) const override
+    {
+        Values values;
+        if (preset >= RENDER_QUALITIES.size())
+            return values;
+
+        const auto format = [](float value)
+        {
+            string32 text;
+            xr_sprintf(text, "%g", value);
+            return xr_string(text);
+        };
+        visit_vulkan_quality(preset, [&](pcstr name, auto&, auto value)
+        {
+            if (const auto* tokens = Console->GetXRToken(name))
+                values[name] = get_token_name(tokens, static_cast<int>(value));
+            else
+                values[name] = format(static_cast<float>(value));
+        });
+        values["rs_vis_distance"] = format(std::min(1.f, .5f + .25f * preset));
+        values["texture_lod"] = xr_to_string(std::max(0, 3 - static_cast<int>(preset)));
+
+        if (!xr_FS || !FS.path_exist("$game_config$"))
+            return values;
+        string64 file;
+        xr_sprintf(file, "rspec_%s.ltx", get_token_name(QualityPresets, preset));
+        xr_strlwr(file);
+        if (IReader* config = FS.r_open("$game_config$", file))
+        {
+            // Only import supported graphics settings. Legacy presets can
+            // also contain physics, sound and renderer-specific commands.
+            while (!config->eof())
+            {
+                string1024 line;
+                string64 name, value;
+                config->r_string(line, sizeof(line));
+                if (std::sscanf(line, "%63s %63[^ \t;]", name, value) != 2)
+                    continue;
+                auto it = values.find(name);
+                if (it == values.end() || it->first.compare(0, 5, "r_vk_") == 0)
+                    continue;
+                if (preset == 0 && it->first == "r3_dynamic_wet_surfaces")
+                    continue;
+                if (it->first == "r__detail_density" && std::atof(value) < .25)
+                    it->second = "0.25";
+                else
+                    it->second = value;
+            }
+            FS.r_close(config);
+        }
+        return values;
+    }
 
     void Execute(pcstr args) override
     {
@@ -169,7 +250,13 @@ public:
         CCC_Token::Execute(args);
         if (get_token_id(QualityPresets, args) >= 0)
         {
-            set_vulkan_quality(g_quality_preset);
+            g_dof_strength = 0.f;
+            g_ao_strength = 0.f;
+            for (const auto& [name, value] : GetValues(g_quality_preset))
+            {
+                if (auto* command = Console->GetCommand(name.c_str()))
+                    command->Execute(value.c_str());
+            }
             if (g_quality_preset != previous_preset || effective_texture_anisotropy() != previous_anisotropy)
                 m_renderer.request_graphics_settings_reset();
             const auto& quality = render_quality(g_quality_preset);
@@ -431,8 +518,6 @@ class VulkanSunShadowCommand final : public CCC_Token
 {
 public:
     explicit VulkanSunShadowCommand(VulkanLevelRender& renderer) : CCC_Token("r_vk_sun_shadows", &g_sun_shadows_enabled, OFF_ON_TOKENS), m_renderer(renderer) {}
-
-    void Save(IWriter*) override {}
 
     void Execute(pcstr args) override
     {
@@ -1163,7 +1248,7 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     static CCC_Token map_size("r2_smap_size", &g_sun_map_size, SHADOW_SIZES);
     static CCC_Token sun_filter("r2_sun_quality", &g_sun_quality, SUN_QUALITY_TOKENS);
     static CCC_Token ssao_mode("r2_ssao_mode", &g_ao_mode, AO_MODES);
-    static CCC_Token ssao("r2_ssao", &g_ao_quality_id, EFFECT_QUALITY_TOKENS);
+    static VulkanSsao ssao;
     static CCC_Token shafts("r2_sun_shafts", &g_shaft_quality_id, EFFECT_QUALITY_TOKENS);
     static VulkanDofSwitch dof_switch;
     Console->AddCommand(&game_msaa);
@@ -1265,13 +1350,14 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     static VulkanLegacyBloomKernel legacy_bloom_b("r2_ls_bloom_kernel_b", &g_legacy_bloom_kernel_b, .01f, 1.f, VulkanLegacyBloomKernel::Parameter::KernelB);
     static CCC_Float legacy_bloom_speed_command("r2_ls_bloom_speed", &g_legacy_bloom_speed, 0.f, 100.f);
     static VulkanSwitch legacy_bloom_fast("r2_ls_bloom_fast", &g_bloom_fast);
-    static CCC_Float ao("r_vk_ao_strength", &g_ao_strength, 0.f, 2.f);
+    static VulkanAoStrength ao;
     static VulkanTokenAlias ao_quality("r_vk_ao_quality", &g_ao_quality_id, AO_QUALITY_TOKENS);
     static VulkanDofStrength dof;
     static CCC_Float focus("r_vk_dof_focus", &g_dof_focus, .2f, 100.f);
     static CCC_Float motion_blur("r_vk_motion_blur", &g_motion_blur_strength, 0.f, 1.f);
     static CCC_Float sun_shafts("r_vk_sun_shafts_strength", &g_sun_shafts_strength, 0.f, 1.f);
     static VulkanTokenAlias sun_shafts_quality("r_vk_sun_shafts_quality", &g_shaft_quality_id, AO_QUALITY_TOKENS);
+    static VulkanSwitch ray_shadows("r_vk_ray_shadows", &g_ray_shadows_enabled);
     static CCC_Float rtgi("r_vk_rtgi_strength", &g_rtgi_strength, 0.f, 2.f);
     static VulkanReadonlyState rtgi_support("r_vk_rtgi_available", &g_rtgi_available);
     static VulkanReadonlyState frame_generation_support("r_vk_frame_generation_available", &g_frame_generation_available);
@@ -1281,6 +1367,7 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     static bool launch_settings_applied = false;
     if (!launch_settings_applied)
     {
+        set_vulkan_quality(DEFAULT_VULKAN_QUALITY);
         apply_vulkan_launch_settings(Core.Params);
         launch_settings_applied = true;
     }
@@ -1311,6 +1398,7 @@ void register_vulkan_options(VulkanLevelRender& renderer)
     Console->AddCommand(&motion_blur);
     Console->AddCommand(&sun_shafts);
     Console->AddCommand(&sun_shafts_quality);
+    Console->AddCommand(&ray_shadows);
     Console->AddCommand(&rtgi);
     Console->AddCommand(&rtgi_support);
     Console->AddCommand(&frame_generation_support);

@@ -27,6 +27,8 @@
     }
 
 #include "xrCore/xr_token.h"
+#include "xrCommon/xr_map.h"
+#include "xrCommon/xr_string.h"
 
 extern ENGINE_API bool renderer_allow_override; // allows to change renderer setting
 
@@ -238,6 +240,15 @@ public:
             tok++;
         }
     }
+};
+
+// Renderers may expose a preset preview without applying it to the device.
+class ENGINE_API CCC_RenderPreset : public CCC_Token
+{
+public:
+    using CCC_Token::CCC_Token;
+    using Values = xr_map<xr_string, xr_string>;
+    virtual Values GetValues(u32 preset) const = 0;
 };
 
 class ENGINE_API CCC_Float : public IConsole_Command

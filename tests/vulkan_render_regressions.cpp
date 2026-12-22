@@ -476,7 +476,7 @@ int main()
     assert(g_quality_preset == 0 &&
         g_detail_radius == 0 &&
         g_detail_spacing == 1.f &&
-        g_texture_anisotropy == 2 &&
+        g_texture_anisotropy == 1 &&
         g_detail_update_cells == 8 &&
         g_point_shadow_budget == 0 &&
         g_spot_shadow_budget == 0 &&
@@ -488,8 +488,8 @@ int main()
     g_quality_preset = 0;
     apply_vulkan_launch_settings("-android-mobile-preset Default");
     assert(g_quality_preset == 2);
-    assert(g_sun_shadows_enabled && g_detail_shadow_radius == g_detail_radius && effective_sun_shafts_strength() > 0.f);
-    assert(g_volumetric_lights_enabled && g_dynamic_wet_surfaces && g_antialiasing && g_ao_strength > 0.f);
+    assert(g_sun_shadows_enabled && !g_detail_shadow_radius && effective_sun_shafts_strength() > 0.f);
+    assert(g_volumetric_lights_enabled && g_dynamic_wet_surfaces && !g_antialiasing && g_ao_strength > 0.f);
     apply_vulkan_launch_settings("-android-mobile-preset Extreme -vk-detail-distance 20");
     assert(g_quality_preset == 4 &&
         g_detail_radius == 20 &&

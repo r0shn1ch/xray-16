@@ -2657,15 +2657,16 @@ bool VulkanGameDevice::render(const GpuLevel& level, const float (&mvp)[16], con
         sun_uniform.rain_params[3] = std::fmod(std::max(Device.fTimeGlobal, 0.f), 4096.f);
     }
     const bool sun_visible = light.color[0] > 1e-4f || light.color[1] > 1e-4f || light.color[2] > 1e-4f;
+    const bool ray_shadows = sun_visible && sun_shadow_draws_enabled(Core.Params) && (g_ray_shadows_enabled || m_window.force_ray_shadows());
     const bool indirect_active = render_world && g_rtgi_strength > 0.f && m_indirect_surfaces && m_indirect_frames.output_view(0);
     const bool ray_active = render_world &&
-        (sun_visible || indirect_active) &&
+        (ray_shadows || indirect_active) &&
         m_ray_queries &&
         m_ray_queries->ready() &&
         level.ray_scene_address() &&
         m_ray_frames.count() == m_window.frame().image_count();
-    m_vsm_ray_visibility = ray_active && sun_visible;
-    sun_uniform.ambient_color[3] = ray_active && sun_visible ? 1.f : 0.f;
+    m_vsm_ray_visibility = ray_active && ray_shadows;
+    sun_uniform.ambient_color[3] = ray_active && ray_shadows ? 1.f : 0.f;
     sun_uniform.hemi_color[3] = ray_active && indirect_active ? g_rtgi_strength : 0.f;
     m_indirect_recorded_image = UINT32_MAX;
     m_frame.set_ray_recorder(ray_active ? record_ray_visibility : nullptr, this);

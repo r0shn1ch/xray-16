@@ -90,6 +90,8 @@ public:
         return m_frame_generation_queues;
     }
 
+    bool force_ray_shadows() const { return m_force_ray_shadows; }
+
     bool ray_tracing_enabled() const
     {
         return m_ray_tracing_enabled;
@@ -166,6 +168,7 @@ private:
     VkQueue m_transfer_queue = VK_NULL_HANDLE;
     FrameGenerationQueues m_frame_generation_queues{};
     bool m_ray_tracing_enabled = false;
+    bool m_force_ray_shadows = false;
     bool m_bindless_textures_enabled = false;
     bool m_gbuffer_msaa_resolve_available = false;
     PhysicalDevice m_physical{};
