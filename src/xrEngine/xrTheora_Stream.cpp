@@ -1,6 +1,45 @@
 #include "stdafx.h"
 #include "xrTheora_Stream.h"
 
+namespace
+{
+// The final Theora granule gives the presentation index of the last frame.
+// Check the serial as the same container can also have audio or subtitles.
+ogg_int64_t ReadFrameCount(CStreamReader& source, theora_state& decoder, int serial)
+{
+    constexpr int maxPageSize = 27 + 255 + 255 * 255;
+    constexpr int tailSize = maxPageSize * 2;
+    if (source.elapsed() <= tailSize || source.length() > INT_MAX)
+        return 0;
+
+    ogg_sync_state sync{};
+    ogg_sync_init(&sync);
+    ogg_int64_t frames = 0;
+    if (char* buffer = ogg_sync_buffer(&sync, tailSize))
+    {
+        const int position = static_cast<int>(source.tell());
+        source.seek(static_cast<int>(source.length()) - tailSize);
+        source.r(buffer, tailSize);
+        source.seek(position);
+        ogg_sync_wrote(&sync, tailSize);
+
+        ogg_page page{};
+        // The first bytes can be the end of a page. libogg reports a sync
+        // loss before returning the next complete, checksum-verified page.
+        while (const int result = ogg_sync_pageout(&sync, &page))
+        {
+            if (result > 0 && ogg_page_serialno(&page) == serial && ogg_page_eos(&page))
+            {
+                frames = theora_granule_frame(&decoder, ogg_page_granulepos(&page)) + 1;
+                break;
+            }
+        }
+    }
+    ogg_sync_clear(&sync);
+    return frames;
+}
+}
+
 CTheoraStream::CTheoraStream()
 {
     // clear self
@@ -139,40 +178,29 @@ bool CTheoraStream::ParseHeaders()
         return false;
 
     // init decode
-    theora_decode_init(&t_state, &t_info);
+    if (!t_info.fps_numerator || !t_info.fps_denominator || theora_decode_init(&t_state, &t_info) != 0)
+        return false;
     // calculate frame per ms
     fpms = ((float)t_info.fps_numerator / (float)t_info.fps_denominator) / 1000.f;
 
-    //. XXX hack (maybe slow)
-    // calculate frame count & total length in ms & key rate
-    ogg_int64_t frame_count = 0;
-    ogg_int64_t p_key = 0, c_key = 0;
-    while (true)
+    auto frames = ReadFrameCount(*source, t_state, o_stream_state.serialno);
+    if (frames <= 0)
     {
-        while (ogg_stream_packetout(&o_stream_state, &o_packet) > 0)
+        // Short, incomplete and heavily interleaved streams can lack a final
+        // video granule in the tail. Count their packets as a fallback.
+        frames = 0;
+        do
         {
-            if ((0 == key_rate) && theora_packet_iskeyframe(&o_packet))
-            {
-                p_key = c_key;
-                c_key = frame_count;
-                key_rate = (u32)(c_key - p_key);
-            }
-            frame_count++;
-        }
-        // check eof
-        if (source->eof())
-            break;
-        // no data yet for somebody. Grab another page
-        if (0 == ReadData())
-            break;
-        while (ogg_sync_pageout(&o_sync_state, &o_page) > 0)
-            ogg_stream_pagein(&o_stream_state, &o_page);
+            while (ogg_sync_pageout(&o_sync_state, &o_page) > 0)
+                ogg_stream_pagein(&o_stream_state, &o_page);
+            while (ogg_stream_packetout(&o_stream_state, &o_packet) > 0)
+                ++frames;
+        } while (ReadData());
     }
-    tm_total = iFloor(frame_count / fpms);
-
-    // seek to 0
-    Reset();
-
+    const double duration = static_cast<double>(frames) / fpms;
+    if (duration < 1.0 || duration > INT_MAX)
+        return false;
+    tm_total = static_cast<u32>(duration);
     return true;
 }
 
@@ -183,7 +211,7 @@ bool CTheoraStream::Decode(u32 in_tm_play)
     VERIFY(in_tm_play < tm_total);
     ogg_int64_t t_frame;
     t_frame = iFloor(in_tm_play * fpms);
-    ogg_int64_t k_frame = t_frame - t_frame % key_rate;
+    ogg_int64_t k_frame = key_rate ? t_frame - t_frame % key_rate : 0;
 
     if (d_frame < t_frame)
     {
@@ -194,10 +222,15 @@ bool CTheoraStream::Decode(u32 in_tm_play)
             while (false == result)
             {
                 // theora is one in, one out...
-                if (ogg_stream_packetout(&o_stream_state, &o_packet) > 0 && !theora_packet_isheader(&o_packet))
+                if (ogg_stream_packetout(&o_stream_state, &o_packet) > 0)
                 {
-                    d_frame++;
-                    //. hack preroll
+                    if (theora_packet_isheader(&o_packet))
+                        continue;
+                    ++d_frame;
+                    // Learn the interval while playing instead of reading ahead
+                    // before the first frame can be displayed.
+                    if (!key_rate && d_frame > 0 && theora_packet_iskeyframe(&o_packet))
+                        key_rate = static_cast<u32>(d_frame);
                     if (d_frame < k_frame)
                     {
                         //. dbg_log ((stderr,"%04d: preroll\n",d_frame));
@@ -219,15 +252,12 @@ bool CTheoraStream::Decode(u32 in_tm_play)
                     break;
             }
             // check eof
-            VERIFY(!(false == result && source->eof()));
-            if (false == result)
+            if (!result)
             {
-                // no data yet for somebody. Grab another page
-                if (ReadData())
-                {
-                    while (ogg_sync_pageout(&o_sync_state, &o_page) > 0)
-                        ogg_stream_pagein(&o_stream_state, &o_page);
-                }
+                if (!ReadData())
+                    return false;
+                while (ogg_sync_pageout(&o_sync_state, &o_page) > 0)
+                    ogg_stream_pagein(&o_stream_state, &o_page);
             }
         }
         // all right - get yuv buffer
