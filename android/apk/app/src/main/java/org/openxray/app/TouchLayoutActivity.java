@@ -3,6 +3,7 @@ package org.openxray.app;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -12,6 +13,8 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
+
+import java.util.function.IntConsumer;
 
 public final class TouchLayoutActivity extends Activity {
     private TouchControlsView controls;
@@ -89,21 +92,44 @@ public final class TouchLayoutActivity extends Activity {
             .setPositiveButton(android.R.string.ok, null).show();
     }
 
+    static void showSensitivity(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(TouchInput.PREFERENCES, Context.MODE_PRIVATE);
+        SharedPreferences.Editor changes = prefs.edit();
+        LinearLayout panel = new LinearLayout(context);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        slider(panel, R.string.touch_camera_speed, 25, 300,
+                prefs.getInt(TouchInput.LOOK, TouchInput.DEFAULT_SENSITIVITY),
+                value -> changes.putInt(TouchInput.LOOK, value));
+        slider(panel, R.string.touch_aim_speed, 25, 300,
+                prefs.getInt(TouchInput.AIM, TouchInput.DEFAULT_SENSITIVITY),
+                value -> changes.putInt(TouchInput.AIM, value));
+        new AlertDialog.Builder(context).setTitle(R.string.touch_sensitivity).setView(panel)
+            .setPositiveButton(R.string.touch_save, (dialog, which) -> changes.apply())
+            .setNeutralButton(R.string.touch_reset, (dialog, which) ->
+                prefs.edit().remove(TouchInput.LOOK).remove(TouchInput.AIM).apply())
+            .setNegativeButton(android.R.string.cancel, null).show();
+    }
+
     private void slider(LinearLayout panel, int label, int property, int min, int max) {
-        TextView title = new TextView(this);
+        slider(panel, label, min, max, Math.round(controls.property(property)),
+                value -> controls.setProperty(property, value));
+    }
+
+    private static void slider(LinearLayout panel, int label, int min, int max, int initial, IntConsumer changed) {
+        Context context = panel.getContext();
+        TextView title = new TextView(context);
         panel.addView(title);
-        SeekBar slider = new SeekBar(this);
+        SeekBar slider = new SeekBar(context);
         slider.setMax(max - min);
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onStartTrackingTouch(SeekBar bar) {}
             public void onStopTrackingTouch(SeekBar bar) {}
             public void onProgressChanged(SeekBar bar, int value, boolean user) {
-                controls.setProperty(property, min + value);
-                title.setText(getString(label, min + value));
+                changed.accept(min + value);
+                title.setText(context.getString(label, min + value));
             }
         });
-        int initial = Math.round(controls.property(property));
-        title.setText(getString(label, initial));
+        title.setText(context.getString(label, initial));
         slider.setProgress(initial - min);
         panel.addView(slider);
     }

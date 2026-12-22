@@ -7,6 +7,7 @@ import android.graphics.Paint;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 
 /**
  * Resource-independent Android input overlay.
@@ -22,8 +23,12 @@ final class TouchControlsView extends View {
     static final int CONTROL_RIGHT = 3;
     static final int CONTROL_INVENTORY = 4;
     static final int CONTROL_FIRE = 6;
+    private static final int CONTROL_USE = 5;
     private static final int CONTROL_AIM = 9;
+    private static final int CONTROL_CROUCH = 12;
+    private static final int CONTROL_MAP = 25;
     private static final int CONTROL_ESCAPE = 7;
+    private static final int CONTROL_SPRINT = 13;
 
     private static final int NO_POINTER = -1;
 
@@ -31,6 +36,8 @@ final class TouchControlsView extends View {
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float density;
+    private final TouchInput input = new TouchInput();
+    private final int lookSensitivity, aimSensitivity;
 
     // Indices 0..3 are the directions of the same stick. Other indices match TouchUpdate.
     static final int STICK = CONTROL_RIGHT;
@@ -54,6 +61,8 @@ final class TouchControlsView extends View {
     private final android.content.SharedPreferences prefs;
     private int mousePointer = NO_POINTER;
     private float joystickX, joystickY, mouseX, mouseY, mouseDownX, mouseDownY, aimX, aimY;
+    private final int touchSlop;
+    private boolean tapCandidate;
     private long mouseDownTime;
     private int activeMask;
     int selected = CONTROL_FIRE;
@@ -62,9 +71,12 @@ final class TouchControlsView extends View {
 
     TouchControlsView(Context context) {
         super(context);
+        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         density = getResources().getDisplayMetrics().density;
         labels = LauncherActivity.localizedContext(context).getResources().getStringArray(R.array.control_names);
-        prefs = context.getSharedPreferences("touch_layout", Context.MODE_PRIVATE);
+        prefs = context.getSharedPreferences(TouchInput.PREFERENCES, Context.MODE_PRIVATE);
+        lookSensitivity = prefs.getInt(TouchInput.LOOK, TouchInput.DEFAULT_SENSITIVITY);
+        aimSensitivity = prefs.getInt(TouchInput.AIM, TouchInput.DEFAULT_SENSITIVITY);
         java.util.Arrays.fill(pointers, NO_POINTER);
         resetLayout();
         for (int i = STICK; i < COUNT; i++)
@@ -179,7 +191,8 @@ final class TouchControlsView extends View {
             if (onSelection != null)
                 alpha = Math.max(.35f, alpha);
 
-            boolean highlight = pointers[i] != NO_POINTER || (onSelection != null && selected == i);
+            boolean highlight = pointers[i] != NO_POINTER || (onSelection != null && selected == i)
+                || (i == CONTROL_SPRINT && input.sprint);
             strokePaint.setColor(highlight ? 0xffffc45c : Color.WHITE);
             strokePaint.setAlpha((int)(220 * alpha));
             fillPaint.setAlpha((int)((highlight ? 185 : 95) * alpha));
@@ -255,6 +268,8 @@ final class TouchControlsView extends View {
             XRayActivity.clickTouchMouse(false);
         java.util.Arrays.fill(pointers, NO_POINTER);
         mousePointer = NO_POINTER;
+        input.resetMotion();
+        input.stop();
         invalidate();
     }
 
@@ -276,20 +291,35 @@ final class TouchControlsView extends View {
                 return;
             pointers[id] = pointerId;
             if (id == STICK) {
-                updateJoystick(x, y);
+                updateStick(x, y);
                 return;
             }
             if (id == CONTROL_AIM) {
                 aimX = x;
                 aimY = y;
             }
-            setControl(id, true);
+            if (id == CONTROL_AIM || id == CONTROL_FIRE)
+                tapCandidate = false;
+            if (id == CONTROL_SPRINT) {
+                input.pressSprint(pointers[STICK] != NO_POINTER);
+                updateMovement();
+            } else {
+                if (id == CONTROL_INVENTORY || id == CONTROL_ESCAPE || id == CONTROL_MAP || id == CONTROL_USE
+                    || id == CONTROL_AIM || id == CONTROL_FIRE || id == CONTROL_CROUCH) {
+                    if (input.autoRun)
+                        input.stop();
+                    input.sprint = false;
+                    updateMovement();
+                }
+                setControl(id, true);
+            }
             if (!primary[id])
                 expanded = false;
         } else if (mousePointer == NO_POINTER) {
             mousePointer = pointerId;
             mouseX = mouseDownX = x;
             mouseY = mouseDownY = y;
+            tapCandidate = pointers[CONTROL_AIM] == NO_POINTER && pointers[CONTROL_FIRE] == NO_POINTER;
             mouseDownTime = SystemClock.uptimeMillis();
         }
     }
@@ -301,18 +331,20 @@ final class TouchControlsView extends View {
             float y = event.getY(index);
             if (pointerId == pointers[STICK]) {
                 if (joystickX != x || joystickY != y) {
-                    updateJoystick(x, y);
+                    updateStick(x, y);
                     invalidate();
                 }
             } else if (pointerId == mousePointer) {
-                XRayActivity.moveTouchMouse(x - mouseX, y - mouseY);
+                if (tapCandidate && Math.hypot(x - mouseDownX, y - mouseDownY) > touchSlop)
+                    tapCandidate = false;
+                moveCamera(x - mouseX, y - mouseY);
                 mouseX = x;
                 mouseY = y;
             } else if (pointerId == pointers[CONTROL_AIM]) {
                 // Dragging the aim button adjusts the view. When another
                 // finger already controls the camera, let that finger aim.
                 if (mousePointer == NO_POINTER)
-                    XRayActivity.moveTouchMouse(x - aimX, y - aimY);
+                    moveCamera(x - aimX, y - aimY);
                 aimX = x;
                 aimY = y;
             }
@@ -323,39 +355,54 @@ final class TouchControlsView extends View {
         if (pointerId != mousePointer)
             invalidate();
         if (pointerId == pointers[STICK]) {
+            if (joystickX != x || joystickY != y)
+                updateStick(x, y);
             pointers[STICK] = NO_POINTER;
-            setControl(CONTROL_FORWARD, false);
-            setControl(CONTROL_BACK, false);
-            setControl(CONTROL_LEFT, false);
-            setControl(CONTROL_RIGHT, false);
+            input.releaseStick();
+            updateMovement();
         } else if (pointerId != mousePointer) {
             for (int id = CONTROL_INVENTORY; id < COLLAPSE; id++) {
                 if (pointers[id] == pointerId) {
+                    if (id == CONTROL_AIM && mousePointer == NO_POINTER)
+                        moveCamera(x - aimX, y - aimY);
                     pointers[id] = NO_POINTER;
-                    setControl(id, false);
+                    if (id != CONTROL_SPRINT)
+                        setControl(id, false);
                     break;
                 }
             }
         } else {
+            moveCamera(x - mouseX, y - mouseY);
             mousePointer = NO_POINTER;
             float travel = (float)Math.hypot(x - mouseDownX, y - mouseDownY);
             long duration = SystemClock.uptimeMillis() - mouseDownTime;
-            if (travel <= dp(14) && duration <= 350) {
+            if (tapCandidate && travel <= touchSlop && duration < ViewConfiguration.getLongPressTimeout()) {
                 XRayActivity.clickTouchMouseAt(x, y, getWidth(), getHeight());
             }
         }
     }
 
-    private void updateJoystick(float x, float y) {
+    private void moveCamera(float dx, float dy) {
+        input.move(dx, dy, pointers[CONTROL_AIM] != NO_POINTER ? aimSensitivity : lookSensitivity);
+        if (input.deltaX != 0 || input.deltaY != 0)
+            XRayActivity.moveTouchMouse(input.deltaX, input.deltaY);
+    }
+
+    private void updateStick(float x, float y) {
         joystickX = x;
         joystickY = y;
-        float dx = x - center(STICK, 0);
-        float dy = y - center(STICK, 1);
-        float deadZone = radius(STICK) * .25f;
-        setControl(CONTROL_LEFT, dx < -deadZone);
-        setControl(CONTROL_RIGHT, dx > deadZone);
-        setControl(CONTROL_FORWARD, dy < -deadZone);
-        setControl(CONTROL_BACK, dy > deadZone);
+        boolean overSprint = visible(CONTROL_SPRINT)
+            && Math.hypot(x - center(CONTROL_SPRINT, 0), y - center(CONTROL_SPRINT, 1)) <= radius(CONTROL_SPRINT);
+        input.steer(x - center(STICK, 0), y - center(STICK, 1), radius(STICK) * .25f, overSprint);
+        updateMovement();
+    }
+
+    private void updateMovement() {
+        setControl(CONTROL_LEFT, input.left);
+        setControl(CONTROL_RIGHT, input.right);
+        setControl(CONTROL_FORWARD, input.forward);
+        setControl(CONTROL_BACK, input.back);
+        setControl(CONTROL_SPRINT, input.sprint);
     }
 
     private void setControl(int control, boolean pressed) {

@@ -466,6 +466,8 @@ public final class LauncherActivity extends Activity {
         content.addView(touchControlsEnabled, matchWrap());
         content.addView(actionButton(getString(R.string.touch_edit),
             view -> startActivity(new Intent(this, TouchLayoutActivity.class))), matchWrap());
+        content.addView(actionButton(getString(R.string.touch_sensitivity),
+            view -> TouchLayoutActivity.showSensitivity(this)), matchWrap());
         content.addView(splashEnabled, matchWrap());
         content.addView(keepScreenOn, matchWrap());
         content.addView(immersiveMode, matchWrap());

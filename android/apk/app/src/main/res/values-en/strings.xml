@@ -17,7 +17,10 @@
     <string name="touch">"Show touch controls"</string>
     <string name="touch_help">"Tap More for extra actions. In the editor, tap All to select and pin an action. Hide clears the screen and + restores controls. "</string>
     <string name="touch_pin">Keep on screen</string>
-    <string name="touch_look">"Drag anywhere away from the controls to look around."</string>
+    <string name="touch_look">"Drag to look around. Tap Sprint while moving to sprint until you stop. For auto-run, drag the stick onto Sprint and release. Touch the stick again to stop."</string>
+    <string name="touch_sensitivity">Touch sensitivity</string>
+    <string name="touch_camera_speed">Look · %1$d%%</string>
+    <string name="touch_aim_speed">Aiming · %1$d%%</string>
     <string name="splash">"Show OpenXRay splash screen"</string>
     <string name="splash_help">"Show the OpenXRay logo at startup."</string>
     <string name="keep_awake">"Keep screen on while playing"</string>

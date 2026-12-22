@@ -17,7 +17,10 @@
     <string name="touch">"Показывать сенсорное управление"</string>
     <string name="touch_help">"В игре «Ещё» открывает дополнительные действия. В редакторе нажмите «Все», выберите действие и закрепите его на экране. «Скрыть» убирает кнопки, «+» возвращает их. "</string>
     <string name="touch_pin">Всегда на экране</string>
-    <string name="touch_look">"Чтобы повернуть камеру, проведите пальцем по свободной части экрана."</string>
+    <string name="touch_look">"Ведите пальцем для обзора. Нажмите «Спринт» во время движения для бега до остановки. Для автобега потяните джойстик на «Спринт» и отпустите. Снова коснитесь джойстика, чтобы остановиться."</string>
+    <string name="touch_sensitivity">Чувствительность управления</string>
+    <string name="touch_camera_speed">Обзор · %1$d%%</string>
+    <string name="touch_aim_speed">Прицеливание · %1$d%%</string>
     <string name="splash">"Показывать заставку OpenXRay"</string>
     <string name="splash_help">"Показывает заставку OpenXRay перед входом в игру."</string>
     <string name="keep_awake">"Не выключать экран во время игры"</string>
