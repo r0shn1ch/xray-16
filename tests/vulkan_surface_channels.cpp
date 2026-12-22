@@ -1805,6 +1805,20 @@ int main(int argc, char** argv)
         object_push.matrices[2] = pack_model_hemi(.2f, .8f);
         object_push.matrices[6] = pack_model_hemi(.4f, .6f);
         object_push.matrices[10] = pack_model_hemi(.5f, .7f);
+        for (const char* name : { "object_wallmark_blended.ps.spv", "skinned_object_wallmark_blended.ps.spv" })
+        {
+            auto mark = module(name);
+            auto params = object_push;
+            for (float remaining : { 1.f, .5f, 0.f })
+            {
+                params.threshold = remaining;
+                const auto decal = execute(mark, params, false, object_vertex);
+                for (unsigned channel = 0; channel < 3; ++channel)
+                    near(decal[0][channel], .5f + (pixels[0][channel] - .5f) * pixels[0][3] * remaining,
+                        "impact fades to the neutral multiply factor");
+            }
+            vkDestroyShaderModule(device, mark, nullptr);
+        }
         auto object_result = execute(object_fragment, object_push, false, object_vertex);
         near(object_result[1][3], .875f + .125f * .2f, "packed hemi survives static rotation/material block");
         near(object_result[1][0], 1.f, "static model normal rotation X");
