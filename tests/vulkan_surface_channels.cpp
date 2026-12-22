@@ -1127,6 +1127,7 @@ int main(int argc, char** argv)
         bool cube_initialized = true;
         bool material_mips_initialized = true;
         const VkSpecializationInfo* weather_specialization = nullptr;
+        const VkSpecializationInfo* material_specialization = nullptr;
         const uint32_t object_pose_index = 1;
         auto execute = [&](VkShaderModule fragment, const Push& push, bool use_cube = false, VkShaderModule custom_vertex = VK_NULL_HANDLE, bool sprite = false,
                            bool skinned = false, bool coplanar = false, bool multiply_decal = false, bool cutout_bias = false)
@@ -1142,6 +1143,8 @@ int main(int argc, char** argv)
             stages[1].pName = "main";
             if (fragment == weather_ps)
                 stages[1].pSpecializationInfo = weather_specialization;
+            else if (fragment == primary_fragment)
+                stages[1].pSpecializationInfo = material_specialization;
             pipeline_info.stageCount = 2;
             pipeline_info.pStages = stages;
             const VkVertexInputAttributeDescription ui_attributes[]{
@@ -1396,6 +1399,20 @@ int main(int argc, char** argv)
                 vkUnmapMemory(device, forward_memory);
                 return execute(shader ? shader : primary_fragment, push, false, forward_vertex)[0];
             };
+            const auto check_basic_material = [&]
+            {
+                assert(!forward_data.needs_receiver_effects());
+                const auto reference = primary();
+                constexpr VkSpecializationMapEntry entry{ 0, 0, sizeof(VkBool32) };
+                constexpr VkBool32 effects = VK_FALSE;
+                const VkSpecializationInfo basic{ 1, &entry, sizeof(effects), &effects };
+                material_specialization = &basic;
+                const auto specialized = primary();
+                material_specialization = nullptr;
+                for (unsigned i = 0; i < 4; ++i)
+                    near(specialized[i], reference[i], "Forward+ receiver specialization preserves material lighting");
+            };
+            check_basic_material();
             const auto first = primary();
             near(first[0], forward_color[0][0], "primary Forward+ receives light 32");
             near(first[1], 0.f, "primary Forward+ rejects a neighboring tile");
@@ -1439,6 +1456,7 @@ int main(int argc, char** argv)
             near(second[1], forward_color[0][1], "light 64 respects tile and distance masks");
             forward_data.extra_blocks = 2;
             const auto third = primary();
+            check_basic_material();
             const auto blended = primary(transparent_fragment);
             near(blended[0], third[0], "transparent receiver includes light 191");
             near(blended[1], third[1], "transparent receiver includes light 64");
@@ -1472,6 +1490,7 @@ int main(int argc, char** argv)
             upload_optimal_image(memory, queue, commands, cmd, local_atlas.image, 1, 6, tent_pixels, { projection_region }, VK_IMAGE_LAYOUT_GENERAL);
             lens[3] = 2.f;
             near(primary()[1], .75f * inside[1], "projected spot selects its own layer");
+            check_basic_material();
             spot.position_range[0] = .8f;
             spot.direction_cone[3] = .4f;
             lens[0] = 0.f;

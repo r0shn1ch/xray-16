@@ -90,7 +90,7 @@ bool instanced_game_vertex(std::string_view name)
 
 bool make_pipeline(VkDevice device, VkRenderPass pass, VkPipelineLayout layout, VkShaderModule vertex, VkShaderModule fragment, PipelineFlag options,
     const ScenePassDispatch& vk, VkPipeline& pipeline, xr_string& error, pcstr label, uint32_t vertex_locations = vertex_inputs::G_BUFFER,
-    const DeferredPass::GamePipelineStages& game_stages = {}, uint32_t subpass = 0)
+    const DeferredPass::GamePipelineStages& game_stages = {}, uint32_t subpass = 0, VkPipeline* basic_color = nullptr)
 {
     const bool geometry_input = has(options, PipelineFlag::Geometry);
     const bool gbuffer = has(options, PipelineFlag::GBuffer);
@@ -320,6 +320,25 @@ bool make_pipeline(VkDevice device, VkRenderPass pass, VkPipelineLayout layout, 
     android_set_load_context(context);
 #endif
     const VkResult result = rhi_commands::createDeferred(vk, device, info, pipeline, forward_depth);
+    // Keep shadow filters and screen-space samples out of the light loop when
+    // they are unused. Prepare both variants here so a moving light cannot
+    // trigger a pipeline compilation while recording a frame.
+    if (result == VK_SUCCESS && basic_color && !game_stages.fragment_specialization)
+    {
+        constexpr VkSpecializationMapEntry entry{ 0, 0, sizeof(VkBool32) };
+        constexpr VkBool32 effects = VK_FALSE;
+        const VkSpecializationInfo specialization{ 1, &entry, sizeof(effects), &effects };
+        for (uint32_t i = 0; i < shader_stages.count; ++i)
+        {
+            auto& stage = shader_stages.stages[i];
+            if (stage.stage != VK_SHADER_STAGE_FRAGMENT_BIT)
+                continue;
+            stage.pSpecializationInfo = &specialization;
+            if (rhi_commands::createDeferred(vk, device, info, *basic_color, false) != VK_SUCCESS)
+                *basic_color = VK_NULL_HANDLE;
+            break;
+        }
+    }
 #if defined(XR_PLATFORM_ANDROID)
     android_set_load_context("vulkan pipeline: created");
 #endif
@@ -459,9 +478,9 @@ DeferredPass::LevelVariants DeferredPass::missing_direct_variants() const
         if (i == UINT32_MAX)
             continue;
         if (pipeline.tree_wind)
-            result.wind[i] = m_level_wind_pipelines[i] && !m_direct_level.wind[i];
+            result.wind[i] = m_level_wind_pipelines[i] && !m_direct_level.wind[i].full;
         else
-            result.rigid[i] = !m_direct_level.rigid[i];
+            result.rigid[i] = !m_direct_level.rigid[i].full;
     }
     return result;
 }
@@ -528,8 +547,8 @@ bool DeferredPass::initialize_direct_level(VkDescriptorSetLayout textures, const
         return false;
     for (size_t i = 0; i < fragments.size(); ++i)
     {
-        const bool rigid = variants.rigid[i] && !packed.rigid[i];
-        const bool wind = variants.wind[i] && !packed.wind[i] && m_level_wind_pipelines[i];
+        const bool rigid = variants.rigid[i] && !packed.rigid[i].full;
+        const bool wind = variants.wind[i] && !packed.wind[i].full && m_level_wind_pipelines[i];
         if (!rigid && !wind)
             continue;
         if (!fragments[i])
@@ -540,10 +559,10 @@ bool DeferredPass::initialize_direct_level(VkDescriptorSetLayout textures, const
         const auto flags = PipelineFlag::Geometry | PipelineFlag::ForwardColor |
             (LEVEL_BINDLESS_VARIANTS[i].alpha_test ? PipelineFlag::Cutout : PipelineFlag::None);
         if (rigid && !make_pipeline(m_device, m_light_pass, packed.layout, linked.rigid[i] ? linked.rigid[i] : key.vertex, fragments[i], flags,
-                         m_vk, packed.rigid[i], error, "Forward+ level", key.locations))
+                         m_vk, packed.rigid[i].full, error, "Forward+ level", key.locations, {}, 0, &packed.rigid[i].basic))
             return false;
         if (wind && !make_pipeline(m_device, m_light_pass, packed.layout, linked.wind[i] ? linked.wind[i] : key.wind_vertex, fragments[i], flags,
-                        m_vk, packed.wind[i], error, "Forward+ tree", key.wind_locations))
+                        m_vk, packed.wind[i].full, error, "Forward+ tree", key.wind_locations, {}, 0, &packed.wind[i].basic))
             return false;
     }
     return true;
@@ -552,8 +571,9 @@ bool DeferredPass::initialize_direct_level(VkDescriptorSetLayout textures, const
 // Slot-local copy: binding 2 is unused cloud data for opaque materials.
 bool DeferredPass::prepare_direct_weather(const FrameRecordingContext& frame, VkImageView rain, VkSampler sampler, VkDescriptorImageInfo sun,
     VkDescriptorImageInfo depth, VkDescriptorBufferInfo extra, VkDescriptorImageInfo dynamic_atlas, VkDescriptorImageInfo static_atlas,
-    VkDescriptorBufferInfo shadows, VkDescriptorImageInfo projection, VkDescriptorImageInfo visibility, VkDescriptorImageInfo indirect)
+    VkDescriptorBufferInfo shadows, VkDescriptorImageInfo projection, VkDescriptorImageInfo visibility, VkDescriptorImageInfo indirect, bool receiver_effects)
 {
+    m_receiver_effects = receiver_effects;
     m_direct_environment = VK_NULL_HANDLE;
     const auto source = m_weather_image_descriptors.find(m_forward_weather);
     const auto shapes = m_weather_image_shapes.find(m_forward_weather);
@@ -677,12 +697,11 @@ void DeferredPass::release_level_bindless()
     for (auto& set : m_direct_level.lighting)
         if (set)
             release_gbuffer(set);
-    for (auto pipeline : m_direct_level.wind)
-        if (pipeline)
-            rhi_commands::destroyPipeline(m_vk, m_device, pipeline);
-    for (auto pipeline : m_direct_level.rigid)
-        if (pipeline)
-            rhi_commands::destroyPipeline(m_vk, m_device, pipeline);
+    for (const auto* group : { &m_direct_level.wind, &m_direct_level.rigid })
+        for (const auto& color : *group)
+            for (VkPipeline pipeline : { color.full, color.basic })
+                if (pipeline)
+                    rhi_commands::destroyPipeline(m_vk, m_device, pipeline);
     if (m_direct_level.layout)
         rhi_commands::destroyLayout(m_vk, m_device, m_direct_level.layout);
     if (m_direct_level.lighting_layout)
@@ -853,7 +872,7 @@ bool DeferredPass::try_level_bindless(const FrameRecordingContext& frame, VkBuff
     const auto index = game.level_variant;
     const bool wind = game.tree_wind;
     const auto& variant = LEVEL_BINDLESS_VARIANTS[index];
-    const auto direct = (wind ? m_direct_level.wind : m_direct_level.rigid)[index];
+    const auto direct = (wind ? m_direct_level.wind : m_direct_level.rigid)[index].select(m_receiver_effects);
     const bool packed = direct && batch->lighting;
     if (m_level_pipeline_key.depth_only && packed != lighting_compatible(frame))
         return false;
@@ -1780,8 +1799,9 @@ void DeferredPass::destroy_game_pipeline(GamePipeline& pipeline)
 {
     if (!m_device)
         return;
-    if (pipeline.direct_handle && m_vk.destroy_pipeline)
-        rhi_commands::destroyPipeline(m_vk, m_device, pipeline.direct_handle);
+    for (VkPipeline color : { pipeline.direct.full, pipeline.direct.basic })
+        if (color && m_vk.destroy_pipeline)
+            rhi_commands::destroyPipeline(m_vk, m_device, color);
     if (pipeline.input_handle && m_vk.destroy_pipeline)
         rhi_commands::destroyPipeline(m_vk, m_device, pipeline.input_handle);
     if (pipeline.handle && m_vk.destroy_pipeline)
@@ -2266,13 +2286,13 @@ bool DeferredPass::create_game_pipeline(const xr_string& vertex_name, const xr_s
         (hud_set_no_depth_write ? PipelineFlag::HudSetNoDepthWrite : PipelineFlag::None) |
         (vertex_name == "vk\\particle_sprite.vs" ? PipelineFlag::ParticleSprite : PipelineFlag::None) |
         (mode == SurfaceMode::AlphaTest ? PipelineFlag::Cutout : PipelineFlag::None);
-    VkPipeline color{};
+    ForwardColor color;
     if (!make_pipeline(m_device, transparent || hud ? m_light_pass : m_geometry_pass, game_layout, direct && stages.depth_vertex ? stages.depth_vertex : vertex,
             direct ? stages.depth_fragment : fragment, direct ? flags | PipelineFlag::ForwardDepth : flags, m_vk, pipeline, error, "game shader pair",
             stages.vertex_locations, stages) ||
         (direct &&
-            !make_pipeline(m_device, m_light_pass, game_layout, vertex, fragment, flags | PipelineFlag::ForwardColor, m_vk, color, error, "forward game color",
-                stages.vertex_locations, stages)))
+            !make_pipeline(m_device, m_light_pass, game_layout, vertex, fragment, flags | PipelineFlag::ForwardColor, m_vk, color.full, error, "forward game color",
+                stages.vertex_locations, stages, 0, &color.basic)))
     {
         if (pipeline && m_vk.destroy_pipeline)
             rhi_commands::destroyPipeline(m_vk, m_device, pipeline);
@@ -2287,7 +2307,7 @@ bool DeferredPass::create_game_pipeline(const xr_string& vertex_name, const xr_s
     }
     GamePipeline game_pipeline;
     game_pipeline.handle = pipeline;
-    game_pipeline.direct_handle = color;
+    game_pipeline.direct = color;
     if (!direct && !transparent && !hud && m_input_lighting.geometry[0])
     {
         // Keep the ordinary pipeline usable if the optional variant fails.
@@ -2469,7 +2489,7 @@ bool DeferredPass::record_skinned(const FrameRecordingContext& frame, VkBuffer v
 {
     m_command_cache.invalidate();
     const auto* pair = game_pipeline(vertex_name, fragment_name, variant_hash);
-    const bool direct = pair && pair->direct_handle && lighting_compatible(frame);
+    const bool direct = pair && pair->direct.full && lighting_compatible(frame);
     const bool litHud = hud && fragment_name && std::string_view(fragment_name) == "vk\\skinned_priority_opaque.ps";
     const bool use_forward_lighting = direct || mode == SurfaceMode::Transparent || litHud;
     const bool combined = !hud && mode != SurfaceMode::Transparent && input_geometry_ready(frame.render_pass, frame.image_index);
@@ -2504,7 +2524,7 @@ bool DeferredPass::record_skinned(const FrameRecordingContext& frame, VkBuffer v
     if (pair->weather_layout && !draw_weather_set)
         return false;
     rhi_commands::pipeline(m_vk.cmd_bind_pipeline, frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-        direct       ? pair->direct_handle :
+        direct       ? pair->direct.select(m_receiver_effects) :
             combined ? pair->input_handle :
                        pair->handle,
         m_vk.deferred_pipelines.get());
@@ -3052,9 +3072,9 @@ bool DeferredPass::record_geometry(const FrameRecordingContext& frame, VkBuffer 
     }
     if (forward_color)
     {
-        if (!pair || !pair->direct_handle || frame.image_index >= m_forward_sets.size() || !m_forward_sets[frame.image_index])
+        if (!pair || !pair->direct.full || frame.image_index >= m_forward_sets.size() || !m_forward_sets[frame.image_index])
             return false;
-        pipeline = pair->direct_handle;
+        pipeline = pair->direct.select(m_receiver_effects);
     }
     const VkPipelineLayout layout = pair && pair->layout ? pair->layout : m_geometry_layout;
     const VkDescriptorSet draw_material_set = geometry_material(material_set, pair, pipeline_ref);

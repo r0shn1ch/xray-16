@@ -241,7 +241,7 @@ public:
     bool level_bindless_ready(VkDescriptorSetLayout records, uint32_t images, uint32_t samplers, bool depth_only = false) const;
     bool prepare_direct_weather(const FrameRecordingContext& frame, VkImageView rain, VkSampler sampler, VkDescriptorImageInfo sun, VkDescriptorImageInfo depth,
         VkDescriptorBufferInfo extra, VkDescriptorImageInfo dynamic_atlas, VkDescriptorImageInfo static_atlas, VkDescriptorBufferInfo shadows,
-        VkDescriptorImageInfo projection, VkDescriptorImageInfo visibility, VkDescriptorImageInfo indirect);
+        VkDescriptorImageInfo projection, VkDescriptorImageInfo visibility, VkDescriptorImageInfo indirect, bool receiver_effects);
     VkDescriptorSet direct_level_lighting(const FrameRecordingContext& frame, VkBuffer lights);
 
     bool needs_direct_level() const
@@ -839,12 +839,18 @@ private:
     std::array<VkPipeline, 16> m_level_wind_pipelines{};
 
     bool create_direct_level_layout(VkDescriptorSetLayout textures, xr_string& error);
+    struct ForwardColor
+    {
+        VkPipeline full{}, basic{};
+        VkPipeline select(bool effects) const { return effects || !basic ? full : basic; }
+    };
+    bool m_receiver_effects{ true };
     struct PackedLevel
     {
         VkPipelineLayout layout{};
         VkDescriptorSetLayout lighting_layout{};
         std::array<VkDescriptorSet, FrameContext::FRAMES_IN_FLIGHT> lighting{};
-        std::array<VkPipeline, 16> rigid{}, wind{};
+        std::array<ForwardColor, 16> rigid{}, wind{};
     } m_direct_level;
 
     uint64_t m_level_material_change{};
@@ -865,7 +871,8 @@ private:
             ShaderImageShape shape;
         };
 
-        VkPipeline handle{}, input_handle{}, direct_handle{};
+        VkPipeline handle{}, input_handle{};
+        ForwardColor direct;
         VkPipelineLayout layout{};
         VkDescriptorSetLayout material_layout{};
         SurfaceMode mode{};

@@ -28,6 +28,13 @@ float spot_projection(float3 delta, float3 axis, float4 projector, ForwardReceiv
     return spot_images.SampleGrad(spot_sampler, float3(xy * 0.5 + 0.5, projector.w - 1.0), dx, dy).r;
 }
 
+// Forward+ specializes opaque materials when no shadows, AO or indirect
+// lighting are active. Projector textures still modulate unshadowed spots.
+#if defined(VK_FORWARD_OPAQUE)
+[[vk::constant_id(0)]]
+#endif
+const bool use_receiver_effects = true;
+
 float forward_light_visibility(LocalLight light, float3 world, float3 delta, float3 l, float3 n,
     ForwardReceiver receiver, uint index, uint group_index)
 {
@@ -49,7 +56,7 @@ float forward_light_visibility(LocalLight light, float3 world, float3 delta, flo
             if (attenuation <= 0.0) return 0.0;
         }
     }
-    if (source.w < 0.0 || source.w > 1.0)
+    if (use_receiver_effects && (source.w < 0.0 || source.w > 1.0))
         attenuation *= local_visibility(source.w, world, l, receiver.plane, n);
     return attenuation;
 }

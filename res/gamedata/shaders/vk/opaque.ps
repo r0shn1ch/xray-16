@@ -1294,7 +1294,7 @@ GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
     uint diagnostic = probe == 1u ? 2u + pane : probe;
     if (diagnostic == 3u)
     {
-        float visibility = (forward_flags.y & XRAY_VK_FORWARD_SUN_SHADOW) ? opaque_visibility(receiver, fragment.position.xy) : 1.0;
+        float visibility = use_receiver_effects && (forward_flags.y & XRAY_VK_FORWARD_SUN_SHADOW) ? opaque_visibility(receiver, fragment.position.xy) : 1.0;
         return float4(visibility.xxx, 1.0);
     }
     if (diagnostic == 4u)
@@ -1311,7 +1311,7 @@ GBuffer main(Fragment fragment, bool front_face : SV_IsFrontFace)
     uint2 sources = opaque_sources(fragment.position.xy);
     uint2 candidates = opaque_candidates(sources, fog_end_camera.yzw - fragment.world_position);
     OpaqueLighting light = shade_opaque(fragment, output, has_pbr, hemisphere, candidates, receiver);
-    if (diagnostic != 9u && !(probe == 6u && pane >= 2u) && (forward_flags.y & XRAY_VK_FORWARD_SUN_SHADOW) && any(light.sun > 0.0))
+    if (use_receiver_effects && diagnostic != 9u && !(probe == 6u && pane >= 2u) && (forward_flags.y & XRAY_VK_FORWARD_SUN_SHADOW) && any(light.sun > 0.0))
         light.sun *= opaque_visibility(receiver, fragment.position.xy);
     return fog_opaque(light, output.albedo.a);
 #else

@@ -38,6 +38,12 @@ struct alignas(16) ForwardLightUniform
         return opaque_points[0] | (uint64_t(opaque_points[1]) << 32);
     }
 
+    bool needs_receiver_effects() const
+    {
+        // Projected spot textures are available in both material pipelines.
+        return (receiver_effects & ~XRAY_VK_FORWARD_PROJECTION) != 0 || rain_offset[2] > 0.f;
+    }
+
     bool covers_opaque(std::size_t count) const
     {
         static_assert(FORWARD_LIGHT_CAPACITY == 64);

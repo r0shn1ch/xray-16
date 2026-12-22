@@ -113,6 +113,7 @@ float3 shade_local(LocalLight light, GBuffer data, bool pbr, float3 world, float
     float attenuation = saturate(1.0 - d2 / r2);
     float4 source = light.color_type;
     attenuation *= forward_light_visibility(light, world, delta, l, n, receiver, index, group_index);
+    if (attenuation <= 0.0) return 0.0;
     return opaque_direct(data, pbr, n, v, l, wetness) * source.rgb * attenuation;
 }
 
@@ -228,9 +229,9 @@ OpaqueLighting shade_opaque(Fragment fragment, GBuffer data, bool pbr, float hem
     }
     result.environment = pbr ? (data.albedo.rgb * (1.0 - data.surface.g) * ambient + specular) * data.surface.b :
         data.albedo.rgb * ambient + specular;
-    if (receiver_options.y == 0.0 && (forward_flags.y & XRAY_VK_FORWARD_AO) && any(result.environment > 0.0))
+    if (use_receiver_effects && receiver_options.y == 0.0 && (forward_flags.y & XRAY_VK_FORWARD_AO) && any(result.environment > 0.0))
         result.environment *= forward_occlusion(fragment.position.xyz, n);
-    if (rain_offset.z > 0.0)
+    if (use_receiver_effects && rain_offset.z > 0.0)
         result.environment += data.albedo.rgb * (pbr ? 1.0 - data.surface.g : 1.0) *
             indirect_at(fragment.position.xy, world, n) * rain_offset.z;
     if (dot(n, -sun_direction_ambient.xyz) > 0.0 && any(sun_color_count.rgb > 0.0) &&
