@@ -5,6 +5,7 @@
 #include "lzhuf.h"
 #if defined(XR_PLATFORM_WINDOWS)
 #include <io.h>
+#include <share.h>
 #endif
 #include <fcntl.h>
 #if defined(XR_PLATFORM_WINDOWS)
@@ -36,16 +37,22 @@ public:
         convert_path_separators(conv_fn);
         if (exclusive)
         {
-            const int handle = _sopen(conv_fn, _O_WRONLY | _O_TRUNC | _O_CREAT | _O_BINARY, SH_DENYWR);
+#if defined(XR_PLATFORM_WINDOWS)
+            hf = _fsopen(conv_fn, "wb", _SH_DENYWR);
+#else
+            const int handle = ::open(conv_fn, O_WRONLY | O_TRUNC | O_CREAT, S_IRUSR | S_IWUSR);
+            hf = handle == -1 ? nullptr : fdopen(handle, "wb");
+            if (!hf && handle != -1)
+                ::close(handle);
+#endif
 #ifndef MASTER_GOLD
-            if (handle == -1)
+            if (!hf)
             {
                 string1024 error;
                 xr_strerror(errno, error, sizeof(error));
                 Msg("! Can't create file: '%s'. Error: '%s'.", conv_fn, error);
             }
 #endif
-            hf = _fdopen(handle, "wb");
         }
         else
         {

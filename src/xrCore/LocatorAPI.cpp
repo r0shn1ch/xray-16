@@ -1820,10 +1820,8 @@ IWriter* CLocatorAPI::w_open_ex(pcstr path, pcstr _fname)
     if (path && path[0])
         update_path(fname, path, fname);
     CFileWriter* W = xr_new<CFileWriter>(fname, true);
-#ifdef _EDITOR
     if (!W->valid())
         xr_delete(W);
-#endif
     return W;
 }
 
