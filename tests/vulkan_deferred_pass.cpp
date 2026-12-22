@@ -1745,6 +1745,12 @@ int main()
             SurfaceMode::Opaque, true, error));
     }
     instanced_detail_probe = false;
+    // Impact marks share the lit receiver's color and never write depth.
+    for (const char* fragment : { "vk\\object_wallmark_blended.ps", "vk\\skinned_object_wallmark_blended.ps" })
+    {
+        assert(deferred.create_game_pipeline("vk\\level_opaque.vs", fragment, handle<VkShaderModule>(106), handle<VkShaderModule>(109),
+            SurfaceMode::Transparent, false, error));
+    }
     DeferredPass::GamePipelineStages optional;
     optional.hull = handle<VkShaderModule>(211);
     optional.domain = handle<VkShaderModule>(212);

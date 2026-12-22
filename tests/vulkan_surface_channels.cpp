@@ -3374,8 +3374,17 @@ int main(int argc, char** argv)
         {
             scene_push.threshold = time;
             execute(water_ps, scene_push, false, water_vs);
-            near(scene_pixels[80 * 128 + 64][1], .82f * (80.f / 95.f) + .18f * .16f, "moving water samples only the submerged scene");
+            near(scene_pixels[80 * 128 + 64][1], 80.f / 95.f, "moving water samples only the submerged scene");
         }
+        // A perspective divide separates the lake bed from the surface.
+        // Deep water must hide the landmark even with soft edges disabled.
+        scene_constants.scene.inverse_view_projection[11] = -.9f;
+        check(vkMapMemory(device, weather_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+        std::memcpy(mapped, &scene_constants, sizeof(scene_constants));
+        vkUnmapMemory(device, weather_memory);
+        execute(water_ps, scene_push, false, water_vs);
+        near(scene_pixels[80 * 128 + 64][1], .16f, "deep water attenuates the submerged scene");
+        near(scene_pixels[80 * 128 + 64][3], 1.f, "the lake bed cannot leak through the blend");
         scene_push.threshold = 0.f;
         {
             using namespace motion_scene;
