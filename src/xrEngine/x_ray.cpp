@@ -34,6 +34,7 @@
 #include "IGame_Persistent.h"
 #include "LightAnimLibrary.h"
 #include "XR_IOConsole.h"
+#include "xr_level_controller.h"
 
 #if defined(XR_PLATFORM_WINDOWS)
 #include "AccessibilityShortcuts.hpp"
@@ -224,6 +225,7 @@ void execUserScript()
     ZoneScoped;
     Console->Execute("default_controls");
     Console->ExecuteScript(Console->ConfigFile);
+    RestoreLegacyContextBindings();
 }
 
 constexpr pcstr FRAME_MARK_APPLICATION_STARTUP = "Application startup";
