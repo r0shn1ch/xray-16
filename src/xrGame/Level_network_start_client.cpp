@@ -4,12 +4,12 @@
 #include "xrEngine/IGame_Persistent.h"
 #if defined(XR_PLATFORM_ANDROID)
 #include "xrEngine/x_ray.h"
+#endif
 #include "alife_simulator.h"
 #include "alife_graph_registry.h"
 #include "alife_object_registry.h"
 #include <algorithm>
 #include <cmath>
-#endif
 
 #include "ai_space.h"
 #include "game_cl_base.h"
@@ -23,7 +23,6 @@
 
 extern pureFrame* g_pNetProcessor;
 
-#if defined(XR_PLATFORM_ANDROID)
 namespace
 {
 void prefetch_nearby_vulkan_models()
@@ -35,6 +34,10 @@ void prefetch_nearby_vulkan_models()
 
     const auto& graph = ai().game_graph();
     const auto level_id = simulator->graph().level().level_id();
+    // Use the outer ALife switching radius so approaching creatures can
+    // reuse their visuals before the simulation brings them online.
+    const float radius = simulator->offline_distance();
+    const float range_squared = radius * radius;
     xr_map<shared_str, float> distances;
     for (const auto& entry : simulator->objects().objects())
     {
@@ -47,11 +50,20 @@ void prefetch_nearby_vulkan_models()
         if (!name || !*name)
             continue;
         const float distance = actor->o_Position.distance_to_sqr(entity->o_Position);
-        if (!std::isfinite(distance))
+        if (!std::isfinite(distance) || distance > range_squared)
             continue;
-        const auto [it, inserted] = distances.emplace(name, distance);
-        if (!inserted)
-            it->second = std::min(it->second, distance);
+        const auto consider = [&](pcstr model)
+        {
+            if (!model || !*model)
+                return;
+            const auto [it, inserted] = distances.emplace(model, distance);
+            if (!inserted)
+                it->second = std::min(it->second, distance);
+        };
+        consider(name);
+        if (entity->s_name.size() && pSettings->section_exist(entity->s_name) &&
+            pSettings->line_exist(entity->s_name, "Predator_Visual"))
+            consider(pSettings->r_string(entity->s_name, "Predator_Visual"));
     }
 
     xr_vector<std::pair<float, shared_str>> nearby;
@@ -64,17 +76,16 @@ void prefetch_nearby_vulkan_models()
     timer.Start();
     const auto initial_memory = Memory.mem_usage();
     // Warm up on the loading thread and check the budget before starting each model.
-    constexpr size_t max_models = 3;
     constexpr size_t max_additional_heap_bytes = 96 * 1024 * 1024;
     constexpr u64 max_time_ms = 500;
     size_t loaded = 0;
-    for (size_t i = 0; i < std::min(max_models, nearby.size()); ++i)
+    for (const auto& entry : nearby)
     {
         const auto memory = Memory.mem_usage();
         if (timer.GetElapsed_ms() >= max_time_ms ||
             (memory > initial_memory && memory - initial_memory > max_additional_heap_bytes))
             break;
-        if (auto* model = GEnv.Render->model_Create(nearby[i].second.c_str()))
+        if (auto* model = GEnv.Render->model_Create(entry.second.c_str()))
         {
             GEnv.Render->model_Delete(model);
             ++loaded;
@@ -84,7 +95,6 @@ void prefetch_nearby_vulkan_models()
         GEnv.Render->ResourcesDeferredUpload();
 }
 }
-#endif
 
 bool CLevel::net_Start_client(const char* options) { return false; }
 
@@ -357,18 +367,21 @@ bool CLevel::net_start_client6()
         }
 
         g_pGamePersistent->LoadTitle("st_client_synchronising");
+        const bool vulkan = !GEnv.isDedicatedServer && xr_strcmp(GEnv.Render->getShaderPath(), "vk\\") == 0;
+        if (vulkan && game && game->Type() == eGameIDSingle &&
+            (!strstr(Core.Params, "-noprefetch") || strstr(Core.Params, "-android-lazy-textures")))
+        {
+#if defined(XR_PLATFORM_ANDROID)
+            android_set_load_context("client6 nearby model prefetch");
+#endif
+            prefetch_nearby_vulkan_models();
+        }
 #if defined(XR_PLATFORM_ANDROID)
         if (strstr(Core.Params, "-android-lazy-textures"))
         {
             // Vulkan loads textures as draws reference them. A 24-step
             // sweep still overlaps views and avoids 96 extra warm-up frames.
-            const bool vulkan = xr_strcmp(GEnv.Render->getShaderPath(), "vk\\") == 0;
             const u32 frames = vulkan ? 24 : 120;
-            if (vulkan && game && game->Type() == eGameIDSingle)
-            {
-                android_set_load_context("client6 nearby model prefetch");
-                prefetch_nearby_vulkan_models();
-            }
             android_set_load_context("client6 visible-set precache scheduled");
             Device.PreCache(frames, true);
         }
