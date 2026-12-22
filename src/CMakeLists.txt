@@ -734,6 +734,22 @@ if (XRAY_BUILD_VULKAN_TESTS)
     target_link_libraries(vulkan_visual_catalog_test PRIVATE xrRenderVK xrCDB xrCore)
     add_test(NAME vulkan_visual_catalog COMMAND vulkan_visual_catalog_test)
 
+    function(xray_add_storage_test name)
+        set(target "${name}_test")
+        add_executable(${target} "${XRAY_SOURCE_DIR}/tests/${name}.cpp")
+        target_include_directories(${target} PRIVATE "${XRAY_SOURCE_DIR}/src")
+        target_compile_definitions(${target} PRIVATE $<$<PLATFORM_ID:Windows>:NOMINMAX>)
+        target_link_libraries(${target} PRIVATE ${ARGN} xrCore)
+        add_test(NAME ${name} COMMAND ${target})
+    endfunction()
+
+    xray_add_storage_test(archive_readers)
+    xray_add_storage_test(ini_storage)
+    xray_add_storage_test(level_graph_storage xrAICore)
+    if(NOT WIN32)
+        xray_add_storage_test(local_packet_queue xrNetServer)
+    endif()
+
     xray_add_vulkan_state_test(game_news_serialization_test tests/game_news_serialization.cpp)
     target_sources(game_news_serialization_test PRIVATE
         "${XRAY_SOURCE_DIR}/src/xrGame/game_news_serialization.cpp")
