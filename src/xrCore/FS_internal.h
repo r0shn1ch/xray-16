@@ -16,6 +16,7 @@
 #define _sys_errlist sys_errlist
 #endif
 
+FileStatus ResolveFSPath(const FS_Path& path, string_path& dest, pcstr src, FSType type);
 void* FileDownload(pcstr fn, size_t* pdwSize = nullptr);
 void FileCompress(pcstr fn, pcstr sign, void* data, size_t size);
 void* FileDecompress(pcstr fn, pcstr sign, size_t* size = nullptr);

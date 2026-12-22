@@ -1039,16 +1039,11 @@ bool CScriptEngine::process_file_if_exists(LPCSTR file_name, bool warn_if_not_ex
     string_path S, S1;
     if (m_reload_modules || (*file_name && !namespace_loaded(file_name)))
     {
-        FS.update_path(S, "$game_scripts$", strconcat(sizeof(S1), S1, file_name, ".script"));
-        if (!warn_if_not_exist && !FS.exist(S))
+        strconcat(sizeof(S1), S1, file_name, ".script");
+        if (warn_if_not_exist)
+            FS.update_path(S, "$game_scripts$", S1);
+        else if (!FS.exist(S, "$game_scripts$", S1))
         {
-#ifdef DEBUG
-            if (false) // XXX: restore (check script engine flags)
-            {
-                print_stack();
-                Msg("! WARNING: Access to nonexistent variable '%s' or loading nonexistent script '%s'", file_name, S1);
-            }
-#endif
             add_no_file(file_name, string_length);
             return false;
         }

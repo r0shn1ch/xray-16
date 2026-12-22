@@ -300,10 +300,47 @@ int main()
         // A loose game/mod shader with the same relative name must be the
         // effective input because r_open gives it priority over the overlay.
         save(game_shaders / "vk" / "overlay.spv", Bytes{ 'o', 'v', 'e', 'r', 'r', 'i', 'd', 'e' });
+        string_path resolved;
+        // A virtual lookup must still find the indexed fallback when a loose file
+        // has appeared since the last scan. Opening by path prefers the new file.
+        const auto indexed = FS.exist(resolved, "$game_shaders$", "vk\\overlay", ".spv");
+        assert(indexed && !indexed.External && std::strstr(resolved, "engine_shaders"));
+        const auto loose = FS.exist(resolved, "$game_shaders$", "vk\\overlay.spv", FSType::Any);
+        assert(loose && loose.External && std::strstr(resolved, "game_shaders"));
+        assert(FS.exist(resolved, FSType::External));
+        FS.update_path(resolved, "$game_shaders$", "vk\\overlay.spv");
+        assert(std::strstr(resolved, "game_shaders"));
+
         FS.rescan_path(shader_path->m_Path, true);
+        const auto rescanned = FS.exist(resolved, "$game_shaders$", "vk\\overlay.spv", FSType::Any);
+        assert(rescanned && !rescanned.External && std::strstr(resolved, "game_shaders"));
+        assert(!FS.exist("$game_shaders$", "vk\\missing.spv", FSType::Any));
         uint64_t override_fingerprint = 0;
         assert(shader_asset_fingerprint(override_fingerprint, fingerprint_error));
         assert(override_fingerprint != changed_fingerprint);
+    }
+    {
+        const auto sounds = directory / "sounds";
+        std::filesystem::create_directories(sounds / "radio");
+        for (const char* name : { "alert.ogg", "attack.ogg", "attack2.ogg", "attack10.ogg", "attack.wav", "wounded.ogg" })
+            save(sounds / name, Bytes{ 's' });
+        save(sounds / "radio" / "attack1.ogg", Bytes{ 'r' });
+        FS.append_path("$game_sounds$", sounds.string().c_str(), nullptr, true);
+
+        FS_FileSet files;
+        const auto count = [&](pcstr mask, u32 flags = FS_ListFiles | FS_RootOnly)
+        {
+            files.clear();
+            return FS.file_list(files, "$game_sounds$", flags, mask);
+        };
+        assert(count("attack*.ogg") == 3);
+        assert(count("attack?.ogg") == 1 && files.begin()->name == "attack2.ogg");
+        assert(count("attack10.ogg") == 1 && files.begin()->name == "attack10.ogg");
+        assert(count("attack1.ogg") == 0);
+        assert(count("*.ogg") == 5);
+        assert(count("alert*.ogg,wound*.ogg") == 2);
+        assert(count("attack*.ogg", FS_ListFiles | FS_RootOnly | FS_ListFolders) == 4);
+        assert(count("radio\\*.ogg", FS_ListFiles) == 1);
     }
     using namespace vk_mock;
     const auto device = handle<VkDevice>(1);

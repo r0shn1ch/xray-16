@@ -1225,13 +1225,13 @@ const CLocatorAPI::file* CLocatorAPI::GetFileDesc(pcstr path)
 
 FileStatus CLocatorAPI::exist(pcstr fn, FSType fsType /*= FSType::Virtual*/)
 {
-    if ((fsType | FSType::Virtual) == FSType::Virtual)
+    if ((fsType & FSType::Virtual) == FSType::Virtual)
     {
         auto it = file_find_it(fn);
         if (it != m_files.end())
             return FileStatus(true, false);
     }
-    if ((fsType | FSType::External) == FSType::External)
+    if ((fsType & FSType::External) == FSType::External)
     {
         struct stat buffer{};
         string_path nativeName;
@@ -1245,14 +1245,17 @@ FileStatus CLocatorAPI::exist(pcstr fn, FSType fsType /*= FSType::Virtual*/)
 FileStatus CLocatorAPI::exist(pcstr path, pcstr name, FSType fsType /*= FSType::Virtual*/)
 {
     string_path temp;
-    update_path(temp, path, name);
-    return exist(temp, fsType);
+    return exist(temp, path, name, fsType);
 }
 
 FileStatus CLocatorAPI::exist(string_path& fn, pcstr path, pcstr name, FSType fsType /*= FSType::Virtual*/)
 {
-    update_path(fn, path, name);
-    return exist(fn, fsType);
+    const FS_Path* root = get_path(path);
+#if defined(XR_PLATFORM_ANDROID)
+    if (0 == xr_strcmp(path, "$game_saves$"))
+        return ResolveFSPath(*root, fn, xray::text::filename_to_utf8(name).c_str(), fsType);
+#endif
+    return ResolveFSPath(*root, fn, name, fsType);
 }
 
 FileStatus CLocatorAPI::exist(
@@ -1260,8 +1263,7 @@ FileStatus CLocatorAPI::exist(
 {
     string_path nm;
     strconcat(sizeof nm, nm, name, ext);
-    update_path(fn, path, nm);
-    return exist(fn, fsType);
+    return exist(fn, path, nm, fsType);
 }
 
 xr_vector<pstr>* CLocatorAPI::file_list_open(pcstr initial, pcstr folder, u32 flags)
@@ -1375,12 +1377,26 @@ size_t CLocatorAPI::file_list(FS_FileSet& dest, pcstr path, u32 flags /*= FS_Lis
 #endif
     const bool b_mask = !masks.empty();
 
-    size_t base_len = xr_strlen(N);
-    for (++I; I != m_files.end(); ++I)
+    const size_t base_len = xr_strlen(N);
+    ++I;
+    // A single mask with a literal prefix spans a contiguous range in the file index.
+    // Folder listings ignore the file mask and must still visit the entire directory.
+    xr_string prefix(N);
+    if (!(flags & FS_ListFolders) && masks.size() == 1)
+    {
+        const auto& pattern = masks.front();
+        prefix.append(pattern, 0, pattern.find_first_of("*?"));
+        if (prefix.size() > base_len)
+        {
+            desc.name = prefix.c_str();
+            I = m_files.lower_bound(desc);
+        }
+    }
+    for (; I != m_files.end(); ++I)
     {
         const file& entry = *I;
-        if (0 != strncmp(entry.name, N, base_len))
-            break; // end of list
+        if (strncmp(entry.name, prefix.c_str(), prefix.size()) != 0)
+            break;
         pcstr end_symbol = entry.name + xr_strlen(entry.name) - 1;
         if (*end_symbol != _DELIMITER)
         {
