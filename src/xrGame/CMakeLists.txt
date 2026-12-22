@@ -1206,6 +1206,7 @@ target_sources(xrGame PRIVATE
     smart_cover_transition.cpp
     smart_cover_transition.hpp
     smart_zone.h
+    sound_collection_files.h
     sound_collection_storage.cpp
     sound_collection_storage.h
     sound_collection_storage_inline.h

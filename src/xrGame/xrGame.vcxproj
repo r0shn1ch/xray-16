@@ -1094,6 +1094,7 @@
     <ClInclude Include="smart_cover_transition_animation.hpp" />
     <ClInclude Include="smart_cover_transition_animation_inline.hpp" />
     <ClInclude Include="smart_zone.h" />
+    <ClInclude Include="sound_collection_files.h" />
     <ClInclude Include="sound_collection_storage.h" />
     <ClInclude Include="sound_collection_storage_inline.h" />
     <ClInclude Include="sound_memory_manager.h" />

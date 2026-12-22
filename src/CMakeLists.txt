@@ -69,6 +69,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
     target_include_directories(vulkan_game_shader_resources_test PRIVATE
         "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include"
         "${CMAKE_CURRENT_BINARY_DIR}/Layers/xrRenderVK/generated")
+    xray_add_vulkan_state_test(sound_collection_files_test tests/sound_collection_files.cpp)
     xray_add_vulkan_state_test(legacy_filename_test tests/legacy_filename.cpp)
     target_compile_options(legacy_filename_test PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
     xray_add_vulkan_state_test(vulkan_render_regressions_test tests/vulkan_render_regressions.cpp)
