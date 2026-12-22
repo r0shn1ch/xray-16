@@ -2285,6 +2285,7 @@ bool DeferredPass::create_game_pipeline(const xr_string& vertex_name, const xr_s
     game_pipeline.hud = hud;
     game_pipeline.skinned = skinned;
     game_pipeline.instanced = instanced;
+    game_pipeline.billboard = vertex_name == "vk\\level_lod.vs" && fragment_name == "vk\\level_lod.ps";
     game_pipeline.tree_wind = vertex_name.find("level_tree_w.vs") != xr_string::npos;
     const auto fragment_contains = [&fragment_name](pcstr name)
     {
@@ -3049,26 +3050,38 @@ bool DeferredPass::record_geometry(const FrameRecordingContext& frame, VkBuffer 
     if (instances || indirect_commands)
         m_command_cache.flush_draws();
     m_command_cache.bind(m_vk, frame, pipeline, layout, vertices, indices, draw_material_set, instances);
-    m_command_cache.push_draw(m_vk, frame.command_buffer, layout, m_game_stage_flags, 0, sizeof(mvp), mvp);
-    const bool environment_variant = pair && pair->geometry_environment;
-    push_surface(frame, layout, material_set, environment_variant ? 96 : 80);
-    if (mode == SurfaceMode::AlphaTest)
-        m_command_cache.push_draw(m_vk, frame.command_buffer, layout, m_game_stage_flags, sizeof(mvp), sizeof(alpha_ref), &alpha_ref);
-    if (!environment_variant)
-        m_command_cache.push_draw(m_vk, frame.command_buffer, layout, m_game_stage_flags, sizeof(mvp) + sizeof(alpha_ref), sizeof(terrain_scale), &terrain_scale);
-    if (environment_variant)
+    if (pair && pair->billboard && !frame.pass_begin_probe)
     {
-        const float zero_camera[4]{};
-        m_command_cache
-            .push_draw(m_vk, frame.command_buffer, layout, m_game_stage_flags, 64, sizeof(zero_camera), environment_camera ? environment_camera : zero_camera);
-        if (environment_factor)
-            m_command_cache.push_draw(m_vk, frame.command_buffer, layout, m_game_stage_flags, 80, sizeof(float) * 4, environment_factor);
+        // The two atlas views use only the shifted transform, cutoff and blend.
+        float constants[18];
+        std::copy_n(mvp, 16, constants);
+        constants[16] = alpha_ref;
+        constants[17] = terrain_scale;
+        m_command_cache.push_draw(m_vk, frame.command_buffer, layout, m_game_stage_flags, 0, sizeof(constants), constants);
     }
-    push_texture_matrices(frame, layout, matrices, normal_rows, pair && pair->tree_wind, instanced);
-    if (!environment_variant)
+    else
     {
-        const float camera[4]{ Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z, 1.f };
-        m_command_cache.push_draw(m_vk, frame.command_buffer, layout, m_game_stage_flags, 112, sizeof(camera), camera);
+        m_command_cache.push_draw(m_vk, frame.command_buffer, layout, m_game_stage_flags, 0, sizeof(mvp), mvp);
+        const bool environment_variant = pair && pair->geometry_environment;
+        push_surface(frame, layout, material_set, environment_variant ? 96 : 80);
+        if (mode == SurfaceMode::AlphaTest)
+            m_command_cache.push_draw(m_vk, frame.command_buffer, layout, m_game_stage_flags, sizeof(mvp), sizeof(alpha_ref), &alpha_ref);
+        if (!environment_variant)
+            m_command_cache.push_draw(m_vk, frame.command_buffer, layout, m_game_stage_flags, sizeof(mvp) + sizeof(alpha_ref), sizeof(terrain_scale), &terrain_scale);
+        if (environment_variant)
+        {
+            const float zero_camera[4]{};
+            m_command_cache
+                .push_draw(m_vk, frame.command_buffer, layout, m_game_stage_flags, 64, sizeof(zero_camera), environment_camera ? environment_camera : zero_camera);
+            if (environment_factor)
+                m_command_cache.push_draw(m_vk, frame.command_buffer, layout, m_game_stage_flags, 80, sizeof(float) * 4, environment_factor);
+        }
+        push_texture_matrices(frame, layout, matrices, normal_rows, pair && pair->tree_wind, instanced);
+        if (!environment_variant)
+        {
+            const float camera[4]{ Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z, 1.f };
+            m_command_cache.push_draw(m_vk, frame.command_buffer, layout, m_game_stage_flags, 112, sizeof(camera), camera);
+        }
     }
     if (m_vk.buffered_draws && !pair)
         m_command_cache.push(m_vk, frame.command_buffer, layout, m_game_stage_flags, 0, sizeof(mvp), mvp);

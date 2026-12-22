@@ -133,14 +133,23 @@ bool decode_lod_facets(LevelBytes bytes, uint16_t material, LodFacets& result, x
 
 LodSelection select_lod_views(const std::array<std::array<float, 3>, 8>& normals, const std::array<float, 3>& direction)
 {
-    std::array<std::pair<float, uint8_t>, 8> ranked;
-    for (uint8_t i = 0; i < 8; ++i)
-        ranked[i] = { normals[i][0] * direction[0] + normals[i][1] * direction[1] + normals[i][2] * direction[2], i };
-    std::sort(ranked.begin(), ranked.end(),
-        [](const auto& a, const auto& b)
+    // Only the two selected facets and the third score enter the blend.
+    std::array<std::pair<float, uint8_t>, 3> ranked;
+    ranked.fill({ -INFINITY, 0 });
+    for (uint8_t i = 0; i < normals.size(); ++i)
+    {
+        const auto& n = normals[i];
+        const float score = n[0] * direction[0] + n[1] * direction[1] + n[2] * direction[2];
+        if (score <= ranked[2].first)
+            continue;
+        size_t slot = 2;
+        while (slot && score > ranked[slot - 1].first)
         {
-            return a.first > b.first;
-        });
+            ranked[slot] = ranked[slot - 1];
+            --slot;
+        }
+        ranked[slot] = { score, i };
+    }
     const float span = ranked[0].first - ranked[2].first;
     const float weight = span > 1e-8f ? 1.f - .5f * (ranked[1].first - ranked[2].first) / span : .5f;
     return { ranked[0].second, ranked[1].second, std::clamp(weight, .5f, 1.f) };

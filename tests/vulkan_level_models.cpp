@@ -665,6 +665,13 @@ int main()
     assert(mix.first != mix.second && std::abs(mix.weight - .5f) < 1e-6f);
     auto head = select_lod_views(ranked, { 1, 0, 0 });
     assert(head.first == 0 && head.weight > mix.weight);
+    ranked[5] = { .75f, 0, 0 };
+    ranked[6] = { .5f, 0, 0 };
+    auto oblique = select_lod_views(ranked, { 1, 0, 0 });
+    assert(oblique.first == 0 && oblique.second == 5 && std::abs(oblique.weight - .75f) < 1e-6f);
+    ranked.fill({ 0, 1, 0 });
+    auto tied = select_lod_views(ranked, { 0, 1, 0 });
+    assert(tied.first == 0 && tied.second == 1 && tied.weight == .5f);
     auto directional = result.visuals[0].lod_normals;
     directional[3] = { 1.f, 0.f, 0.f };
     assert(select_lod_facet(directional, { 1.f, 0.f, 0.f }) == 3);

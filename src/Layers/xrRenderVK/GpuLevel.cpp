@@ -120,9 +120,9 @@ unsigned long long descriptor_number(VkDescriptorSet set)
 }
 
 #endif
-float lod_billboard_alpha(const LevelVisual& visual, VkExtent2D extent, float fov, const Fvector& camera_position)
+float lod_billboard_radius(const LevelVisual& visual)
 {
-    if (visual.type != 6 || visual.bounds[9] <= 0.f || !extent.width || !extent.height)
+    if (visual.type != 6 || visual.bounds[9] <= 0.f)
         return 0.f;
     const auto& bounds = visual.bounds;
     const float radius = bounds[9];
@@ -130,12 +130,20 @@ float lod_billboard_alpha(const LevelVisual& visual, VkExtent2D extent, float fo
     std::sort(half_extents.begin(), half_extents.end());
     const float ratio = std::clamp(half_extents[1] / radius, 0.f, 1.f);
     const float factor = (2.f / 3.14159265f) * (std::asin(ratio) + ratio * std::sqrt(1.f - ratio * ratio));
+    return radius * factor;
+}
+
+float lod_billboard_alpha(const LevelVisual& visual, VkExtent2D extent, float fov, const Fvector& camera_position)
+{
+    if (visual.type != 6 || visual.bounds[9] <= 0.f || !extent.width || !extent.height)
+        return 0.f;
+    const auto& bounds = visual.bounds;
     const float dx = bounds[6] - camera_position.x;
     const float dy = bounds[7] - camera_position.y;
     const float dz = bounds[8] - camera_position.z;
     const float fov_scale = 90.f / std::max(fov, 1.f);
     const float screen_area =
-        radius * factor / std::max(dx * dx + dy * dy + dz * dz, 1e-6f) * float(extent.width) * float(extent.height) * fov_scale * fov_scale * .75f;
+        visual.billboard_radius / std::max(dx * dx + dy * dy + dz * dz, 1e-6f) * float(extent.width) * float(extent.height) * fov_scale * fov_scale * .75f;
     if (screen_area < 3.5f * 3.5f)
         return -1.f;
     constexpr float near_area = (64.f / 3.f) * (64.f / 3.f);
@@ -1704,6 +1712,8 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
     m_details = std::move(prepared.m_details);
     m_detail_meshes = std::move(prepared.m_detail_meshes);
     m_visuals = std::move(prepared.m_visuals);
+    for (auto& visual : m_visuals)
+        visual.billboard_radius = lod_billboard_radius(visual);
     m_cull_bounds = level_hierarchy_bounds(m_visuals);
     // Mesh and fast-path sizes are fixed once this level's geometry is published.
     const auto mesh_bytes = [](const Mesh& mesh)
@@ -3298,7 +3308,8 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext& frame, c
         const uint32_t first_index = mesh.first_index + (views.second - views.first) * 6;
         const float alpha_ref = (mesh.lod_atlas ? 1.f : -1.f) * (96.f / 255.f) / billboard_alpha;
         const bool completed = pass.record_geometry(frame, mesh.vertex_buffer(), mesh.index_buffer(), 6, billboard_mvp, mesh.material, SurfaceMode::AlphaTest,
-            first_index, vertex, fragment, alpha_ref, nullptr, views.weight, nullptr, nullptr, mesh.first_vertex);
+            first_index, vertex, fragment, alpha_ref, nullptr, views.weight, nullptr, nullptr, mesh.first_vertex,
+            nullptr, VK_NULL_HANDLE, 1, VK_NULL_HANDLE, 0, 0, 0, &mesh.geometry_pipeline_refs[0]);
         if (completed && capture)
         {
             ForwardDraw& draw = capture->entries.emplace_back();
@@ -3459,7 +3470,8 @@ bool GpuLevel::record_forward_color(const FrameRecordingContext& frame, const De
         {
             const Mesh& mesh = m_meshes[draw.billboard_mesh];
             if (!pass.record_geometry(frame, mesh.vertex_buffer(), mesh.index_buffer(), draw.window.index_count, draw.mvp, mesh.material, SurfaceMode::AlphaTest,
-                    draw.window.offset, "vk\\level_lod.vs", "vk\\level_lod.ps", draw.alpha_ref, nullptr, draw.weight, nullptr, nullptr, mesh.first_vertex))
+                    draw.window.offset, "vk\\level_lod.vs", "vk\\level_lod.ps", draw.alpha_ref, nullptr, draw.weight, nullptr, nullptr, mesh.first_vertex,
+                    nullptr, VK_NULL_HANDLE, 1, VK_NULL_HANDLE, 0, 0, 0, &mesh.geometry_pipeline_refs[0]))
                 return false;
         }
         else if (!record_mesh(draw.visual, frame, pass, draw.mvp, GeometryPhase::OpaqueAndAlphaTest, draw.lod, draw.window, draw.indirect, nullptr, draw.filtered))

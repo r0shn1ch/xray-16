@@ -170,6 +170,7 @@ struct LevelVisual
     xr_vector<uint32_t> children;
     std::array<int32_t, 8> lod_facets{ -1, -1, -1, -1, -1, -1, -1, -1 };
     std::array<std::array<float, 3>, 8> lod_normals{};
+    float billboard_radius{};
 };
 
 struct LevelPortal
