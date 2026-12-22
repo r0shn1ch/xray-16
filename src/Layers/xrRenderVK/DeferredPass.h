@@ -228,6 +228,13 @@ public:
         std::array<VkShaderModule, 16> rigid, wind;
     };
 
+    struct LevelVariants
+    {
+        std::array<bool, LEVEL_BINDLESS_VARIANTS.size()> rigid{}, wind{};
+    };
+
+    LevelVariants missing_direct_variants() const;
+
     bool initialize_level_bindless(VkDescriptorSetLayout textures, VkDescriptorSetLayout records, VkShaderModule vertex,
         const std::array<VkShaderModule, 16>& fragments, xr_string& error, uint32_t vertex_locations, uint32_t images, uint32_t samplers,
         VkShaderModule wind_vertex = VK_NULL_HANDLE, uint32_t wind_locations = 0, bool depth_only = false, const LevelVertices& linked = LevelVertices{});
@@ -239,11 +246,11 @@ public:
 
     bool needs_direct_level() const
     {
-        return m_level_pipeline_key.depth_only && !m_direct_level.attempted;
+        return m_level_pipeline_key.depth_only && !m_direct_level.layout;
     }
 
     bool initialize_direct_level(VkDescriptorSetLayout textures, const std::array<VkShaderModule, 16>& fragments, xr_string& error,
-        const LevelVertices& linked = LevelVertices{});
+        const LevelVariants& variants, const LevelVertices& linked = LevelVertices{});
     void release_level_bindless();
 
     uint64_t level_material_change() const
@@ -831,13 +838,13 @@ private:
     std::array<VkPipeline, 16> m_level_bindless_pipelines{};
     std::array<VkPipeline, 16> m_level_wind_pipelines{};
 
+    bool create_direct_level_layout(VkDescriptorSetLayout textures, xr_string& error);
     struct PackedLevel
     {
         VkPipelineLayout layout{};
         VkDescriptorSetLayout lighting_layout{};
         std::array<VkDescriptorSet, FrameContext::FRAMES_IN_FLIGHT> lighting{};
         std::array<VkPipeline, 16> rigid{}, wind{};
-        bool attempted{};
     } m_direct_level;
 
     uint64_t m_level_material_change{};

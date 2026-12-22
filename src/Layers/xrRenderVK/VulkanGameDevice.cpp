@@ -1043,7 +1043,23 @@ failed:
     return false;
 }
 
-bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::LevelBindlessFrame& frame, xr_string& error, uint32_t page)
+void VulkanGameDevice::prepare_level_pipelines()
+{
+    const auto& physical = m_window.physical();
+    if (!m_scene_visibility || !m_window.bindless_textures_enabled() || !physical.features.multiDrawIndirect ||
+        physical.properties.limits.maxDrawIndirectCount <= 1)
+        return;
+
+    // Level loading owns an idle device. Compile the registered materials here
+    // so the precache snapshot also covers the first playable frame.
+    DeferredPass::LevelBindlessFrame frame{};
+    xr_string error;
+    m_level_bindless_failed = !prepare_level_bindless(0, frame, error, 0, true);
+    if (m_level_bindless_failed)
+        Msg("! [renderer-vulkan] opaque bindless level unavailable: %s", error.c_str());
+}
+
+bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::LevelBindlessFrame& frame, xr_string& error, uint32_t page, bool loading)
 {
     const auto device = m_window.device();
     const auto get = m_window.device_proc();
@@ -1153,8 +1169,9 @@ bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::Level
                 wind ? wind->module.handle() : VK_NULL_HANDLE, wind ? vertex_inputs::declared(wind->reflection) : 0, m_targets.depth_only(), linked))
             return false;
     }
-    if (m_targets.depth_only() && m_deferred.needs_direct_level())
+    if (m_targets.depth_only() && (loading || m_deferred.needs_direct_level()))
     {
+        const auto variants = m_deferred.missing_direct_variants();
         GameShaderResource* vertex{};
         if (!m_shader_resources.shader("vk\\level_bindless.vs", GameShaderStage::Vertex, "main", 0, vertex, error))
             return false;
@@ -1164,25 +1181,25 @@ bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::Level
             wind = nullptr;
         DeferredPass::LevelVertices linked{};
         std::array<VkShaderModule, 16> fragments{};
-        xr_string shader_error, pipeline_error;
         for (size_t i = 0; i < fragments.size(); ++i)
         {
+            if (!variants.rigid[i] && !variants.wind[i])
+                continue;
             xr_string name = DeferredPass::LEVEL_BINDLESS_VARIANTS[i].bindless;
             name.insert(name.rfind(".ps"), "_direct");
             GameShaderResource* fragment{};
-            if (!m_shader_resources.shader(name, GameShaderStage::Pixel, "main", 0, fragment, shader_error))
-                break;
+            if (!m_shader_resources.shader(name, GameShaderStage::Pixel, "main", 0, fragment, error))
+                return false;
             fragments[i] = fragment->module.handle();
-            if (!m_shader_resources.linked_vertex(vertex, fragment, 0, linked.rigid[i], error) ||
-                (wind && !m_shader_resources.linked_vertex(wind, fragment, 0, linked.wind[i], error)))
+            if ((variants.rigid[i] && !m_shader_resources.linked_vertex(vertex, fragment, 0, linked.rigid[i], error)) ||
+                (variants.wind[i] && wind && !m_shader_resources.linked_vertex(wind, fragment, 0, linked.wind[i], error)))
                 return false;
         }
-        if (!m_deferred.initialize_direct_level(storage.textures.layout(), fragments, pipeline_error, linked))
-        {
-            error = shader_error.empty() ? pipeline_error : shader_error;
+        if (!m_deferred.initialize_direct_level(storage.textures.layout(), fragments, error, variants, linked))
             return false;
-        }
     }
+    if (loading)
+        return true;
     if (m_level_bindless_cpu_records.empty())
         m_level_bindless_cpu_records.resize(max_records);
     if (!page)

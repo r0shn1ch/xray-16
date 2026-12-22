@@ -450,19 +450,26 @@ bool DeferredPass::initialize_level_bindless(VkDescriptorSetLayout textures, VkD
     return true;
 }
 
-bool DeferredPass::initialize_direct_level(VkDescriptorSetLayout textures, const std::array<VkShaderModule, 16>& fragments, xr_string& error,
-    const LevelVertices& linked)
+DeferredPass::LevelVariants DeferredPass::missing_direct_variants() const
+{
+    LevelVariants result{};
+    for (const auto& [name, pipeline] : m_game_pipelines)
+    {
+        const auto i = pipeline.level_variant;
+        if (i == UINT32_MAX)
+            continue;
+        if (pipeline.tree_wind)
+            result.wind[i] = m_level_wind_pipelines[i] && !m_direct_level.wind[i];
+        else
+            result.rigid[i] = !m_direct_level.rigid[i];
+    }
+    return result;
+}
+
+bool DeferredPass::create_direct_level_layout(VkDescriptorSetLayout textures, xr_string& error)
 {
     auto& packed = m_direct_level;
-    if (packed.attempted)
-        return packed.layout != VK_NULL_HANDLE;
-    packed.attempted = true;
     const auto& key = m_level_pipeline_key;
-    if (!m_level_bindless_layout || !textures || !key.depth_only || std::find(fragments.begin(), fragments.end(), VK_NULL_HANDLE) != fragments.end())
-    {
-        error = "missing Forward+ depth pipelines or lighting shaders";
-        return false;
-    }
     // Keep the same set-zero prefix as ordinary geometry. Interleaved
     // material draws can then retain the indexed table and lighting.
     const VkDescriptorSetLayoutBinding bindings[]{
@@ -498,28 +505,46 @@ bool DeferredPass::initialize_direct_level(VkDescriptorSetLayout textures, const
     info.pPushConstantRanges = &constants;
     if (rhi_commands::createLayout(m_vk, m_device, info, &packed.layout) != VK_SUCCESS)
     {
+        rhi_commands::destroySetLayout(m_vk, m_device, packed.lighting_layout);
+        packed.lighting_layout = VK_NULL_HANDLE;
         packed.layout = VK_NULL_HANDLE;
         error = "unable to create the Forward+ level layout";
         return false;
     }
-    const auto pass = m_light_pass;
-    const auto target = PipelineFlag::ForwardColor;
+    return true;
+}
+
+bool DeferredPass::initialize_direct_level(VkDescriptorSetLayout textures, const std::array<VkShaderModule, 16>& fragments, xr_string& error,
+    const LevelVariants& variants, const LevelVertices& linked)
+{
+    auto& packed = m_direct_level;
+    const auto& key = m_level_pipeline_key;
+    if (!m_level_bindless_layout || !textures || !key.depth_only)
+    {
+        error = "missing Forward+ depth pipelines";
+        return false;
+    }
+    if (!packed.layout && !create_direct_level_layout(textures, error))
+        return false;
     for (size_t i = 0; i < fragments.size(); ++i)
     {
-        const auto flags = PipelineFlag::Geometry | target | (LEVEL_BINDLESS_VARIANTS[i].alpha_test ? PipelineFlag::Cutout : PipelineFlag::None);
-        VkPipeline pipeline{};
-        if (make_pipeline(m_device, pass, packed.layout, linked.rigid[i] ? linked.rigid[i] : key.vertex, fragments[i], flags, m_vk, pipeline, error,
-                "Forward+ level", key.locations))
-            packed.rigid[i] = pipeline;
-        if (m_level_wind_pipelines[i] &&
-            make_pipeline(m_device, pass, packed.layout, linked.wind[i] ? linked.wind[i] : key.wind_vertex, fragments[i], flags, m_vk, pipeline, error,
-                "Forward+ tree", key.wind_locations))
-            packed.wind[i] = pipeline;
-        if (key.depth_only && (!packed.rigid[i] || (m_level_wind_pipelines[i] && !packed.wind[i])))
+        const bool rigid = variants.rigid[i] && !packed.rigid[i];
+        const bool wind = variants.wind[i] && !packed.wind[i] && m_level_wind_pipelines[i];
+        if (!rigid && !wind)
+            continue;
+        if (!fragments[i])
         {
-            release_level_bindless();
+            error = "missing Forward+ level lighting shader";
             return false;
         }
+        const auto flags = PipelineFlag::Geometry | PipelineFlag::ForwardColor |
+            (LEVEL_BINDLESS_VARIANTS[i].alpha_test ? PipelineFlag::Cutout : PipelineFlag::None);
+        if (rigid && !make_pipeline(m_device, m_light_pass, packed.layout, linked.rigid[i] ? linked.rigid[i] : key.vertex, fragments[i], flags,
+                         m_vk, packed.rigid[i], error, "Forward+ level", key.locations))
+            return false;
+        if (wind && !make_pipeline(m_device, m_light_pass, packed.layout, linked.wind[i] ? linked.wind[i] : key.wind_vertex, fragments[i], flags,
+                        m_vk, packed.wind[i], error, "Forward+ tree", key.wind_locations))
+            return false;
     }
     return true;
 }
@@ -2336,7 +2361,8 @@ bool DeferredPass::create_game_pipeline(const xr_string& vertex_name, const xr_s
     game_pipeline.omit_weather = omit_weather;
     // Sparse mobile layouts still describe the same individual 2D textures.
     // The level table does not represent descriptor arrays or cube maps.
-    const bool level_table_compatible = game_pipeline.material_image_layout_valid &&
+    const bool level_table_compatible = game_pipeline.material_image_layout_valid && !stages.specialization_hash &&
+        stages.hull_name.empty() && stages.domain_name.empty() && stages.geometry_name.empty() &&
         std::none_of(stages.material_descriptor_counts.begin(), stages.material_descriptor_counts.end(),
             [](uint32_t count)
             {
@@ -3015,11 +3041,7 @@ bool DeferredPass::record_geometry(const FrameRecordingContext& frame, VkBuffer 
         !instances &&
         instance_count == 1 &&
         !normal_rows &&
-        !pair->specialization_hash &&
         pair->level_variant != UINT32_MAX &&
-        pair->hull_name.empty() &&
-        pair->domain_name.empty() &&
-        pair->geometry_name.empty() &&
         !frame.pass_begin_probe &&
         try_level_bindless(frame, vertices, indices, index_count, first_index, vertex_base, mvp, *pair, material_set, alpha_ref,
             terrain_scale, matrices))

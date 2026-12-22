@@ -1784,7 +1784,9 @@ int main()
             UINT32_MAX, images, 8);
     };
     assert(prepare_level(651, 128) && prepare_level(652, 128) && level_creates == 16);
-    assert(!deferred.initialize_direct_level(handle<VkDescriptorSetLayout>(651), level_modules, error));
+    DeferredPass::LevelVariants variants{};
+    variants.rigid[0] = true;
+    assert(!deferred.initialize_direct_level(handle<VkDescriptorSetLayout>(651), level_modules, error, variants));
     assert(!prepare_level(653, 64));
     assert(!deferred.level_bindless_ready(records_layout, 128, 4));
     std::swap(level_modules[0], level_modules[1]);
@@ -1836,7 +1838,7 @@ int main()
         assert(rebuild());
         assert(prepare_level(651, 128) && level_creates == 48);
         assert(!deferred.needs_direct_level());
-        assert(!deferred.initialize_direct_level(handle<VkDescriptorSetLayout>(651), level_modules, error));
+        assert(!deferred.initialize_direct_level(handle<VkDescriptorSetLayout>(651), level_modules, error, variants));
         assert(level_creates == 48);
         const auto before_level_release = pipeline_destroys;
         deferred.release_level_bindless();
@@ -1850,8 +1852,16 @@ int main()
         assert(deferred.level_bindless_ready(records_layout, 128, 8, true));
         assert(!deferred.level_bindless_ready(records_layout, 128, 8));
         assert(deferred.needs_direct_level());
-        assert(deferred.initialize_direct_level(handle<VkDescriptorSetLayout>(651), level_modules, error));
-        assert(deferred.initialize_direct_level(handle<VkDescriptorSetLayout>(651), level_modules, error));
+        // A second visit reuses the first material. Another level can add
+        // variants without invalidating the pipelines already in the cache.
+        auto first_level = level_modules;
+        std::fill(first_level.begin() + 1, first_level.end(), VK_NULL_HANDLE);
+        assert(deferred.initialize_direct_level(handle<VkDescriptorSetLayout>(651), first_level, error, variants));
+        assert(deferred.initialize_direct_level(handle<VkDescriptorSetLayout>(651), first_level, error, variants));
+        assert(level_creates == 65 && !deferred.needs_direct_level());
+        assert(!deferred.missing_direct_variants().rigid[0]);
+        variants.rigid.fill(true);
+        assert(deferred.initialize_direct_level(handle<VkDescriptorSetLayout>(651), level_modules, error, variants));
         assert(level_creates == 80 && !deferred.needs_direct_level());
         deferred.release_level_bindless();
         assert(pipeline_destroys == before_level_release + 48);

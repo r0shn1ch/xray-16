@@ -213,6 +213,7 @@ public:
     }
 
     void destroy();
+    void prepare_level_pipelines();
     void save_pipeline_cache();
     bool reset_required() const;
 
@@ -598,7 +599,7 @@ private:
     uint32_t m_level_bindless_page_limit{};
     uint32_t m_level_bindless_image_capacity{}, m_level_bindless_sampler_capacity{};
     bool m_level_bindless_failed{};
-    bool prepare_level_bindless(uint32_t slot, DeferredPass::LevelBindlessFrame& frame, xr_string& error, uint32_t page = 0);
+    bool prepare_level_bindless(uint32_t slot, DeferredPass::LevelBindlessFrame& frame, xr_string& error, uint32_t page = 0, bool loading = false);
     void release_level_bindless();
     ForwardLightUniform m_forward_lighting{};
     bool m_local_lights_recorded{ true };

@@ -2072,7 +2072,10 @@ void VulkanLevelRender::level_Load(IReader* reader)
     if (device_owner && !prepare_visibility_materials(*device_owner, error))
         Msg("! [renderer-vulkan] visibility buffer materials unavailable: %s", error.c_str());
     if (m_game_device)
+    {
+        m_game_device->prepare_level_pipelines();
         m_game_device->set_fog_volumes(load_fog_volumes());
+    }
     m_light_database.Load(*reader);
     Msg("[renderer-vulkan] level.load ready visuals=%zu models=%zu textures=%zu", m_level.visual_count(), m_level.model_count(), m_textures->resident_count());
 }
