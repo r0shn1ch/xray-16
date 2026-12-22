@@ -44,7 +44,7 @@ void chunk(Bytes& out, uint32_t id, const Bytes& value)
     out.insert(out.end(), value.begin(), value.end());
 }
 
-Bytes omf(bool remap = false, bool reverse_tracks = false)
+Bytes omf(bool remap = false, bool reverse_tracks = false, const char* second_name = "move")
 {
     Bytes params, motions, clip, result;
     writeU16(params, 4);
@@ -69,7 +69,7 @@ Bytes omf(bool remap = false, bool reverse_tracks = false)
     writeF32(params, 0.03f);
     if (remap)
     {
-        name(params, "move");
+        name(params, second_name);
         writeU32(params, 0);
         writeU16(params, UINT16_MAX);
         writeU16(params, 0);
@@ -103,7 +103,7 @@ Bytes omf(bool remap = false, bool reverse_tracks = false)
     if (remap)
     {
         Bytes other;
-        name(other, "move");
+        name(other, second_name);
         other.insert(other.end(), clip.begin() + 5, clip.end());
         chunk(motions, 2, other);
     }
@@ -140,6 +140,9 @@ int main()
     bytes = omf(true);
     assert(parse_skeleton_motions({ bytes.data(), bytes.size() }, { "root", "hand" }, "actor.ogf", resolve, slots, error));
     assert(slots[0].definitions[0].motion == 1 && slots[0].clips[1].name == "move");
+    const auto duplicate = omf(true, false, "IDLE");
+    assert(!parse_skeleton_motions({ duplicate.data(), duplicate.size() }, { "root", "hand" }, "actor.ogf", resolve, slots, error));
+    assert(slots[0].definitions[1].name == "move");
     bytes = omf(true, true);
     assert(parse_skeleton_motions({ bytes.data(), bytes.size() }, { "root", "hand" }, "actor.ogf", resolve, slots, error));
     assert(slots[0].clips[0].name == "idle" && slots[0].clips[1].name == "move");

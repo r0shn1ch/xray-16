@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <string_view>
 
 namespace xray::render::vulkan
 {
@@ -208,6 +209,7 @@ bool read_params(LevelBytes bytes, const xr_vector<xr_string>& bones, MotionSlot
     uint16_t count;
     if (!r.u16(count) || count > MAX_MOTIONS)
         return false;
+    slot.definitions.reserve(count);
     for (uint16_t i = 0; i < count; ++i)
     {
         MotionDefinition def;
@@ -240,15 +242,18 @@ bool read_params(LevelBytes bytes, const xr_vector<xr_string>& bones, MotionSlot
                 def.marks.push_back(std::move(mark));
             }
         }
-        if (std::any_of(slot.definitions.begin(), slot.definitions.end(),
-                [&](const auto& prior)
-                {
-                    return prior.name == def.name;
-                }))
-            return false;
         slot.definitions.push_back(std::move(def));
     }
-    return r.done();
+    if (!r.done())
+        return false;
+
+    // Clip indices depend on file order. Sort only the normalized names.
+    xr_vector<std::string_view> names;
+    names.reserve(slot.definitions.size());
+    for (const auto& def : slot.definitions)
+        names.emplace_back(def.name);
+    std::sort(names.begin(), names.end());
+    return std::adjacent_find(names.begin(), names.end()) == names.end();
 }
 
 bool read_motions(LevelBytes bytes, const xr_vector<uint16_t>& remap, MotionSlot& slot)

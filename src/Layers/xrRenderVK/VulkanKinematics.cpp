@@ -43,6 +43,47 @@ struct VulkanMotionSet
     // Release handles before cleaning unused entries in their private cache.
     xr_unique_ptr<MotionContainer> motion_container;
     xr_vector<shared_motions> legacy_motions;
+
+    enum class Kind
+    {
+        Any,
+        Cycle,
+        Effect
+    };
+
+    MotionID find(LPCSTR name, Kind kind) const
+    {
+        if (!name || !*name || motions.empty())
+            return {};
+        // The OMF loader already indexes lower-case names. Later slots override
+        // earlier ones independently for cycles and effects.
+        xr_string normalized(name);
+        const shared_str key(xr_strlwr(normalized.data()));
+        for (size_t slot = motions.size(); slot-- > 0;)
+        {
+            const auto& legacy = legacy_motions[slot];
+            if (!(legacy == shared_motions{}))
+            {
+                const auto& index = *(kind == Kind::Cycle ? legacy.cycle() : kind == Kind::Effect ? legacy.fx() : legacy.motion_map());
+                const auto it = index.find(key);
+                if (it != index.end())
+                    return MotionID(static_cast<u16>(slot), it->second);
+                continue;
+            }
+
+            // In-memory clips can be supplied without an OMF reader.
+            const auto& definitions = motions[slot].definitions;
+            for (size_t i = 0; i < definitions.size(); ++i)
+            {
+                const auto& def = definitions[i];
+                if (kind != Kind::Any && (kind == Kind::Effect) != bool(def.flags & esmFX))
+                    continue;
+                if (xr_stricmp(def.name.c_str(), name) == 0)
+                    return MotionID(static_cast<u16>(slot), static_cast<u16>(i));
+            }
+        }
+        return {};
+    }
 };
 
 struct VulkanKinematics::Data
@@ -313,11 +354,10 @@ bool VulkanKinematics::attach_geometry(const ModelGeometry& geometry, xr_string&
             continue;
         for (size_t face = 0; face < mesh.indices.size() / 3; ++face)
         {
-            u16 face_bones[12]{};
-            size_t face_bone_count = 0;
             for (size_t corner = 0; corner < 3; ++corner)
             {
-                if (mesh.indices[face * 3 + corner] >= mesh.vertices.size())
+                const auto index = mesh.indices[face * 3 + corner];
+                if (index >= mesh.vertices.size())
                 {
                     error = "Vulkan skeletal child references an unknown vertex";
                     m_data->child_faces.clear();
@@ -325,29 +365,28 @@ bool VulkanKinematics::attach_geometry(const ModelGeometry& geometry, xr_string&
                         bone->child_faces.clear();
                     return false;
                 }
-                const auto& vertex = mesh.vertices[mesh.indices[face * 3 + corner]];
-                for (size_t link = 0; link < 4; ++link)
-                    if (vertex.weights[link] > 0.f)
+                const auto& vertex = mesh.vertices[index];
+                for (size_t link = 0; link < std::size(vertex.weights); ++link)
+                {
+                    if (vertex.weights[link] == 0.f)
+                        continue;
+                    const u16 id = vertex.bones[link];
+                    if (id >= m_data->bones.size() || vertex.weights[link] < 0.f || !std::isfinite(vertex.weights[link]))
                     {
-                        if (vertex.bones[link] >= m_data->bones.size())
-                        {
-                            error = "Vulkan skeletal child references an unknown bone";
-                            m_data->child_faces.clear();
-                            for (auto* bone : m_data->bones)
-                                bone->child_faces.clear();
-                            return false;
-                        }
-                        const u16 bone_id = vertex.bones[link];
-                        if (std::find(face_bones, face_bones + face_bone_count, bone_id) == face_bones + face_bone_count)
-                            face_bones[face_bone_count++] = bone_id;
+                        error = "Vulkan skeletal child references an invalid bone or weight";
+                        m_data->child_faces.clear();
+                        for (auto* bone : m_data->bones)
+                            bone->child_faces.clear();
+                        return false;
                     }
-            }
-            for (size_t i = 0; i < face_bone_count; ++i)
-            {
-                const size_t bone = face_bones[i];
-                m_data->child_faces[bone][child].push_back(static_cast<u32>(face));
-                if (face <= UINT16_MAX)
-                    m_data->bones[bone]->child_faces[child].push_back(static_cast<u16>(face));
+                    // Faces arrive in order, even when several corners share a bone.
+                    auto& faces = m_data->child_faces[id][child];
+                    if (!faces.empty() && faces.back() == face)
+                        continue;
+                    faces.push_back(static_cast<u32>(face));
+                    if (face <= UINT16_MAX)
+                        m_data->bones[id]->child_faces[child].push_back(static_cast<u16>(face));
+                }
             }
         }
     }
@@ -534,12 +573,50 @@ bool VulkanKinematics::export_collision_triangles(xr_vector<xr_vector<GpuParticl
     return true;
 }
 
+xr_vector<Fmatrix> VulkanKinematics::capture_render_pose()
+{
+    ScopeLock guard(&m_pose_lock);
+    CalculateBones();
+    xr_vector<Fmatrix> pose;
+    pose.reserve(m_instances.size());
+    for (const auto& instance : m_instances)
+        pose.push_back(instance.mRenderTransform);
+    return pose;
+}
+
+namespace
+{
+// IK and picking only need positions on faces attached to the queried bone.
+// All corner and influence indices were validated when attaching the mesh.
+bool skin_face(const ModelGeometry& mesh, u32 face, const xr_vector<Fmatrix>& pose, Fvector (&triangle)[3])
+{
+    for (size_t corner = 0; corner < 3; ++corner)
+    {
+        const auto& vertex = mesh.vertices[mesh.indices[size_t(face) * 3 + corner]];
+        const Fvector source{ vertex.position[0], vertex.position[1], vertex.position[2] };
+        Fvector& position = triangle[corner];
+        position.set(0.f, 0.f, 0.f);
+        for (size_t link = 0; link < std::size(vertex.weights); ++link)
+        {
+            if (vertex.weights[link] == 0.f)
+                continue;
+            Fvector transformed;
+            pose[vertex.bones[link]].transform_tiny(transformed, source);
+            position.mad(transformed, vertex.weights[link]);
+        }
+        if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
+            return false;
+    }
+    return true;
+}
+} // namespace
+
 bool VulkanKinematics::PickBone(const Fmatrix& parent, pick_result& result, float range, const Fvector& start, const Fvector& direction, u16 id)
 {
     R_ASSERT2(id < m_data->bones.size(), "invalid Vulkan pick bone ID");
     if (!LL_GetBoneVisible(id))
         return false;
-    CalculateBones();
+    const auto pose = capture_render_pose();
     Fmatrix inverse;
     inverse.invert(parent);
     Fvector origin, ray;
@@ -549,23 +626,11 @@ bool VulkanKinematics::PickBone(const Fmatrix& parent, pick_result& result, floa
     for (size_t child = 0; child < m_data->meshes.size(); ++child)
     {
         const auto& mesh = m_data->meshes[child];
-        if (mesh.type != MT_SKELETON_GEOMDEF_PM && mesh.type != MT_SKELETON_GEOMDEF_ST)
-            continue;
-        xr_vector<float> pose(m_instances.size() * 16);
-        for (size_t bone = 0; bone < m_instances.size(); ++bone)
-            std::memcpy(pose.data() + bone * 16, &m_instances[bone].mRenderTransform, sizeof(Fmatrix));
-        xr_vector<LevelVertex> vertices;
-        xr_string error;
-        if (!skin_model_mesh(mesh, pose.data(), m_instances.size(), vertices, error))
-            continue;
         for (u32 face : m_data->child_faces[id][child])
         {
             Fvector tri[3];
-            for (size_t corner = 0; corner < 3; ++corner)
-            {
-                const auto& vertex = vertices[mesh.indices[size_t(face) * 3 + corner]];
-                tri[corner].set(vertex.position[0], vertex.position[1], vertex.position[2]);
-            }
+            if (!skin_face(mesh, face, pose, tri))
+                continue;
             Fvector edge1, edge2, cross, from;
             edge1.sub(tri[1], tri[0]);
             edge2.sub(tri[2], tri[0]);
@@ -600,27 +665,16 @@ bool VulkanKinematics::PickBone(const Fmatrix& parent, pick_result& result, floa
 void VulkanKinematics::EnumBoneVertices(SEnumVerticesCallback& callback, u16 id)
 {
     R_ASSERT2(id < m_data->bones.size(), "invalid Vulkan bone enumeration ID");
-    CalculateBones();
-    xr_vector<float> pose(m_instances.size() * 16);
-    for (size_t bone = 0; bone < m_instances.size(); ++bone)
-        std::memcpy(pose.data() + bone * 16, &m_instances[bone].mRenderTransform, sizeof(Fmatrix));
+    const auto pose = capture_render_pose();
     for (size_t child = 0; child < m_data->meshes.size(); ++child)
     {
-        const auto& mesh = m_data->meshes[child];
-        if (mesh.type != MT_SKELETON_GEOMDEF_PM && mesh.type != MT_SKELETON_GEOMDEF_ST)
-            continue;
-        xr_vector<LevelVertex> vertices;
-        xr_string error;
-        if (!skin_model_mesh(mesh, pose.data(), m_instances.size(), vertices, error))
-            continue;
         for (u32 face : m_data->child_faces[id][child])
-            for (size_t corner = 0; corner < 3; ++corner)
-            {
-                const auto& vertex = vertices[mesh.indices[size_t(face) * 3 + corner]];
-                Fvector position;
-                position.set(vertex.position[0], vertex.position[1], vertex.position[2]);
-                callback(position);
-            }
+        {
+            Fvector triangle[3];
+            if (skin_face(m_data->meshes[child], face, pose, triangle))
+                for (const auto& position : triangle)
+                    callback(position);
+        }
     }
 }
 
@@ -925,13 +979,7 @@ CMotion* VulkanKinematics::LL_GetRootMotion(MotionID id)
 
 MotionID VulkanKinematics::LL_MotionID(LPCSTR name)
 {
-    if (!name)
-        return {};
-    for (size_t slot = m_data->animation->motions.size(); slot > 0; --slot)
-        for (size_t index = 0; index < m_data->animation->motions[slot - 1].definitions.size(); ++index)
-            if (xr_stricmp(m_data->animation->motions[slot - 1].definitions[index].name.c_str(), name) == 0)
-                return MotionID(static_cast<u16>(slot - 1), static_cast<u16>(index));
-    return {};
+    return m_data->animation->find(name, VulkanMotionSet::Kind::Any);
 }
 
 u16 VulkanKinematics::LL_PartID(LPCSTR name)
@@ -945,16 +993,7 @@ u16 VulkanKinematics::LL_PartID(LPCSTR name)
 
 MotionID VulkanKinematics::ID_Cycle_Safe(LPCSTR name)
 {
-    if (!name)
-        return {};
-    for (size_t slot = m_data->animation->motions.size(); slot > 0; --slot)
-        for (size_t index = 0; index < m_data->animation->motions[slot - 1].definitions.size(); ++index)
-        {
-            const auto& def = m_data->animation->motions[slot - 1].definitions[index];
-            if (!(def.flags & esmFX) && xr_stricmp(def.name.c_str(), name) == 0)
-                return MotionID(static_cast<u16>(slot - 1), static_cast<u16>(index));
-        }
-    return {};
+    return m_data->animation->find(name, VulkanMotionSet::Kind::Cycle);
 }
 
 MotionID VulkanKinematics::ID_Cycle(LPCSTR name)
@@ -976,16 +1015,7 @@ MotionID VulkanKinematics::ID_Cycle_Safe(shared_str name)
 
 MotionID VulkanKinematics::ID_FX_Safe(LPCSTR name)
 {
-    if (!name)
-        return {};
-    for (size_t slot = m_data->animation->motions.size(); slot > 0; --slot)
-        for (size_t index = 0; index < m_data->animation->motions[slot - 1].definitions.size(); ++index)
-        {
-            const auto& def = m_data->animation->motions[slot - 1].definitions[index];
-            if ((def.flags & esmFX) && xr_stricmp(def.name.c_str(), name) == 0)
-                return MotionID(static_cast<u16>(slot - 1), static_cast<u16>(index));
-        }
-    return {};
+    return m_data->animation->find(name, VulkanMotionSet::Kind::Effect);
 }
 
 MotionID VulkanKinematics::ID_FX(LPCSTR name)

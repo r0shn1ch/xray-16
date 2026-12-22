@@ -4,6 +4,7 @@
 #include "src/Layers/xrRenderVK/GpuParticleDynamicCollision.h"
 #include "xrEngine/EnnumerateVertices.h"
 #include "xrServerEntities/smart_cast.h"
+#include "xrCore/Animation/Motion.hpp"
 #include "xrCore/FMesh.hpp"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_smart_pointers.h"
@@ -217,7 +218,24 @@ int main()
             replacement->set_motions({ slot });
             replacement->set_motions({ slot });
             assert(replacement->partitions().part(0).bones.size() == 2);
+            assert(replacement->LL_MotionID("IDLE").idx == 0);
+            assert(replacement->ID_Cycle_Safe("Idle").valid());
+            assert(!replacement->ID_FX_Safe("idle").valid());
+            assert(!replacement->LL_MotionID("missing").valid());
+            assert(!replacement->LL_MotionID(nullptr).valid());
+            auto overlay = slot;
+            overlay.raw.clear();
+            overlay.definitions[0].flags |= esmFX;
+            replacement->set_motions({ slot, overlay });
+            assert(replacement->LL_MotionID("IDLE").slot == 1);
+            assert(replacement->ID_Cycle_Safe(shared_str("IdLe")).slot == 0);
+            assert(replacement->ID_FX_Safe("idle").slot == 1);
+            replacement->set_motions({ overlay, slot });
+            assert(replacement->LL_MotionID("IDLE").slot == 1);
+            assert(replacement->ID_Cycle_Safe("Idle").slot == 1);
+            assert(replacement->ID_FX_Safe("iDLE").slot == 0);
             replacement->set_motions({});
+            assert(!replacement->ID_Cycle_Safe("idle").valid());
             assert(replacement->LL_MotionsSlotCount() == 0);
             assert(replacement->partitions().count() == 0);
         }
@@ -233,6 +251,30 @@ int main()
         child.vertices[2].position[1] = 1.f;
         for (auto& vertex : child.vertices)
             vertex.bones[0] = 1;
+        {
+            auto weighted = VulkanKinematics::create(bones, visual.get(), error);
+            auto mesh = geometry;
+            auto& part = mesh.children.front();
+            part.vertices[0].weights[0] = 0.25f;
+            part.vertices[0].weights[1] = 0.75f;
+            part.vertices[0].bones[1] = 0;
+            part.vertices.resize(6);
+            part.indices.insert(part.indices.end(), { 3, 4, 5 });
+            part.vertices[1].weights[0] = -1.f;
+            assert(!weighted->attach_geometry(mesh, error));
+            part.vertices[1].weights[0] = 1.f;
+            assert(weighted->attach_geometry(mesh, error));
+            weighted->LL_GetBoneInstance(1).set_callback(0, move_bone, nullptr);
+            weighted->CalculateBones(TRUE);
+            VertexCounter hand, root;
+            weighted->EnumBoneVertices(hand, 1);
+            weighted->EnumBoneVertices(root, 0);
+            assert(hand.count == 3 && hand.first_x == 0.5f);
+            assert(root.count == 6 && root.first_x == hand.first_x);
+            xr_vector<xr_vector<GpuParticleCollisionTriangle>> triangles;
+            assert(weighted->export_collision_triangles(triangles, error));
+            assert(triangles[1].size() == 1 && triangles[1][0].a[0] == hand.first_x);
+        }
         assert(static_cast<VulkanKinematics*>(pose)->attach_geometry(geometry, error));
         xr_vector<xr_vector<GpuParticleCollisionTriangle>> collision_triangles;
         assert(static_cast<VulkanKinematics*>(pose)->export_collision_triangles(collision_triangles, error));

@@ -204,6 +204,7 @@ private:
     CBlend* create_blend(u16 part, MotionID id, bool fx, bool mixing, float accrue, float falloff, float speed, float power, bool noloop, PlayCallback callback,
         LPVOID param, u8 channel);
     bool valid_motion(MotionID id) const;
+    xr_vector<Fmatrix> capture_render_pose();
     template <class T, class... Args>
     friend T* ::xr_new(Args&&... args);
     VulkanKinematics(xr_shared_ptr<Data> data, IRenderVisual* owner);
