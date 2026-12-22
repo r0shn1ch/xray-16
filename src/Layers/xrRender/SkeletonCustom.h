@@ -115,6 +115,7 @@ public:
 #ifdef DEBUG
     BOOL dbg_single_use_marker;
 #endif
+    Lock& LL_GetPoseLock() override { return UCalc_Mutex; }
     void Bone_Calculate(CBoneData* bd, Fmatrix* parent) override;
     void CLBone(const CBoneData* bd, CBoneInstance& bi, const Fmatrix* parent, u8 mask_channel = (1 << 0));
 

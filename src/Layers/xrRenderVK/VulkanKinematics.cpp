@@ -5,6 +5,7 @@
 #include "Layers/xrRender/KinematicAnimatedDefs.h"
 #include "VulkanKinematics.h"
 #include "xrCore/FS.h"
+#include "xrCore/Threading/ScopeLock.hpp"
 #include "xrCore/xr_ini.h"
 #include "xrEngine/EnnumerateVertices.h"
 #include "xrEngine/vis_common.h"
@@ -16,7 +17,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <functional>
 
 namespace xray::render::vulkan
 {
@@ -380,6 +380,7 @@ void VulkanKinematics::reset_instance_state()
 
 void VulkanKinematics::Bone_Calculate(CBoneData* bone, Fmatrix* parent)
 {
+    ScopeLock guard(&m_pose_lock);
     if (!bone || !parent)
         return;
     // Collision probes restore CBlend clocks and call Bone_Calculate directly.
@@ -436,16 +437,17 @@ void VulkanKinematics::calculate_subtree(CBoneData* bone, Fmatrix* parent)
 
 void VulkanKinematics::Bone_GetAnimPos(Fmatrix& pos, u16 id, u8, bool ignore_callbacks)
 {
+    ScopeLock guard(&m_pose_lock);
     R_ASSERT2(id < m_instances.size(), "invalid Vulkan animation bone ID");
     // IK asks for the unmodified animation goal while it is changing the
     // current bone transforms. Returning LL_GetTransform feeds the previous
     // foot correction back into the next step and can sink walking actors.
     UpdateTracks();
-    std::function<Fmatrix(u16)> bone_pose = [&](u16 bone_id) -> Fmatrix
+    const auto bone_pose = [&](const auto& self, u16 bone_id) -> Fmatrix
     {
         const auto* bone = m_data->bones[bone_id];
         const u16 parent_id = bone->GetParentID();
-        const Fmatrix parent = parent_id == BI_NONE ? Fidentity : bone_pose(parent_id);
+        const Fmatrix parent = parent_id == BI_NONE ? Fidentity : self(self, parent_id);
         CBoneInstance instance = m_instances[bone_id];
         if (!ignore_callbacks && instance.callback_overwrite())
         {
@@ -482,7 +484,7 @@ void VulkanKinematics::Bone_GetAnimPos(Fmatrix& pos, u16 id, u8, bool ignore_cal
         }
         return instance.mTransform;
     };
-    pos = bone_pose(id);
+    pos = bone_pose(bone_pose, id);
 }
 
 bool VulkanKinematics::export_collision_triangles(xr_vector<xr_vector<GpuParticleCollisionTriangle>>& result, xr_string& error)
@@ -822,6 +824,7 @@ void VulkanKinematics::LL_ClearAdditionalTransform(u16 id)
 
 void VulkanKinematics::CalculateBones(BOOL force)
 {
+    ScopeLock guard(&m_pose_lock);
     if (m_playback.active_count())
         UpdateTracks();
     // Bone callbacks also animate doors and other rigid objects without a
@@ -1203,6 +1206,7 @@ void VulkanKinematics::LL_SetChannelFactor(u16 channel, float factor)
 
 void VulkanKinematics::LL_UpdateTracks(float dt, bool force, bool leave_blends)
 {
+    ScopeLock guard(&m_pose_lock);
     xr_vector<std::pair<CBlend*, PlayCallback>> completed_cycles;
     for (auto& blend : m_blends)
     {
@@ -1265,6 +1269,7 @@ void VulkanKinematics::LL_UpdateTracks(float dt, bool force, bool leave_blends)
 
 void VulkanKinematics::UpdateTracks()
 {
+    ScopeLock guard(&m_pose_lock);
     if (m_last_motion_frame == Device.dwFrame)
         return;
     m_last_motion_frame = Device.dwFrame;

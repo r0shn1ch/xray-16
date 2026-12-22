@@ -9,6 +9,7 @@
 #include "xrPhysics/matrix_utils.h"
 #include "pose_extrapolation.h"
 #include "xrCore/buffer_vector.h"
+#include "xrCore/Threading/ScopeLock.hpp"
 #ifdef DEBUG
 #include "PHDebug.h"
 #endif
@@ -979,7 +980,9 @@ static void get_matrix(CBoneInstance* P)
 }
 u16 CIKLimb::foot_matrix_predict(Fmatrix& foot, Fmatrix& toe, float time, IKinematicsAnimated* K) const
 {
-    // CBlend *control = 0;
+    // Keep the predicted blend times and stack-backed bone callbacks private
+    // until the original animation state has been restored.
+    ScopeLock guard(&Kinematics()->LL_GetPoseLock());
     u32 blends_count = K->LL_PartBlendsCount(0);
     buffer_vector<CBlend> saved_blends(xr_alloca(blends_count * sizeof(CBlend)), blends_count);
 

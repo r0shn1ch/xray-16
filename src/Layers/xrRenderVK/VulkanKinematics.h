@@ -9,6 +9,7 @@
 #include "MotionPlayback.h"
 #include "GpuParticleCollisionData.h"
 #include "xrCore/Animation/Bone.hpp"
+#include "xrCore/Threading/Lock.hpp"
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_smart_pointers.h"
 
@@ -35,6 +36,7 @@ public:
     void stop_motions(u16 part = UINT16_MAX);
     void reset_instance_state();
 
+    Lock& LL_GetPoseLock() override { return m_pose_lock; }
     void Bone_Calculate(CBoneData* bone, Fmatrix* parent) override;
     void Bone_GetAnimPos(Fmatrix& pos, u16 id, u8, bool) override;
     bool PickBone(const Fmatrix&, pick_result&, float, const Fvector&, const Fvector&, u16) override;
@@ -209,6 +211,11 @@ private:
     void set_visible(u16 id, BOOL visible, BOOL recursive);
     xr_shared_ptr<Data> m_data;
     IRenderVisual* m_owner{};
+    Lock m_pose_lock
+#ifdef CONFIG_PROFILE_LOCKS
+        { MUTEX_PROFILE_ID(VulkanKinematics) }
+#endif
+        ;
     xr_vector<CBoneInstance> m_instances;
     xr_vector<KinematicsABT::additional_bone_transform> m_offsets;
     MotionPlayback m_playback;

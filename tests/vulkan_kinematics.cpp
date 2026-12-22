@@ -10,12 +10,47 @@
 
 #undef NDEBUG
 #include <cassert>
+#include <thread>
 
 using namespace xray::render::vulkan;
 
 static void move_bone(CBoneInstance* instance)
 {
     instance->mTransform.c.x = 2.f;
+}
+
+// IK temporarily replaces a callback with a pointer to a stack-local pose.
+// Queries from the solver must work, but another thread must wait for restore.
+static void check_pose_lock(IKinematics* pose)
+{
+    bool acquired = false;
+    std::thread reader([&]
+    {
+        auto& lock = pose->LL_GetPoseLock();
+        acquired = lock.TryEnter();
+        if (acquired)
+            lock.Leave();
+    });
+    reader.join();
+    assert(!acquired);
+}
+
+static void solve_limb(IKinematics* pose)
+{
+    check_pose_lock(pose);
+    auto& bone = pose->LL_GetBoneInstance(1);
+    assert(!bone.callback());
+    float offset = 3.f;
+    bone.set_callback(0, [](CBoneInstance* instance)
+    {
+        instance->mTransform.c.x += *static_cast<const float*>(instance->callback_param());
+    }, &offset);
+    Fmatrix goal;
+    pose->Bone_GetAnimPos(goal, 1, u8(-1), false);
+    assert(goal.c.x == offset);
+    pose->Bone_GetAnimPos(goal, 1, u8(-1), true);
+    assert(goal.c.x == 0.f);
+    bone.reset_callback();
 }
 
 struct VertexCounter : SEnumVerticesCallback
@@ -215,6 +250,18 @@ int main()
         direction.set(0.f, 0.f, 1.f);
         assert(pose->PickBone(identity, hit, 5.f, start, direction, 1));
         assert(hit.dist == 1.f);
+        pose->Callback(solve_limb, nullptr);
+        pose->CalculateBones(TRUE);
+        pose->Callback(nullptr, nullptr);
+        auto& foot = pose->LL_GetBoneInstance(1);
+        assert(!foot.callback());
+        foot.set_callback(0, [](CBoneInstance* instance)
+        {
+            check_pose_lock(static_cast<IKinematics*>(instance->callback_param()));
+        }, pose);
+        Fmatrix goal;
+        pose->Bone_GetAnimPos(goal, 1, u8(-1), false);
+        assert(goal.c.x == 0.f);
         pose->LL_GetBoneInstance(1).set_callback(0, move_bone, nullptr);
         pose->CalculateBones_Invalidate();
         pose->CalculateBones(TRUE);
