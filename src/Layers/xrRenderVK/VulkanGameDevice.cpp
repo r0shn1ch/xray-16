@@ -1597,7 +1597,7 @@ bool VulkanGameDevice::create_postprocess(xr_string& error)
 #if defined(__ANDROID__)
     const auto scene_extent = frame.extent(), output_extent = frame.presentation_extent();
     // Balance the extra color write and read against the number of display
-    // pixels that would otherwise run the FXAA filter.
+    // pixels that would otherwise run FXAA and depth of field.
     if (uint64_t{ scene_extent.width } * scene_extent.height <= uint64_t{ output_extent.width } * output_extent.height / 2)
     {
         xr_string fxaa_error;
@@ -2335,9 +2335,8 @@ bool VulkanGameDevice::render(const GpuLevel& level, const float (&mvp)[16], con
         pass->set_constants(final_postprocess);
     const bool spatial_fxaa = !m_spatial_fxaa_passes.empty() &&
         effective_spatial_upscaler() == 0 &&
-        effective_antialiasing() == 1 &&
-        final_postprocess.color_map[3] == 1.f &&
-        final_postprocess.add[3] == 0.f &&
+        effective_antialiasing() <= 1 &&
+        (final_postprocess.color_map[3] == 1.f || (dof_active && final_postprocess.color_map[3] == 0.f)) &&
         final_postprocess.effect[0] <= 0.f &&
         final_postprocess.effect[1] == 0.f &&
         final_postprocess.effect[2] == 0.f &&
@@ -2350,31 +2349,26 @@ bool VulkanGameDevice::render(const GpuLevel& level, const float (&mvp)[16], con
     m_window.frame().set_spatial_fxaa(spatial_fxaa ? record_spatial_fxaa : nullptr, this, spatial_grade);
     if (spatial_fxaa)
     {
-        auto filtered = final_postprocess;
-        filtered.color_map[3] = 0.f;
+        // Spatial filtering precedes the output-resolution noise and color maps.
+        // Reuse their push constant slots for the sun and the display pixel size.
+        auto scene = final_postprocess;
+        scene.color_map[0] = spatial_grade ? 1.f : 0.f;
+        scene.color_map[1] = 1.f / output_size.width;
+        scene.color_map[2] = 1.f / output_size.height;
+        std::copy_n(shafts.tint, 3, scene.effect);
         if (!m_sun_shafts_active)
-            shafts.tint[2] = 0.f;
-        if (spatial_grade)
+            scene.effect[2] = 0.f;
+        std::copy_n(shafts.add, 3, scene.noise);
+        scene.noise[3] = shafts.effect[0];
+        for (auto& pass : m_spatial_fxaa_passes)
+            pass->set_constants(scene);
+        if (!spatial_grade)
         {
-            // Scene grading uses the inactive DOF and legacy blur/duality slots for
-            // the shafts and the unused color-map weight to select this variant.
-            filtered.color_map[0] = -1.f;
-            filtered.add[3] = shafts.effect[0];
-            std::copy_n(shafts.tint, 3, filtered.effect);
+            auto filtered = final_postprocess;
+            filtered.color_map[3] = 0.f;
+            // The compositor reads the shaft intensity from alpha.
+            filtered.add[3] = m_sun_shafts_active ? -1.f : 0.f;
             std::copy_n(shafts.add, 3, filtered.bloom + 1);
-            for (auto& pass : m_spatial_fxaa_passes)
-                pass->set_constants(filtered);
-        }
-        else
-        {
-            if (m_sun_shafts_active)
-            {
-                // The compositor reads the shaft intensity from alpha.
-                filtered.add[3] = -1.f;
-                std::copy_n(shafts.add, 3, filtered.bloom + 1);
-            }
-            for (auto& pass : m_spatial_fxaa_passes)
-                pass->set_constants(shafts);
             for (auto& pass : m_spatial_fxaa_composite_passes)
                 pass->set_constants(filtered);
         }

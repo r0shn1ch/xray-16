@@ -25,22 +25,24 @@ vec3 aa_sample(vec2 uv)
 }
 
 #include "fxaa.glsl"
+#include "depth_of_field.glsl"
 #include "sun_shafts.glsl"
 #include "postprocess_grade.glsl"
 
 void main()
 {
-    vec2 pixel = 1.0 / vec2(textureSize(sampler2D(scene_color, scene_sampler), 0));
-    vec3 image = fxaa(texcoord, pixel, 1.0);
-    if (settings.color_map.x >= 0.0)
+    ivec2 extent = textureSize(sampler2D(scene_color, scene_sampler), 0);
+    vec2 pixel = 1.0 / vec2(extent);
+    vec3 image = max(fxaa(texcoord, pixel, settings.color_map.w), vec3(0.0));
+    image = apply_depth_of_field(image, pixel, settings.color_map.yz, extent == textureSize(depth_image, 0));
+    float shafts = sun_shaft_amount(depth_image, texcoord, settings.effect.xy,
+        settings.effect.z, settings.noise.w);
+    if (settings.color_map.x == 0.0)
     {
-        float shafts = sun_shaft_amount(depth_image, texcoord, settings.tint.xy,
-            settings.tint.z, settings.effect.x);
         pixel_color = vec4(image, shafts);
         return;
     }
 
-    image = max(image, vec3(0.0));
     if (settings.grade.w > 0.0)
         image = apply_tonemap(image, scene_exposure);
     if (settings.bloom.x > 0.0)
@@ -48,7 +50,5 @@ void main()
     float gray = dot(image, settings.gray_weights.rgb);
     image = mix(image, vec3(gray), settings.effect.w);
     image = finish_color_grade(image, settings.tint.rgb, settings.add.rgb, settings.grade);
-    float shafts = sun_shaft_amount(depth_image, texcoord, settings.effect.xy,
-        settings.effect.z, settings.add.w);
-    pixel_color = vec4(image + shafts * settings.bloom.yzw, 1.0);
+    pixel_color = vec4(image + shafts * settings.noise.xyz, 1.0);
 }

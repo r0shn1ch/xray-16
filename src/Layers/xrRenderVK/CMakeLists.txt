@@ -319,6 +319,7 @@ target_sources(xrRenderVK PRIVATE
     smoke/sun_shafts.frag
     smoke/bloom.glsl
     smoke/fxaa.glsl
+    smoke/depth_of_field.glsl
     ScenePass.cpp
     ScenePass.h
     ShaderModule.cpp

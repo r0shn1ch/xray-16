@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -325,7 +326,11 @@ try
 
     xr_string error;
     ShaderModuleDispatch module_dispatch{ vkCreateShaderModule, vkDestroyShaderModule };
-    ShaderModule vertex, composite_vertex, bright_shader, upsample_shader, composite_shader, shafts_shader;
+    const xr_string mode = argc > 2 ? argv[2] : "";
+    ShaderModule vertex, composite_vertex, bright_shader, upsample_shader, composite_shader, shafts_shader, spatial_shader;
+    if (mode == "spatial" && !spatial_shader.initialize(vk.device, module_dispatch, postprocess_shaders::SpatialFxaaFragment,
+        sizeof(postprocess_shaders::SpatialFxaaFragment), error))
+        throw std::runtime_error(error.c_str());
     if (!vertex.initialize(vk.device, module_dispatch, postprocess_shaders::Vertex, sizeof(postprocess_shaders::Vertex), error) ||
         !composite_vertex.initialize(vk.device, module_dispatch, postprocess_shaders::CompositeVertex, sizeof(postprocess_shaders::CompositeVertex), error) ||
         !bright_shader.initialize(vk.device, module_dispatch, postprocess_shaders::BrightFragment, sizeof(postprocess_shaders::BrightFragment), error) ||
@@ -349,7 +354,8 @@ try
     if (!bright.initialize(vk.device, bright_render_pass, scene_view, vk.sampler, vertex.handle(), bright_shader.handle(), hdr, error) ||
         !upsample.initialize(vk.device, upsample_render_pass, bloom_view1, vk.sampler, vertex.handle(), upsample_shader.handle(), hdr, error, true) ||
         !composite.initialize(vk.device, composite_render_pass, scene_view, vk.sampler, composite_vertex.handle(), composite_shader.handle(), dispatch, error) ||
-        !dof.initialize(vk.device, composite_render_pass, scene_view, vk.sampler, composite_vertex.handle(), composite_shader.handle(), dispatch, error) ||
+        !dof.initialize(vk.device, composite_render_pass, scene_view, vk.sampler, composite_vertex.handle(),
+            mode == "spatial" ? spatial_shader.handle() : composite_shader.handle(), dispatch, error) ||
         !focused.initialize(vk.device, composite_render_pass, scene_view, vk.sampler, composite_vertex.handle(), composite_shader.handle(), dispatch, error) ||
         !linear_scale.initialize(vk.device, composite_render_pass, scene_view, vk.sampler, composite_vertex.handle(), composite_shader.handle(), dispatch,
             error, false, true) ||
@@ -391,12 +397,18 @@ try
     constants.bloom[0] = 0.f;
     constants.tint[3] = .998f;
     constants.add[3] = 1.f;
-    const xr_string mode = argc > 2 ? argv[2] : "";
+    if (mode == "spatial")
+    {
+        // A 1.6 pixel kernel on a half-resolution scene puts both rings inside one depth texel.
+        constants.color_map[1] = constants.color_map[2] = 1.f / 16.f;
+        constants.bloom[3] = dof_control(false, true, 1.6f);
+    }
     if (mode == "kernel" || mode == "zero")
         constants.bloom[3] = dof_control(false, true, mode == "kernel" ? 10.f : 0.f);
     if (mode == "sky" || mode == "far" || mode == "edge")
         constants.bloom[3] = dof_control(false, false, 0.f, 0.f);
     dof.set_constants(constants);
+    constants.color_map[1] = constants.color_map[2] = 0.f;
     constants.tint[3] = (mode == "sky" || mode == "edge") ? 1.f : .9998f;
     constants.bloom[1] = .95f;
     constants.bloom[2] = 1.f;
@@ -865,7 +877,16 @@ try
     check(vkMapMemory(vk.device, dof_memory, 0, scene_bytes, 0, &mapped));
     std::memcpy(dof_pixels.data(), mapped, scene_bytes);
     vkUnmapMemory(vk.device, dof_memory);
-    if (mode == "zero" || mode == "sky")
+    if (mode == "spatial")
+    {
+        // The original eight taps cross the vertical edge by (1 + sqrt(2)) times each ring radius.
+        const float bleed = (255.f - 20.f) * (1.f + std::sqrt(2.f)) * (.1f + .5f * .4f) / 14.f;
+        const auto red = [&](unsigned x) { return dof_pixels[(3 * 8 + x) * 4]; };
+        if (red(0) != 20 || std::abs(red(1) - 20.f - bleed) > 1.f ||
+            std::abs(red(2) - 255.f + bleed) > 1.f || red(3) != 255)
+            throw std::runtime_error("scene-resolution depth of field changed its display-space radius");
+    }
+    else if (mode == "zero" || mode == "sky")
     {
         if (dof_pixels != pixels)
             throw std::runtime_error("zero defocus modified scene color");
