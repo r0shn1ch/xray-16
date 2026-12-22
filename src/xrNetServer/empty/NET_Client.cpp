@@ -5,6 +5,7 @@
 #include "NET_Server.h"
 #include "stdafx.h"
 #include "xrCore/Threading/Lock.hpp"
+#include "xrCore/Threading/ScopeLock.hpp"
 
 #include "xrGameSpy/xrGameSpy_MainDefs.h"
 
@@ -26,95 +27,57 @@ INetQueue::INetQueue()
 INetQueue::~INetQueue()
 {
     pcs->Enter();
-    u32 it;
-    for (it = 0; it < unused.size(); it++)
-        xr_delete(unused[it]);
-    for (it = 0; it < ready.size(); it++)
-        xr_delete(ready[it]);
+    for (auto* packet : unused)
+        xr_delete(packet);
+    for (auto* packet : ready)
+        xr_delete(packet);
     pcs->Leave();
     xr_delete(pcs);
 }
 
-//static u32 LastTimeCreate = 0;
-
 NET_Packet* INetQueue::Create()
 {
-    NET_Packet* P = nullptr;
+    if (unused.empty())
+        return ready.emplace_back(xr_new<NET_Packet>());
 
-    if (unused.empty()) {
-        ready.push_back(xr_new<NET_Packet>());
-        P = ready.back();
-        //---------------------------------------------
-        // LastTimeCreate = SDL_GetTicks();
-        //---------------------------------------------
-    } else {
-        ready.push_back(unused.back());
-        unused.pop_back();
-        P = ready.back();
-    }
-    // pcs->Leave();
-    return P;
+    ready.push_back(unused.back());
+    unused.pop_back();
+    return ready.back();
 }
 
-NET_Packet* INetQueue::Create(const NET_Packet& _other)
+NET_Packet* INetQueue::Create(const NET_Packet& other)
 {
-    NET_Packet* P = nullptr;
-    pcs->Enter();
-    if (unused.empty()) {
-        ready.push_back(xr_new<NET_Packet>());
-        P = ready.back();
-        //---------------------------------------------
-        //        LastTimeCreate = SDL_GetTicks();
-        //---------------------------------------------
-    } else {
-        ready.push_back(unused.back());
-        unused.pop_back();
-        P = ready.back();
-    }
-    CopyMemory(P, &_other, sizeof(NET_Packet));
-    pcs->Leave();
-    return P;
+    ScopeLock guard(pcs);
+    NET_Packet* packet = Create();
+    *packet = other;
+    return packet;
 }
 
 NET_Packet* INetQueue::Retreive()
 {
-    NET_Packet* P = nullptr;
-
-    if (!ready.empty())
-        P = ready.front();
-    //---------------------------------------------
-    else {
-        /*
-    u32 tmp_time = SDL_GetTicks() - 60000;
-    u32 size = unused.size();
-    if ((LastTimeCreate < tmp_time) && (size > 32))
-    {
-        xr_delete(unused.back());
-        unused.pop_back();
-    }
-    */
-    }
-
-    return P;
+    return ready.empty() ? nullptr : ready.front();
 }
 
 void INetQueue::Release()
 {
     VERIFY(!ready.empty());
-    //---------------------------------------------
-    // u32 tmp_time = SDL_GetTicks() - 60000;
-    //u32 size = unused.size();
-    ready.front()->B.count = 0;
-    /*
-   * if ((LastTimeCreate < tmp_time) && (size > 32))
-  {
-      xr_delete(ready.front());
-  }
-  else
-      unused.push_back(ready.front());
-      */
-
+    NET_Packet* packet = ready.front();
     ready.pop_front();
+
+    // Level teardown can queue thousands of destruction messages at once.
+    // Recycle normal traffic and release the overflow as the queue drains.
+    if (unused.size() == unused.capacity())
+    {
+        xr_delete(packet);
+        return;
+    }
+
+    packet->B.count = 0;
+    packet->r_pos = 0;
+    packet->timeReceive = 0;
+    packet->inistream = nullptr;
+    packet->w_allow = true;
+    unused.push_back(packet);
 }
 
 void INetQueue::LockQ()
