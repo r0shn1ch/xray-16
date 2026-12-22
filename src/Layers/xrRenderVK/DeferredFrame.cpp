@@ -1431,10 +1431,13 @@ void DeferredFrame::foreground(const FrameRecordingContext& frame, void* user_da
         context.m_rain(frame, context.m_rain_data);
         frame.mark_pass(SampledPass::RainForeground, 1);
     }
-    // The HUD uses its own depth hierarchy and is never hidden by world geometry.
-    context.m_frame->clear_depth(frame.command_buffer);
-    if (context.m_hud && !isolated_gbuffer)
+    // First-person models need the world's lighting and weather descriptors.
+    // Loading screens and menus only submit the 2D interface.
+    if (context.m_render_world && context.m_hud && !isolated_gbuffer)
+    {
+        context.m_frame->clear_depth(frame.command_buffer);
         context.m_hud(frame, context.m_hud_data);
+    }
     if (context.m_ui)
         context.m_ui(frame, context.m_ui_data);
 }
