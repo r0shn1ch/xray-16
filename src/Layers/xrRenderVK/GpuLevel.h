@@ -311,13 +311,31 @@ private:
         const float (&previous_mvp)[16], std::optional<float> root_lod, bool mark_base_geometry, const LevelSphereFrustum& frustum) const;
     void report_visual_record_failure(size_t visual, int32_t mesh, GeometryPhase phase, bool water, uint32_t indices, float lod, pcstr reason) const;
 
-    struct Mesh
+    struct MaterialData
     {
         struct TerrainRayLayer
         {
             xr_string diffuse, pbr, metallic, roughness, ao, bump, bump_aux, parallax;
         };
 
+        xr_string visibility_cubemap;
+        xr_string shader;
+        xr_string lightmap_texture_name;
+        LevelPassGraph pass_graph;
+        std::array<WaveForm, 4> constant_waveforms{};
+        TextureMatrixSet matrices;
+        xr_string bump_texture;
+        xr_string visibility_external_normal;
+        xr_string visibility_detail_texture, visibility_detail_bump;
+        xr_string pbr_texture, metallic_texture, roughness_texture, ao_texture;
+        xr_string parallax_texture;
+        xr_string ray_normal_texture;
+        std::array<TerrainRayLayer, 4> terrain_ray_layers;
+    };
+
+    struct Mesh
+    {
+        xr_shared_ptr<MaterialData> material_data;
         BufferResource vertices, indices;
         VkBuffer packed_vertices{}, packed_indices{};
         VkIndexType index_type{ VK_INDEX_TYPE_UINT32 };
@@ -325,7 +343,6 @@ private:
         bool visibility_rasterizable{};
         bool visibility_material_supported{};
         bool visibility_clamp{};
-        xr_string visibility_cubemap;
         float visibility_material_class{ 1.f / 3.f };
         float detail_radius{}, detail_wind_extent{};
         uint32_t first_vertex{}, first_index{};
@@ -348,7 +365,6 @@ private:
         VkDescriptorSet material{};
         bool owns_material{};
         uint32_t material_id{};
-        xr_string shader;
         SurfaceMode mode{ SurfaceMode::Opaque };
         bool secondary_opaque{};
         uint8_t priority{ 1 };
@@ -358,7 +374,6 @@ private:
         bool glow_alpha_add{};
         bool fog{};
         bool lightmapped{};
-        xr_string lightmap_texture_name;
         bool lod_atlas{};
         bool terrain{};
         bool surface{};
@@ -366,19 +381,9 @@ private:
         bool environment{};
         bool laemb{};
         bool environment_constant{};
-        LevelPassGraph pass_graph;
         mutable std::array<DeferredPass::GeometryPipelineRef, 2> geometry_pipeline_refs{};
-        std::array<WaveForm, 4> constant_waveforms{};
-        TextureMatrixSet matrices;
         uint8_t tessellation{};
-        xr_string bump_texture;
-        xr_string visibility_external_normal;
-        xr_string visibility_detail_texture, visibility_detail_bump;
         uint32_t visibility_detail_mode{};
-        xr_string pbr_texture, metallic_texture, roughness_texture, ao_texture;
-        xr_string parallax_texture;
-        xr_string ray_normal_texture;
-        std::array<TerrainRayLayer, 4> terrain_ray_layers;
         uint32_t bump_mode{ 1 };
         float bump_height{ .05f };
         float terrain_scale{ 1.f };
