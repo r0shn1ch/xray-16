@@ -462,7 +462,9 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
             candidate.synchronization2_extension = supports_extension(extensions, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
             candidate.synchronization2 = probe_synchronization2_availability(device, extensions, candidate.properties.apiVersion, vk.get_physical_features2);
             candidate.diagnostic_checkpoints = supports_extension(extensions, VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
-            for (pcstr name : { VK_KHR_LOAD_STORE_OP_NONE_EXTENSION_NAME, VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME, VK_QCOM_RENDER_PASS_STORE_OPS_EXTENSION_NAME })
+            // Both names expose the same store operation. The EXT alias is also
+            // recognized by Vulkan 1.2 loaders and layers predating the KHR alias.
+            for (pcstr name : { VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME, VK_KHR_LOAD_STORE_OP_NONE_EXTENSION_NAME, VK_QCOM_RENDER_PASS_STORE_OPS_EXTENSION_NAME })
                 if (supports_extension(extensions, name))
                 {
                     candidate.store_none_extension = name;
