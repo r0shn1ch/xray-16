@@ -1,7 +1,28 @@
 <?xml version="1.0" encoding="windows-1250" ?>
 <string_table>
+<string id="st_vk_sun_light"><text>Sluneční světlo</text></string>
+<string id="on"><text>Zapnuto</text></string>
+<string id="off"><text>Vypnuto</text></string>
+<string id="Bilinear"><text>Bilineární</text></string>
+<string id="Cubic"><text>Kubické</text></string>
+<string id="Temporal"><text>Časové</text></string>
+<string id="Auto"><text>Auto</text></string>
+<string id="renderer_vulkan"><text>Vulkan</text></string>
 <string id="st_vk_upscaler"><text>Škálování</text></string>
 <string id="st_vk_render_scale"><text>Rozlišení 3D</text></string>
+<string id="st_vk_forward_plus"><text>Forward+</text></string>
+<string id="st_vk_frame_generation"><text>Snímky FSR 3.1</text></string>
+<string id="st_vk_aa"><text>FXAA / TAA</text></string>
+<string id="st_vk_hdr10"><text>HDR10</text></string>
+<string id="st_vk_sun_shadows"><text>Sluneční stíny</text></string>
+<string id="st_vk_point_shadows"><text>Stíny lamp</text></string>
+<string id="st_vk_spot_shadows"><text>Stíny svítilen</text></string>
+<string id="st_vk_detail_shadow_radius"><text>Stíny trávy</text></string>
+<string id="st_vk_water_waves"><text>Vlnky na vodě</text></string>
+<string id="st_vk_bloom_intensity"><text>Záře</text></string>
+<string id="st_vk_motion_blur"><text>Rozmazání pohybu</text></string>
+<string id="st_vk_ray_shadows"><text>Stíny slunce RT</text></string>
+<string id="st_vk_rtgi_strength"><text>Nepřímé světlo RT</text></string>
 
 	<string id="st_unload_magazine_after_pickup">
 		<text>Po sebrání automaticky vyložit zbraň</text>

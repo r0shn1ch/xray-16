@@ -26,7 +26,7 @@ void CUIOptionsItem::OnMessage(LPCSTR message)
 
 pcstr CUIOptionsItem::GetOptStringValue() const
 {
-    return Console->GetString(m_entry.c_str());
+    return m_presetValue ? m_presetValue.c_str() : Console->GetString(m_entry.c_str());
 }
 
 void CUIOptionsItem::SaveOptStringValue(LPCSTR val) const
@@ -40,6 +40,8 @@ void CUIOptionsItem::SaveOptStringValue(LPCSTR val) const
 void CUIOptionsItem::GetOptIntegerValue(int& val, int& min, int& max) const
 {
     val = Console->GetInteger(m_entry.c_str(), min, max);
+    if (m_presetValue)
+        val = std::clamp(std::atoi(m_presetValue.c_str()), min, max);
 }
 
 void CUIOptionsItem::SaveOptIntegerValue(int val) const
@@ -52,6 +54,8 @@ void CUIOptionsItem::SaveOptIntegerValue(int val) const
 void CUIOptionsItem::GetOptFloatValue(float& val, float& min, float& max) const
 {
     val = Console->GetFloat(m_entry.c_str(), min, max);
+    if (m_presetValue)
+        val = std::clamp(std::strtof(m_presetValue.c_str(), nullptr), min, max);
 }
 
 void CUIOptionsItem::SaveOptFloatValue(float val) const
@@ -63,6 +67,8 @@ void CUIOptionsItem::SaveOptFloatValue(float val) const
 
 bool CUIOptionsItem::GetOptBoolValue() const
 {
+    if (m_presetValue)
+        return xr_stricmp(m_presetValue.c_str(), "on") == 0 || xr_strcmp(m_presetValue.c_str(), "1") == 0;
     return Console->GetBool(m_entry.c_str());
 }
 
@@ -75,7 +81,7 @@ void CUIOptionsItem::SaveOptBoolValue(bool val) const
 
 pcstr CUIOptionsItem::GetOptTokenValue() const
 {
-    return Console->GetToken(m_entry.c_str());
+    return m_presetValue ? m_presetValue.c_str() : Console->GetToken(m_entry.c_str());
 }
 
 const xr_token* CUIOptionsItem::GetOptToken() const

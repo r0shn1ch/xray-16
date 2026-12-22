@@ -1,7 +1,27 @@
 <?xml version="1.0" encoding="windows-1251" ?>
 <string_table>
+<string id="st_vk_sun_light"><text>Sunlight</text></string>
+<string id="on"><text>On</text></string>
+<string id="off"><text>Off</text></string>
+<string id="Bilinear"><text>Bilinear</text></string>
+<string id="Cubic"><text>Cubic</text></string>
+<string id="Temporal"><text>Temporal</text></string>
+<string id="Auto"><text>Auto</text></string>
 <string id="st_vk_upscaler"><text>Upscaling</text></string>
 <string id="st_vk_render_scale"><text>3D resolution</text></string>
+<string id="st_vk_forward_plus"><text>Forward+</text></string>
+<string id="st_vk_frame_generation"><text>FSR 3.1 frames</text></string>
+<string id="st_vk_aa"><text>FXAA / TAA</text></string>
+<string id="st_vk_hdr10"><text>HDR10</text></string>
+<string id="st_vk_sun_shadows"><text>Sun shadows</text></string>
+<string id="st_vk_point_shadows"><text>Point shadows</text></string>
+<string id="st_vk_spot_shadows"><text>Spot shadows</text></string>
+<string id="st_vk_detail_shadow_radius"><text>Grass shadows</text></string>
+<string id="st_vk_water_waves"><text>Water ripples</text></string>
+<string id="st_vk_bloom_intensity"><text>Bloom</text></string>
+<string id="st_vk_motion_blur"><text>Motion blur</text></string>
+<string id="st_vk_ray_shadows"><text>RT sun shadows</text></string>
+<string id="st_vk_rtgi_strength"><text>Indirect light (RT)</text></string>
 
 	<string id="st_unload_magazine_after_pickup">
 		<text>Autounload weapon after pickup</text>
@@ -130,7 +150,7 @@
 		<text>OpenGL ES</text>
 	</string>
 	<string id="renderer_vulkan">
-		<text>Vulkan (experimental GLES fallback)</text>
+		<text>Vulkan</text>
 	</string>
 	<string id="ukr">
 		<text>Ukrainian</text>

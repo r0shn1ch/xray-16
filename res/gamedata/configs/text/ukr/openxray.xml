@@ -1,7 +1,28 @@
 <?xml version="1.0" encoding="windows-1251" ?>
 <string_table>
+<string id="st_vk_sun_light"><text>Сонячне світло</text></string>
+<string id="on"><text>Увімкнено</text></string>
+<string id="off"><text>Вимкнено</text></string>
+<string id="Bilinear"><text>Білінійне</text></string>
+<string id="Cubic"><text>Кубічне</text></string>
+<string id="Temporal"><text>Часове</text></string>
+<string id="Auto"><text>Авто</text></string>
+<string id="renderer_vulkan"><text>Vulkan</text></string>
 <string id="st_vk_upscaler"><text>Масштабування</text></string>
 <string id="st_vk_render_scale"><text>Роздільність 3D</text></string>
+<string id="st_vk_forward_plus"><text>Forward+</text></string>
+<string id="st_vk_frame_generation"><text>Кадри FSR 3.1</text></string>
+<string id="st_vk_aa"><text>FXAA / TAA</text></string>
+<string id="st_vk_hdr10"><text>HDR10</text></string>
+<string id="st_vk_sun_shadows"><text>Тіні від сонця</text></string>
+<string id="st_vk_point_shadows"><text>Тіні від ламп</text></string>
+<string id="st_vk_spot_shadows"><text>Тіні від ліхтарів</text></string>
+<string id="st_vk_detail_shadow_radius"><text>Тіні трави</text></string>
+<string id="st_vk_water_waves"><text>Брижі на воді</text></string>
+<string id="st_vk_bloom_intensity"><text>Світіння</text></string>
+<string id="st_vk_motion_blur"><text>Розмиття руху</text></string>
+<string id="st_vk_ray_shadows"><text>Тіні сонця RT</text></string>
+<string id="st_vk_rtgi_strength"><text>Непряме світло RT</text></string>
 
 	<string id="st_unload_magazine_after_pickup">
 		<text>Розряд. зброю при піднятті</text>

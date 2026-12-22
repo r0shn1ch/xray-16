@@ -418,6 +418,147 @@
       <list_font	 r="216" g="186" b="140" font="letterica16"/>
     </combo_ssample>
 
+    <cap_vk_forward_plus x="17" y="0" width="119" height="21">
+      <text font="letterica16" color="ui_6">st_vk_forward_plus</text>
+    </cap_vk_forward_plus>
+    <check_vk_forward_plus x="162" y="0" width="27" height="21" stretch="1">
+      <options_item entry="r_vk_forward_plus" group="mm_opt_video_adv" depend="restart"/>
+    </check_vk_forward_plus>
+
+    <cap_vk_upscaler x="17" y="0" width="119" height="21">
+      <text font="letterica16" color="ui_6">st_vk_upscaler</text>
+    </cap_vk_upscaler>
+    <combo_vk_upscaler x="162" y="0" width="200" height="21" list_length="4" always_show_scroll="0">
+      <options_item entry="r_vk_upscaler" group="mm_opt_video_adv" depend="vid"/>
+      <text_color>
+        <e r="216" g="186" b="140"/>
+        <d color="ui_gray"/>
+      </text_color>
+      <list_font_s r="240" g="217" b="182"/>
+      <list_font	 r="216" g="186" b="140" font="letterica16"/>
+    </combo_vk_upscaler>
+
+    <cap_vk_render_scale x="17" y="0" width="119" height="21">
+      <text font="letterica16" color="ui_6">st_vk_render_scale</text>
+    </cap_vk_render_scale>
+    <combo_vk_render_scale x="162" y="0" width="200" height="21" list_length="6" always_show_scroll="0">
+      <options_item entry="r_vk_render_scale" group="mm_opt_video_adv" depend="vid"/>
+      <text_color>
+        <e r="216" g="186" b="140"/>
+        <d color="ui_gray"/>
+      </text_color>
+      <list_font_s r="240" g="217" b="182"/>
+      <list_font	 r="216" g="186" b="140" font="letterica16"/>
+    </combo_vk_render_scale>
+
+    <cap_vk_frame_generation x="17" y="0" width="119" height="21">
+      <text font="letterica16" color="ui_6">st_vk_frame_generation</text>
+    </cap_vk_frame_generation>
+    <combo_vk_frame_generation x="162" y="0" width="200" height="21" list_length="2" always_show_scroll="0">
+      <options_item entry="r_vk_frame_generation" group="mm_opt_video_adv" depend="restart"/>
+      <text_color>
+        <e r="216" g="186" b="140"/>
+        <d color="ui_gray"/>
+      </text_color>
+      <list_font_s r="240" g="217" b="182"/>
+      <list_font	 r="216" g="186" b="140" font="letterica16"/>
+    </combo_vk_frame_generation>
+
+    <cap_vk_aa x="17" y="0" width="119" height="21">
+      <text font="letterica16" color="ui_6">st_vk_aa</text>
+    </cap_vk_aa>
+    <combo_vk_aa x="162" y="0" width="200" height="21" list_length="3" always_show_scroll="0">
+      <options_item entry="r_vk_aa" group="mm_opt_video_adv" depend="vid"/>
+      <text_color>
+        <e r="216" g="186" b="140"/>
+        <d color="ui_gray"/>
+      </text_color>
+      <list_font_s r="240" g="217" b="182"/>
+      <list_font	 r="216" g="186" b="140" font="letterica16"/>
+    </combo_vk_aa>
+
+    <cap_vk_hdr10 x="17" y="0" width="119" height="21">
+      <text font="letterica16" color="ui_6">st_vk_hdr10</text>
+    </cap_vk_hdr10>
+    <check_vk_hdr10 x="162" y="0" width="27" height="21" stretch="1">
+      <options_item entry="r_vk_hdr10" group="mm_opt_video_adv" depend="restart"/>
+    </check_vk_hdr10>
+
+    <cap_vk_sun_shadows x="17" y="0" width="119" height="21">
+      <text font="letterica16" color="ui_6">st_vk_sun_shadows</text>
+    </cap_vk_sun_shadows>
+    <combo_vk_sun_shadows x="162" y="0" width="200" height="21" list_length="2" always_show_scroll="0">
+      <options_item entry="r_vk_sun_shadows" group="mm_opt_video_adv"/>
+      <text_color>
+        <e r="216" g="186" b="140"/>
+        <d color="ui_gray"/>
+      </text_color>
+      <list_font_s r="240" g="217" b="182"/>
+      <list_font	 r="216" g="186" b="140" font="letterica16"/>
+    </combo_vk_sun_shadows>
+
+    <cap_vk_point_shadows x="17" y="0" width="119" height="21">
+      <text font="letterica16" color="ui_6">st_vk_point_shadows</text>
+    </cap_vk_point_shadows>
+    <track_vk_point_shadows x="162" y="0" width="200" height="21" step="1" is_integer="1">
+      <options_item entry="r_vk_point_shadows" group="mm_opt_video_adv"/>
+    </track_vk_point_shadows>
+
+    <cap_vk_spot_shadows x="17" y="0" width="119" height="21">
+      <text font="letterica16" color="ui_6">st_vk_spot_shadows</text>
+    </cap_vk_spot_shadows>
+    <track_vk_spot_shadows x="162" y="0" width="200" height="21" step="1" is_integer="1">
+      <options_item entry="r_vk_spot_shadows" group="mm_opt_video_adv"/>
+    </track_vk_spot_shadows>
+
+    <cap_vk_detail_shadow_radius x="17" y="0" width="119" height="21">
+      <text font="letterica16" color="ui_6">st_vk_detail_shadow_radius</text>
+    </cap_vk_detail_shadow_radius>
+    <track_vk_detail_shadow_radius x="162" y="0" width="200" height="21" step="1" is_integer="1">
+      <options_item entry="r_vk_detail_shadow_radius" group="mm_opt_video_adv"/>
+    </track_vk_detail_shadow_radius>
+
+    <cap_vk_water_waves x="17" y="0" width="119" height="21">
+      <text font="letterica16" color="ui_6">st_vk_water_waves</text>
+    </cap_vk_water_waves>
+    <combo_vk_water_waves x="162" y="0" width="200" height="21" list_length="2" always_show_scroll="0">
+      <options_item entry="r_vk_water_waves" group="mm_opt_video_adv"/>
+      <text_color>
+        <e r="216" g="186" b="140"/>
+        <d color="ui_gray"/>
+      </text_color>
+      <list_font_s r="240" g="217" b="182"/>
+      <list_font	 r="216" g="186" b="140" font="letterica16"/>
+    </combo_vk_water_waves>
+
+    <cap_vk_bloom_intensity x="17" y="0" width="119" height="21">
+      <text font="letterica16" color="ui_6">st_vk_bloom_intensity</text>
+    </cap_vk_bloom_intensity>
+    <track_vk_bloom_intensity x="162" y="0" width="200" height="21" step="0.01">
+      <options_item entry="r_vk_bloom_intensity" group="mm_opt_video_adv"/>
+    </track_vk_bloom_intensity>
+
+    <cap_vk_motion_blur x="17" y="0" width="119" height="21">
+      <text font="letterica16" color="ui_6">st_vk_motion_blur</text>
+    </cap_vk_motion_blur>
+    <track_vk_motion_blur x="162" y="0" width="200" height="21" step="0.05">
+      <options_item entry="r_vk_motion_blur" group="mm_opt_video_adv"/>
+    </track_vk_motion_blur>
+
+    <cap_vk_ray_shadows x="17" y="0" width="119" height="21">
+      <text font="letterica16" color="ui_6">st_vk_ray_shadows</text>
+    </cap_vk_ray_shadows>
+    <check_vk_ray_shadows x="162" y="0" width="27" height="21" stretch="1">
+      <options_item entry="r_vk_ray_shadows" group="mm_opt_video_adv" depend="restart"/>
+    </check_vk_ray_shadows>
+
+    <cap_vk_rtgi_strength x="17" y="0" width="119" height="21">
+      <text font="letterica16" color="ui_6">st_vk_rtgi_strength</text>
+    </cap_vk_rtgi_strength>
+    <track_vk_rtgi_strength x="162" y="0" width="200" height="21" step="0.05">
+      <options_item entry="r_vk_rtgi_strength" group="mm_opt_video_adv" depend="restart"/>
+    </track_vk_rtgi_strength>
+
     <cap_r2_sun x="17" y="0" width="119" height="21">
       <text font="letterica16" color="ui_6">ui_mm_r2_sun</text>
     </cap_r2_sun>

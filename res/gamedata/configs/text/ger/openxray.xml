@@ -1,7 +1,28 @@
 <?xml version="1.0" encoding="windows-1252" ?>
 <string_table>
+<string id="st_vk_sun_light"><text>Sonnenlicht</text></string>
+<string id="on"><text>Ein</text></string>
+<string id="off"><text>Aus</text></string>
+<string id="Bilinear"><text>Bilinear</text></string>
+<string id="Cubic"><text>Kubisch</text></string>
+<string id="Temporal"><text>Temporal</text></string>
+<string id="Auto"><text>Auto</text></string>
+<string id="renderer_vulkan"><text>Vulkan</text></string>
 <string id="st_vk_upscaler"><text>Skalierung</text></string>
 <string id="st_vk_render_scale"><text>3D-Auflösung</text></string>
+<string id="st_vk_forward_plus"><text>Forward+</text></string>
+<string id="st_vk_frame_generation"><text>FSR 3.1 Frames</text></string>
+<string id="st_vk_aa"><text>FXAA / TAA</text></string>
+<string id="st_vk_hdr10"><text>HDR10</text></string>
+<string id="st_vk_sun_shadows"><text>Sonnenschatten</text></string>
+<string id="st_vk_point_shadows"><text>Punktlichtschatten</text></string>
+<string id="st_vk_spot_shadows"><text>Spotlichtschatten</text></string>
+<string id="st_vk_detail_shadow_radius"><text>Grasschatten</text></string>
+<string id="st_vk_water_waves"><text>Wasserwellen</text></string>
+<string id="st_vk_bloom_intensity"><text>Überstrahlung</text></string>
+<string id="st_vk_motion_blur"><text>Bewegungsunschärfe</text></string>
+<string id="st_vk_ray_shadows"><text>RT-Schatten</text></string>
+<string id="st_vk_rtgi_strength"><text>Indirektes Licht (RT)</text></string>
 
 	<string id="st_unequip">
 		<text>wegstecken</text>

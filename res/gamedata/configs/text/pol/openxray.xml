@@ -1,7 +1,28 @@
 <?xml version="1.0" encoding="windows-1250" ?>
 <string_table>
+<string id="st_vk_sun_light"><text>Światło słoneczne</text></string>
+<string id="on"><text>Włączone</text></string>
+<string id="off"><text>Wyłączone</text></string>
+<string id="Bilinear"><text>Dwuliniowe</text></string>
+<string id="Cubic"><text>Sześcienne</text></string>
+<string id="Temporal"><text>Czasowe</text></string>
+<string id="Auto"><text>Auto</text></string>
+<string id="renderer_vulkan"><text>Vulkan</text></string>
 <string id="st_vk_upscaler"><text>Skalowanie</text></string>
 <string id="st_vk_render_scale"><text>Rozdzielczość 3D</text></string>
+<string id="st_vk_forward_plus"><text>Forward+</text></string>
+<string id="st_vk_frame_generation"><text>Klatki FSR 3.1</text></string>
+<string id="st_vk_aa"><text>FXAA / TAA</text></string>
+<string id="st_vk_hdr10"><text>HDR10</text></string>
+<string id="st_vk_sun_shadows"><text>Cienie słoneczne</text></string>
+<string id="st_vk_point_shadows"><text>Cienie lamp</text></string>
+<string id="st_vk_spot_shadows"><text>Cienie latarek</text></string>
+<string id="st_vk_detail_shadow_radius"><text>Cienie trawy</text></string>
+<string id="st_vk_water_waves"><text>Fale na wodzie</text></string>
+<string id="st_vk_bloom_intensity"><text>Poświata</text></string>
+<string id="st_vk_motion_blur"><text>Rozmycie ruchu</text></string>
+<string id="st_vk_ray_shadows"><text>Cienie słońca RT</text></string>
+<string id="st_vk_rtgi_strength"><text>Światło pośr. RT</text></string>
 
 	<string id="st_unload_magazine_all">
 		<text>rozładuj wszystkie bronie</text>
