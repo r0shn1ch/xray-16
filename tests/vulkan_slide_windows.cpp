@@ -87,6 +87,36 @@ int main()
     assert(decode_slide_windows(empty_lod.data(), empty_lod.size(), indices, 4, windows, error));
     assert(windows.back().vertex_count == 2 && select_slide_window(windows, 0.f, indices.size()).index_count == 0);
 
+    // Compare overlapping, nested and disjoint windows with a full scan.
+    // The limit can also decrease in reverse order in authored meshes.
+    for (uint32_t offset : { 0u, 3u, 6u, 9u })
+    {
+        for (uint16_t limit : { 3, 4, 5 })
+        {
+            xr_vector<uint8_t> table(16);
+            writeU32(table, 2);
+            writeU32(table, 3);
+            writeU16(table, 2);
+            writeU16(table, 4);
+            writeU32(table, offset);
+            writeU16(table, 2);
+            writeU16(table, limit);
+            for (size_t pos = 0; pos < 15; ++pos)
+            {
+                for (uint32_t index : { 2u, 3u, 4u, 5u })
+                {
+                    xr_vector<uint32_t> mesh(15, 0);
+                    mesh[pos] = index;
+                    const bool first = pos < 3 || pos >= 9 || index < 4;
+                    const bool second = pos < offset || pos >= offset + 6 || index < limit;
+                    assert(decode_slide_windows(table.data(), table.size(), mesh, 5, windows, error) == (first && second));
+                    if (first && second)
+                        assert(windows.size() == 2 && windows.front().offset == 3 && windows.back().offset == offset);
+                }
+            }
+        }
+    }
+
     // A progressive child in an OGF hierarchy keeps every index and window.
     xr_vector<uint8_t> vertices, serialized_indices;
     writeU32(vertices, 0x112);

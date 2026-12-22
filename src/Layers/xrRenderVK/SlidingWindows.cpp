@@ -47,14 +47,32 @@ bool decode_slide_windows(const uint8_t* data, size_t size, const xr_vector<uint
             error = "OGF sliding window exceeds its buffers";
             return false;
         }
-        const uint32_t index_count = triangles * 3;
-        for (size_t j = offset; j < size_t(offset) + index_count; ++j)
-            if (indices[j] >= vertices)
-            {
-                error = "OGF sliding window references an inactive vertex";
-                return false;
-            }
-        windows.push_back({ offset, index_count, vertices });
+        windows.push_back({ offset, triangles * 3, vertices });
+    }
+
+    // Adjacent LODs share most indices. Check coarser windows first so their
+    // vertex limit also proves the shared range valid for the finer window.
+    SlideWindow checked{};
+    for (auto it = windows.rbegin(); it != windows.rend(); ++it)
+    {
+        const size_t begin = it->offset;
+        const size_t end = begin + it->index_count;
+        const auto valid = [&](size_t first, size_t last)
+        {
+            for (size_t j = first; j < last; ++j)
+                if (indices[j] >= it->vertex_count)
+                    return false;
+            return true;
+        };
+        const size_t shared_begin = std::max<size_t>(begin, checked.offset);
+        const size_t shared_end = std::min<size_t>(end, size_t(checked.offset) + checked.index_count);
+        const bool overlap = checked.vertex_count <= it->vertex_count && shared_begin < shared_end;
+        if (!(overlap ? valid(begin, shared_begin) && valid(shared_end, end) : valid(begin, end)))
+        {
+            error = "OGF sliding window references an inactive vertex";
+            return false;
+        }
+        checked = *it;
     }
     result = std::move(windows);
     error.clear();
