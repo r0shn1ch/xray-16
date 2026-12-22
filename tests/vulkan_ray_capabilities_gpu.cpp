@@ -556,7 +556,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device, VkQ
     VkDeviceMemory indirect_image_memory{};
     VkImageView indirect_image_view{};
     BufferResource alpha_upload;
-    BindlessTextureTable alpha_textures;
+    BindlessTextureTable alpha_textures, material_textures;
     VkImage alpha_images[3]{};
     VkDeviceMemory alpha_memory[3]{};
     VkImageView alpha_views[3]{};
@@ -800,7 +800,9 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device, VkQ
         level_batches[2].material_ids = { 22 };
         level_batches[2].alpha_cutoffs = { 0.5f };
         level_batches[2].texture_slots = { 1 };
-        level_batches[2].diffuse_texture_slots = { 1 };
+        // The compact cutout table and the surface texture table use
+        // independent indices even when they refer to the same image.
+        level_batches[2].diffuse_texture_slots = { 2 };
         level_batches[2].pbr_texture_slots = { 0 };
         level_batches[2].metallic_texture_slots = { UINT32_MAX };
         level_batches[2].roughness_texture_slots = { UINT32_MAX };
@@ -856,6 +858,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device, VkQ
             hit_geometries[1].alpha_cutoff == 0.5f &&
             hit_geometries[0].texture_slot == 0 &&
             hit_geometries[1].texture_slot == 1 &&
+            hit_geometries[1].diffuse_texture_slot == 2 &&
             hit_geometries[0].vertices == blas_geometry[0].geometry.triangles.vertexData.deviceAddress &&
             hit_geometries[1].indices == blas_geometry[1].geometry.triangles.indexData.deviceAddress;
         if (!metadata_ok)
@@ -917,7 +920,8 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device, VkQ
         const uint8_t alpha_pixels[16]{ 128, 128, 255, 0, 128, 128, 255, 255, 128, 128, 255, 255, 255, 255, 255, 255 };
         if (!alpha_upload.initialize(device, sizeof(alpha_pixels), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, coherent, memory, vk.buffers, error) ||
             !alpha_upload.write(0, alpha_pixels, sizeof(alpha_pixels), error) ||
-            !alpha_textures.initialize(device, vkGetDeviceProcAddr, 2, error, 0, rhi))
+            !alpha_textures.initialize(device, vkGetDeviceProcAddr, 2, error, 0, rhi) ||
+            !material_textures.initialize(device, vkGetDeviceProcAddr, 3, error, 0, rhi))
             break;
         VkImageCreateInfo alpha_info{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
         alpha_info.imageType = VK_IMAGE_TYPE_2D;
@@ -973,7 +977,10 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device, VkQ
         if (!alpha_ready ||
             vkCreateSampler(device, &sampler_info, nullptr, &alpha_sampler) != VK_SUCCESS ||
             !alpha_textures.write(0, alpha_views[0], alpha_sampler, error) ||
-            !alpha_textures.write(1, alpha_views[1], alpha_sampler, error))
+            !alpha_textures.write(1, alpha_views[1], alpha_sampler, error) ||
+            !material_textures.write(0, alpha_views[0], alpha_sampler, error) ||
+            !material_textures.write(1, alpha_views[1], alpha_sampler, error) ||
+            !material_textures.write(2, alpha_views[1], alpha_sampler, error))
         {
             if (error.empty())
                 error = "alpha texture setup failed";
@@ -1113,13 +1120,13 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device, VkQ
             !query_surfaces.initialize(device, sizeof(RaySurface) * 4, storage, coherent, memory, vk.buffers, error) ||
             !bump_surfaces.initialize(device, sizeof(RaySurface) * 4, storage, coherent, memory, vk.buffers, error) ||
             !surface_pass
-                .initialize(device, vkGetDeviceProcAddr, 2, properties.properties.limits, indexing_properties, alpha_textures, VK_NULL_HANDLE, error, rhi) ||
+                .initialize(device, vkGetDeviceProcAddr, 2, properties.properties.limits, indexing_properties, material_textures, VK_NULL_HANDLE, error, rhi) ||
             !bump_surface_pass
-                .initialize(device, vkGetDeviceProcAddr, 1, properties.properties.limits, indexing_properties, alpha_textures, VK_NULL_HANDLE, error, rhi) ||
+                .initialize(device, vkGetDeviceProcAddr, 1, properties.properties.limits, indexing_properties, material_textures, VK_NULL_HANDLE, error, rhi) ||
             !indirect_surface_pass
-                .initialize(device, vkGetDeviceProcAddr, 2, properties.properties.limits, indexing_properties, alpha_textures, VK_NULL_HANDLE, error, rhi) ||
+                .initialize(device, vkGetDeviceProcAddr, 2, properties.properties.limits, indexing_properties, material_textures, VK_NULL_HANDLE, error, rhi) ||
             !indirect_frames.initialize(device, vkGetDeviceProcAddr, { 1, 1 }, { alpha_views[1] }, { alpha_views[1] }, alpha_sampler, properties.properties,
-                memory, compute_buffers, alpha_textures, VK_NULL_HANDLE, error) ||
+                memory, compute_buffers, alpha_textures, indirect_surface_pass, indexing_properties, VK_NULL_HANDLE, error) ||
             !indirect_frames.attach_output(device, vkGetDeviceProcAddr, { indirect_image }, { indirect_image_view }, VK_NULL_HANDLE, error) ||
             !indirect_surface_readback.initialize(device, sizeof(RaySurface), VK_BUFFER_USAGE_TRANSFER_DST_BIT, coherent, memory, vk.buffers, error) ||
             !indirect_sun_readback.initialize(device, sizeof(RayQueryInput), VK_BUFFER_USAGE_TRANSFER_DST_BIT, coherent, memory, vk.buffers, error) ||
@@ -1140,14 +1147,17 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device, VkQ
             !bump_query_pass.initialize(device, vkGetDeviceProcAddr, 1, VK_NULL_HANDLE, alpha_textures, error, rhi))
             break;
         const auto& ray_limits = properties.properties.limits;
-        const uint64_t path_trace_sampled_descriptors = uint64_t(alpha_textures.capacity()) + std::min(8u, alpha_textures.capacity()) + 1u;
-        const bool path_trace_limits_supported = ray_limits.maxPerStageDescriptorStorageBuffers >= 10 &&
-            ray_limits.maxDescriptorSetStorageBuffers >= 10 &&
+        const uint64_t sampled = uint64_t(material_textures.capacity()) + std::min(8u, alpha_textures.capacity()) + 1u;
+        const bool path_trace_limits_supported = ray_limits.maxPerStageDescriptorStorageBuffers >= 9 &&
+            ray_limits.maxDescriptorSetStorageBuffers >= 9 &&
             ray_limits.maxBoundDescriptorSets >= 3 &&
-            path_trace_sampled_descriptors <= ray_limits.maxPerStageDescriptorSampledImages &&
-            path_trace_sampled_descriptors <= ray_limits.maxDescriptorSetSampledImages &&
-            path_trace_sampled_descriptors <= ray_limits.maxPerStageDescriptorSamplers &&
-            path_trace_sampled_descriptors <= ray_limits.maxDescriptorSetSamplers &&
+            indexing_properties.maxPerStageDescriptorUpdateAfterBindStorageBuffers >= 9 &&
+            indexing_properties.maxDescriptorSetUpdateAfterBindStorageBuffers >= 9 &&
+            sampled <= indexing_properties.maxPerStageDescriptorUpdateAfterBindSampledImages &&
+            sampled <= indexing_properties.maxDescriptorSetUpdateAfterBindSampledImages &&
+            sampled <= indexing_properties.maxPerStageDescriptorUpdateAfterBindSamplers &&
+            sampled <= indexing_properties.maxDescriptorSetUpdateAfterBindSamplers &&
+            sampled + 10 <= indexing_properties.maxPerStageUpdateAfterBindResources &&
             sizeof(ReferencePathTraceHistoryCell) <= ray_limits.maxStorageBufferRange;
         if (path_trace_limits_supported && !indirect_frames.reference_path_trace_enabled())
         {
@@ -1617,6 +1627,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device, VkQ
         }
         if (indirect_surface.position_valid[3] != 1.f ||
             indirect_surface.material_id != 22 ||
+            indirect_surface.texture_slot != 2 ||
             std::abs(indirect_surface.position_valid[2] - 1.f) > .001f ||
             std::abs(indirect_surface.albedo[0] - 128.f / 255.f) > .001f)
         {
@@ -1697,7 +1708,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device, VkQ
             std::abs(surface_result[0].normal[1] - 1.f / 255.f) > .001f ||
             std::abs(surface_result[0].geometric_normal[2] + 1.f) > .001f ||
             surface_result[0].material_id != 22 ||
-            surface_result[0].texture_slot != 1 ||
+            surface_result[0].texture_slot != 2 ||
             std::abs(surface_result[0].albedo[0] - 128.f / 255.f) > .001f ||
             std::abs(surface_result[0].pbr[0] - 128.f / 255.f) > .001f ||
             std::abs(surface_result[0].pbr[1] - 128.f / 255.f) > .001f ||
@@ -2664,6 +2675,7 @@ static bool build_triangle_scene(VkPhysicalDevice physical, VkDevice device, VkQ
     background_pass.destroy();
     generated_ray.destroy();
     background_ray.destroy();
+    material_textures.destroy();
     alpha_textures.destroy();
     if (alpha_sampler)
         vkDestroySampler(device, alpha_sampler, nullptr);

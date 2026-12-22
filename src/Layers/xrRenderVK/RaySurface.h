@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <vulkan/vulkan.h>
 #include "xrCommon/xr_string.h"
-#include <vector>
 
 #include "RayQueryBatch.h"
 
@@ -27,7 +26,8 @@ struct RaySurface
 
 static_assert(sizeof(RaySurface) == 96);
 
-// Descriptor slots may only be reused after the corresponding frame fence.
+// The material table outlives the pass. Reuse descriptor slots only after
+// the corresponding frame fence signals.
 class RaySurfacePass
 {
 public:
@@ -44,12 +44,12 @@ public:
         nvrhi::IDevice* rhi = nullptr);
     bool record(VkCommandBuffer command, uint32_t frame_slot, const LevelRayScene& scene, const BufferResource& rays, const BufferResource& hits,
         const BufferResource& surfaces, uint32_t count, xr_string& error) const;
+    const BindlessTextureTable* material_textures() const { return m_material_textures; }
     void destroy();
 
 private:
     VkDeviceSize m_max_storage_range{};
-    TableBinding m_texture_set{};
-    uint32_t m_texture_capacity{};
+    const BindlessTextureTable* m_material_textures{};
     FrameKernel m_kernel;
     StreamingBindings m_sets;
     PFN_vkCmdPipelineBarrier m_barrier{};

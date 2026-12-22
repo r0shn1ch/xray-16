@@ -3793,8 +3793,8 @@ bool VulkanGameDevice::prepare_indirect_frames(RaySurfacePass& surfaces, Bindles
     while (extent.width && extent.height)
     {
         if (m_indirect_frames.initialize(m_window.device(), m_window.device_proc(), extent, depth, normal, m_targets.sampler(), physical.properties,
-                physical.memory, m_buffer_upload.buffer, alpha_textures, m_pipeline_cache.handle(), error, depth_images, normal_images, albedo, surface,
-                albedo_images, surface_images, &m_targets.image_sharing(), m_targets.depth_only()))
+                physical.memory, m_buffer_upload.buffer, alpha_textures, surfaces, m_ray_device.indexing, m_pipeline_cache.handle(), error, depth_images,
+                normal_images, albedo, surface, albedo_images, surface_images, &m_targets.image_sharing(), m_targets.depth_only()))
         {
             if (m_indirect_frames.prepare_output(physical.handle, m_window.device(), m_window.device_proc(), m_frame_dispatch, frame.image_pool(),
                     m_pipeline_cache.handle(), error))

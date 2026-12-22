@@ -43,8 +43,7 @@ bool RaySurfacePass::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, ui
         return false;
     }
     m_max_storage_range = limits.maxStorageBufferRange;
-    m_texture_set = textures.binding();
-    m_texture_capacity = textures.capacity();
+    m_material_textures = &textures;
     m_barrier = procedure<PFN_vkCmdPipelineBarrier>(device, get, "vkCmdPipelineBarrier");
     const auto fail = [&](const char* message)
     {
@@ -108,8 +107,8 @@ bool RaySurfacePass::record(VkCommandBuffer command, uint32_t frame_slot, const 
     const auto binding = m_sets.update(frame_slot, infos);
     const uint32_t groups = static_cast<uint32_t>((uint64_t(count) + 63) / 64);
     const uint32_t groups_x = groups < 65535u ? groups : 65535u;
-    const uint32_t constants[]{ count, groups_x, m_texture_capacity };
-    m_kernel.record(command, binding, constants, groups_x, (groups + groups_x - 1) / groups_x, true, m_texture_set);
+    const uint32_t constants[]{ count, groups_x, m_material_textures->capacity() };
+    m_kernel.record(command, binding, constants, groups_x, (groups + groups_x - 1) / groups_x, true, m_material_textures->binding());
     VkMemoryBarrier barrier{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
     barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
     barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_HOST_READ_BIT;
@@ -125,7 +124,6 @@ void RaySurfacePass::destroy()
 
     m_sets.clear();
     m_max_storage_range = 0;
-    m_texture_set = VK_NULL_HANDLE;
-    m_texture_capacity = 0;
+    m_material_textures = nullptr;
 }
 } // namespace xray::render::vulkan

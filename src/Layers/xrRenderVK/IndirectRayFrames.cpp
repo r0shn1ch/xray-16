@@ -96,7 +96,8 @@ uint32_t world_cache_signature(const LevelRayScene& scene, const float* sun_dire
 
 bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, const xr_vector<VkImageView>& depth,
     const xr_vector<VkImageView>& normal, VkSampler sampler, const VkPhysicalDeviceProperties& properties, const VkPhysicalDeviceMemoryProperties& memory,
-    const BufferResourceDispatch& buffers, const BindlessTextureTable& alpha_textures, VkPipelineCache cache, xr_string& error,
+    const BufferResourceDispatch& buffers, const BindlessTextureTable& alpha_textures, const RaySurfacePass& surfaces,
+    const VkPhysicalDeviceDescriptorIndexingProperties& indexing, VkPipelineCache cache, xr_string& error,
     const xr_vector<VkImage>& depth_images, const xr_vector<VkImage>& normal_images, const xr_vector<VkImageView>& albedo_views,
     const xr_vector<VkImageView>& surface_views, const xr_vector<VkImage>& albedo_images, const xr_vector<VkImage>& surface_images,
     const FrameImageSharing* sharing, bool reconstruct_normals)
@@ -106,9 +107,11 @@ bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
     const uint64_t groups = (pixels + 63) / 64;
     const uint64_t groups_x = groups < 65535 ? groups : 65535;
     const uint64_t groups_y = groups_x ? (groups + groups_x - 1) / groups_x : 0;
+    const auto* materials = surfaces.material_textures();
     if (!device ||
         !get ||
         !sampler ||
+        !materials ||
         !pixels ||
         pixels > UINT32_MAX ||
         depth.empty() ||
@@ -189,7 +192,7 @@ bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
         return false;
     }
     m_extent = extent;
-    m_alpha_texture_capacity = alpha_textures.capacity();
+    m_material_texture_capacity = materials->capacity();
     m_depth_images.assign(depth_images.begin(), depth_images.end());
     m_normal_images.assign(normal_images.begin(), normal_images.end());
     m_normal_views.assign(normal.begin(), normal.end());
@@ -241,14 +244,20 @@ bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
             return false;
         }
     const uint32_t projection_capacity = std::min(8u, alpha_textures.capacity());
-    const uint64_t path_trace_sampled_descriptors = uint64_t(alpha_textures.capacity()) + projection_capacity + 1u;
-    m_path_trace_enabled = properties.limits.maxPerStageDescriptorStorageBuffers >= 10 &&
-        properties.limits.maxDescriptorSetStorageBuffers >= 10 &&
+    // Secondary hits use the same material indices as surface reconstruction.
+    // The compact alpha table only describes cutouts for visibility queries.
+    const uint64_t sampled = uint64_t(materials->capacity()) + projection_capacity + 1u;
+    constexpr uint32_t storage_buffers = 9;
+    m_path_trace_enabled = properties.limits.maxPerStageDescriptorStorageBuffers >= storage_buffers &&
+        properties.limits.maxDescriptorSetStorageBuffers >= storage_buffers &&
         properties.limits.maxBoundDescriptorSets >= 3 &&
-        path_trace_sampled_descriptors <= properties.limits.maxPerStageDescriptorSampledImages &&
-        path_trace_sampled_descriptors <= properties.limits.maxDescriptorSetSampledImages &&
-        path_trace_sampled_descriptors <= properties.limits.maxPerStageDescriptorSamplers &&
-        path_trace_sampled_descriptors <= properties.limits.maxDescriptorSetSamplers &&
+        indexing.maxPerStageDescriptorUpdateAfterBindStorageBuffers >= storage_buffers &&
+        indexing.maxDescriptorSetUpdateAfterBindStorageBuffers >= storage_buffers &&
+        sampled <= indexing.maxPerStageDescriptorUpdateAfterBindSampledImages &&
+        sampled <= indexing.maxDescriptorSetUpdateAfterBindSampledImages &&
+        sampled <= indexing.maxPerStageDescriptorUpdateAfterBindSamplers &&
+        sampled <= indexing.maxDescriptorSetUpdateAfterBindSamplers &&
+        sampled + storage_buffers + 1u <= indexing.maxPerStageUpdateAfterBindResources &&
         pixels <= properties.limits.maxStorageBufferRange / sizeof(ReferencePathTraceHistoryCell);
     if (m_path_trace_enabled)
     {
@@ -339,7 +348,7 @@ bool IndirectRayFrames::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
         m_projection_tables.push_back(std::move(table));
     }
     if (m_path_trace_enabled &&
-        !m_reference_path_trace_pass.initialize(device, get, FrameContext::FRAMES_IN_FLIGHT, properties.limits.maxStorageBufferRange, cache, alpha_textures,
+        !m_reference_path_trace_pass.initialize(device, get, FrameContext::FRAMES_IN_FLIGHT, properties.limits.maxStorageBufferRange, cache, *materials,
             m_projection_tables.empty() ? VK_NULL_HANDLE : m_projection_tables[0]->layout(), error, m_compute_device))
     {
         m_reference_path_trace_pass.destroy();
@@ -803,7 +812,7 @@ bool IndirectRayFrames::record(const FrameRecordingContext& frame, const LevelRa
     std::memcpy(path_trace_parameters.sun_color, sun_color, sizeof(float) * 3);
     path_trace_parameters.dimensions[0] = count;
     path_trace_parameters.dimensions[1] = parameters.groups_x;
-    path_trace_parameters.dimensions[2] = m_alpha_texture_capacity;
+    path_trace_parameters.dimensions[2] = m_material_texture_capacity;
     path_trace_parameters.dimensions[3] = seed;
     path_trace_parameters.control[0] = 2;
     path_trace_parameters.control[1] = path_trace_history_valid ? (motion_has_previous_depth ? 3u : 1u) : 0u;
@@ -1000,7 +1009,7 @@ void IndirectRayFrames::destroy()
     m_path_trace_enabled = false;
     m_path_trace_history_reused = false;
     m_reservoir_history_index = m_reservoir_output_index = 0;
-    m_alpha_texture_capacity = 0;
+    m_material_texture_capacity = 0;
     m_reservoir_history_valid = false;
     m_sharing = {};
     m_world_cache_clear_pending = true;

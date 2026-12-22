@@ -43,8 +43,8 @@ struct RestirGIReservoir
 
 static_assert(sizeof(RestirGIReservoir) == 48);
 
-// Per-swapchain-image indirect-ray resources. Input views and the alpha texture
-// table outlive this object. Destroy or rebuild only after GPU work is idle.
+// Input views and both material tables outlive the indirect frames.
+// Destroy or rebuild only after GPU work is idle.
 class IndirectRayFrames
 {
 public:
@@ -58,7 +58,8 @@ public:
     IndirectRayFrames& operator=(const IndirectRayFrames&) = delete;
     bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, const xr_vector<VkImageView>& depth, const xr_vector<VkImageView>& normal,
         VkSampler sampler, const VkPhysicalDeviceProperties& properties, const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers,
-        const BindlessTextureTable& alpha_textures, VkPipelineCache cache, xr_string& error, const xr_vector<VkImage>& depth_images = {},
+        const BindlessTextureTable& alpha_textures, const RaySurfacePass& surfaces, const VkPhysicalDeviceDescriptorIndexingProperties& indexing,
+        VkPipelineCache cache, xr_string& error, const xr_vector<VkImage>& depth_images = {},
         const xr_vector<VkImage>& normal_images = {}, const xr_vector<VkImageView>& albedo_views = {}, const xr_vector<VkImageView>& surface_views = {},
         const xr_vector<VkImage>& albedo_images = {}, const xr_vector<VkImage>& surface_images = {}, const FrameImageSharing* sharing = nullptr,
         bool reconstruct_normals = false);
@@ -175,7 +176,7 @@ private:
     bool m_path_trace_history_reused{};
     uint32_t m_reservoir_history_index{};
     uint32_t m_reservoir_output_index{};
-    uint32_t m_alpha_texture_capacity{};
+    uint32_t m_material_texture_capacity{};
     bool m_reservoir_history_valid{};
     xr_vector<xr_unique_ptr<BindlessTextureTable>> m_projection_tables;
     RayVisibilityPass m_image_resolve;

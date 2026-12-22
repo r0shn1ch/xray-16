@@ -271,7 +271,7 @@ bool candidate_visible(rayQueryEXT query)
         return true;
     uint flat_geometry = batch.first_geometry + geometry_index;
     GeometryInfo geometry = geometries[flat_geometry];
-    if (geometry.alpha_cutoff <= 0.0 || geometry.texture_slot >= parameters.dimensions.z) return true;
+    if (geometry.alpha_cutoff <= 0.0 || geometry.diffuse_texture_slot >= parameters.dimensions.z) return true;
     if (geometry.vertex_stride < 32u || geometry.vertex_stride % 4u != 0u) return true;
     uint primitive = rayQueryGetIntersectionPrimitiveIndexEXT(query, false);
     IndexBuffer indices = IndexBuffer(geometry.indices);
@@ -333,7 +333,7 @@ bool candidate_visible(rayQueryEXT query)
                 geometry.parallax_height, distance_to_camera);
         }
     }
-    return textureLod(material_textures[nonuniformEXT(geometry.texture_slot)], uv, 0.0).a >= geometry.alpha_cutoff;
+    return textureLod(material_textures[nonuniformEXT(geometry.diffuse_texture_slot)], uv, 0.0).a >= geometry.alpha_cutoff;
 }
 
 bool trace_scene(vec3 origin, vec3 direction, float max_distance, uint flags, out Hit hit)
