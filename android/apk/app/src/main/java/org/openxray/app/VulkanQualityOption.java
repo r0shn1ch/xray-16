@@ -3,10 +3,17 @@ package org.openxray.app;
 import android.content.Context;
 
 import java.util.Map;
-import java.util.Locale;
 
 enum VulkanQualityOption {
     RENDER_PATH("render-path", "r_vk_forward_plus", R.string.render_path, R.string.render_path_help, Impact.HIGH, range(0, 1, 1)),
+    DETAIL_SHADOW_RADIUS("detail-shadow-radius", "r_vk_detail_shadow_radius", R.string.detail_shadow_radius, R.string.detail_shadow_radius_help, Impact.MEDIUM, range(0, 80, 10)),
+    DOF("dof", "r2_dof_enable", R.string.dof, R.string.dof_help, Impact.HIGH, range(0, 1, 1)),
+    BLOOM("bloom", "r_vk_bloom_intensity", R.string.bloom, R.string.bloom_help, Impact.MEDIUM, range(0, 100, 10)),
+    MOTION_BLUR("motion-blur", "r_vk_motion_blur", R.string.motion_blur, R.string.motion_blur_help, Impact.HIGH, range(0, 100, 10)),
+    UPSCALER("upscaler", "r_vk_upscaler", R.string.upscaler, R.string.upscaler_help, Impact.HIGH, range(0, 3, 1)),
+    RAY_SHADOWS("ray-shadows", "r_vk_ray_shadows", R.string.ray_shadows, R.string.ray_shadows_help, Impact.HIGH, range(0, 1, 1)),
+    RTGI("rtgi", "r_vk_rtgi_strength", R.string.rtgi, R.string.rtgi_help, Impact.HIGH, range(0, 100, 10)),
+    HDR10("hdr10", "r_vk_hdr10", R.string.hdr10, R.string.hdr10_help, Impact.VARIABLE, range(0, 1, 1)),
     SUN_SHADOWS("sun-shadows", "r_vk_sun_shadows", R.string.sun_shadows, R.string.sun_shadows_help, Impact.HIGH, range(0, 1, 1)),
     POINT_SHADOWS("point-shadows", "r_vk_point_shadows", R.string.point_shadows, R.string.point_shadows_help, Impact.VARIABLE, range(0, 2, 1)),
     SPOT_SHADOWS("spot-shadows", "r_vk_spot_shadows", R.string.spot_shadows, R.string.spot_shadows_help, Impact.VARIABLE, range(0, 4, 1)),
@@ -44,6 +51,8 @@ enum VulkanQualityOption {
         }
     }
 
+    private static final String[] UPSCALERS = {"Bilinear", "Cubic", "Temporal", "FSR 3.1"};
+    static final int FSR = UPSCALERS.length - 1;
     private static final String[] AO_LEVELS = {"Auto", "Low", "Medium", "High", "Ultra"};
     final String key;
     final String command;
@@ -70,13 +79,11 @@ enum VulkanQualityOption {
 
     String preference() { return "vulkan_quality_" + key; }
 
-    boolean supportsInheritedValues() { return this != WATER_WAVES && this != RENDER_PATH; }
+    boolean supportsInheritedValues() { return this != RENDER_PATH; }
 
     int selection(int value) {
-        if (this == RENDER_PATH)
-            return value == 1 ? 1 : 0;
         if (!supportsInheritedValues())
-            return value == 0 ? 0 : 1;
+            return value == 1 ? 1 : 0;
         if (value == GAME)
             return 0;
         for (int index = 0; index < values.length; ++index)
@@ -104,54 +111,49 @@ enum VulkanQualityOption {
         return result;
     }
 
-    String savedLabel(Context context, Map<String, String> values) {
-        String saved = values.get(command);
+    private boolean percentage() {
+        return this == OCCLUSION || this == VIEW_DISTANCE || this == BLOOM || this == MOTION_BLUR || this == RTGI;
+    }
+
+    private int savedValue(String saved) {
         if (saved == null)
-            return null;
-        switch (this) {
-            case ANTIALIASING:
-            case AO_QUALITY:
-                for (int value : this.values) {
-                    if (consoleValue(value).equalsIgnoreCase(saved))
-                        return label(context, value);
-                }
-                return null;
-            case GRASS:
-            case POINT_SHADOWS:
-            case SPOT_SHADOWS:
-            case ANISOTROPY:
-            case OCCLUSION:
-            case VIEW_DISTANCE:
-                try {
-                    float numeric = Float.parseFloat(saved);
-                    if (this == OCCLUSION || this == VIEW_DISTANCE)
-                        numeric *= 100;
-                    int rounded = Math.round(numeric);
-                    return Float.isFinite(numeric) && rounded >= this.values[0]
-                            && rounded <= this.values[this.values.length - 1] ? label(context, rounded) : null;
-                } catch (NumberFormatException ignored) {
-                    return null;
-                }
-            default:
-                switch (saved.toLowerCase(Locale.ROOT)) {
-                    case "on":
-                    case "1":
-                        return label(context, 1);
-                    case "off":
-                    case "0":
-                        return label(context, 0);
-                    default:
-                        return null;
-                }
+            return GAME;
+        for (int value : values)
+            if (consoleValue(value).equalsIgnoreCase(saved))
+                return value;
+        if (this == DOF || this == VOLUMETRIC || this == RAY_SHADOWS) {
+            if ("0".equals(saved)) return 0;
+            if ("1".equals(saved)) return 1;
         }
+        if (percentage() || this == GRASS || this == DETAIL_SHADOW_RADIUS) {
+            if (!saved.matches("[0-9]+(?:[.][0-9]*)?"))
+                return GAME;
+            float numeric = Float.parseFloat(saved);
+            if (percentage())
+                numeric *= 100;
+            else if (saved.contains("."))
+                return GAME;
+            if (numeric >= values[0] && numeric <= values[values.length - 1])
+                return Math.round(numeric);
+        }
+        return GAME;
+    }
+
+    String savedLabel(Context context, Map<String, String> values) {
+        int value = savedValue(values.get(command));
+        return value == GAME ? null : label(context, value);
     }
 
     private String label(Context context, int value) {
         switch (this) {
             case RENDER_PATH:
                 return value == 0 ? "Deferred" : "Forward+";
+            case DETAIL_SHADOW_RADIUS:
             case GRASS:
                 return value == 0 ? context.getString(R.string.option_off) : context.getString(R.string.metres, value);
+            case BLOOM:
+            case MOTION_BLUR:
+            case RTGI:
             case OCCLUSION:
                 return value == 0 ? context.getString(R.string.option_off) : context.getString(R.string.percent, value);
             case VIEW_DISTANCE:
@@ -161,6 +163,8 @@ enum VulkanQualityOption {
                 return value == 0 ? context.getString(R.string.option_off) : Integer.toString(value);
             case ANISOTROPY:
                 return value == 1 ? context.getString(R.string.option_off) : value + "×";
+            case UPSCALER:
+                return context.getResources().getStringArray(R.array.upscale_modes)[value];
             case ANTIALIASING:
                 return value == 0 ? context.getString(R.string.option_off) : consoleValue(value);
             case AO_QUALITY:
@@ -172,11 +176,17 @@ enum VulkanQualityOption {
 
     String consoleValue(int value) {
         switch (this) {
+            case BLOOM:
+            case MOTION_BLUR:
+            case RTGI:
             case OCCLUSION:
             case VIEW_DISTANCE: return Float.toString(value / 100f);
+            case UPSCALER: return UPSCALERS[value];
             case AO_QUALITY: return AO_LEVELS[value];
             case ANTIALIASING: return value == 0 ? "off" : value == 1 ? "FXAA" : "TAA";
             case RENDER_PATH:
+            case HDR10:
+            case DETAIL_SHADOW_RADIUS:
             case GRASS:
             case ANISOTROPY:
             case POINT_SHADOWS:
@@ -187,17 +197,6 @@ enum VulkanQualityOption {
     }
 
     boolean canRestoreAfterPreset(String saved) {
-        if (saved == null)
-            return false;
-        if (this == ANTIALIASING)
-            return "off".equalsIgnoreCase(saved) || "FXAA".equalsIgnoreCase(saved) || "TAA".equalsIgnoreCase(saved);
-        if (this == OCCLUSION)
-            return saved.matches("[0-9]+(?:[.][0-9]*)?");
-        if (this == SUN_SHADOWS || this == VOLUMETRIC)
-            return "on".equalsIgnoreCase(saved) || "off".equalsIgnoreCase(saved);
-        if (this == VIEW_DISTANCE)
-            return saved.matches("[0-9]+(?:\\.[0-9]*)?");
-        return (this == GRASS || this == ANISOTROPY || this == POINT_SHADOWS || this == SPOT_SHADOWS)
-                && saved.matches("[0-9]+");
+        return savedValue(saved) != GAME;
     }
 }

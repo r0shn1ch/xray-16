@@ -43,12 +43,11 @@ final class LauncherGameConfig {
             text.append("cfg_load ").append(base).append('\n');
         if (!preset.isEmpty())
             text.append("_preset ").append(preset).append('\n');
-        for (Map.Entry<VulkanQualityOption, Integer> entry : settings.entrySet()) {
-            VulkanQualityOption option = entry.getKey();
-            int value = entry.getValue();
+        boolean generation = Integer.valueOf(1).equals(settings.get(VulkanQualityOption.FRAME_GENERATION));
+        for (VulkanQualityOption option : VulkanQualityOption.values()) {
+            int value = option == VulkanQualityOption.UPSCALER && generation ? VulkanQualityOption.FSR
+                    : settings.getOrDefault(option, VulkanQualityOption.PRESET);
             if (value >= 0) {
-                if (option == VulkanQualityOption.FRAME_GENERATION && value == 1)
-                    text.append("r_vk_upscaler FSR 3.1\n");
                 text.append(option.command).append(' ').append(option.consoleValue(value)).append('\n');
             } else if (value == VulkanQualityOption.GAME && !preset.isEmpty()) {
                 String savedValue = savedOptions.get(option.command);

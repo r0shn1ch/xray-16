@@ -38,10 +38,17 @@ class AndroidMenuContractTest(unittest.TestCase):
         self.assertIn('return setting < 0 ? g_antialiasing : uint32_t(setting);', settings)
         self.assertIn('pass->set_constants(frame_postprocess)', device)
         self.assertIn("not (android_launcher_controls_display and android_launcher_controls_display())", script)
-        self.assertIn('xml:HasNode(combo) and get_console():get_string("r_vk_" .. name)', script)
-        display = {"r_vk_upscaler", "r_vk_render_scale"}
+        self.assertIn('xml:HasNode(path)', script)
+        self.assertIn('get_console():get_string("r_vk_" .. name)', script)
+        display = {"r_vk_upscaler", "r_vk_render_scale", "r_vk_forward_plus", "r_vk_frame_generation",
+                   "r_vk_aa", "r_vk_hdr10", "r_vk_sun_shadows", "r_vk_point_shadows", "r_vk_spot_shadows",
+                   "r_vk_water_waves", "r_vk_detail_shadow_radius", "r_vk_bloom_intensity", "r_vk_motion_blur",
+                   "r_vk_ray_shadows", "r_vk_rtgi_strength"}
         display_layouts = 0
-        self.assertNotIn("video_adv:track_vk_", script)
+        for language in (ROOT / "res/gamedata/configs/text").glob("*/openxray.xml"):
+            labels = language.read_bytes().decode("latin1")
+            for command in display:
+                self.assertEqual(labels.count(f'id="st_{command[2:]}"'), 1, (language, command))
         layouts = list((ROOT / "res/gamedata/configs/ui").rglob("ui_mm_opt*.xml"))
         found = 0
         for path in layouts:
@@ -53,7 +60,9 @@ class AndroidMenuContractTest(unittest.TestCase):
             if entries:
                 self.assertEqual(entries, display)
                 for command in entries:
-                    self.assertIn(f'<combo_{command[2:]} ', text)
+                    self.assertRegex(text, rf"<(?:combo|track|check)_{command[2:]} ")
+                    self.assertEqual(text.count(f'entry="{command}"'), 1)
+                    self.assertIn(f'"{command[5:]}"', script)
                     self.assertIn(f'<cap_{command[2:]} ', text)
                     self.assertIn(f'"{command}"', module)
                 display_layouts += 1
@@ -65,7 +74,7 @@ class AndroidMenuContractTest(unittest.TestCase):
                 self.assertIn(f'"{name}"', module)
             found += 1
         self.assertGreaterEqual(found, 4)
-        self.assertGreaterEqual(display_layouts, 2)
+        self.assertEqual(display_layouts, found)
 
     def test_android_window_and_overlay_preferences(self):
         activity = (JAVA / "XRayActivity.java").read_text()
@@ -103,9 +112,9 @@ class AndroidMenuContractTest(unittest.TestCase):
         module = (ENGINE / "VulkanRendererModule.cpp").read_text()
         self.assertNotIn("WATER_REFLECTIONS", options)
         self.assertNotIn("r_vk_water_reflections", module)
-        # setGameValue replaces the first choice, which is a real mode for water.
+        # A fresh launcher must let the selected preset control ripples.
         refresh = launcher.split("void refreshSavedGraphics()", 1)[1].split("private void", 1)[0]
-        self.assertIn('return this != WATER_WAVES && this != RENDER_PATH;', options)
+        self.assertIn('return this != RENDER_PATH;', options)
         self.assertIn('VulkanQualityOption.WATER_WAVES', launcher)
         self.assertIn('WATER_WAVES("water-waves", "r_vk_water_waves"', options)
         self.assertIn('CCC_Token water_waves("r_vk_water_waves", &g_water_waves_enabled, OFF_ON_TOKENS)', module)
@@ -208,15 +217,12 @@ class AndroidMenuContractTest(unittest.TestCase):
         self.assertIsNotNone(spacing)
         self.assertEqual([float(item.strip().rstrip('f')) for item in spacing.group(1).split(',')],
                          [1.0, .75, .5, .375, .25])
-        self.assertIn("g_detail_spacing = PRESET_DETAIL_SPACING[g_quality_preset]", settings)
-        for assignment in (
-            "g_detail_radius = quality.detail_distance",
-            "g_detail_update_cells = quality.detail_updates",
-            "g_point_shadow_budget = quality.point_shadows",
-            "g_spot_shadow_budget = quality.spot_shadows",
-            "g_texture_anisotropy = PRESET_ANISOTROPY[g_quality_preset]",
-        ):
-            self.assertIn(assignment, settings)
+        self.assertIn("visit_vulkan_quality(preset", module)
+        self.assertIn("visit_vulkan_quality(g_quality_preset", settings)
+        self.assertIn('FS.r_open("$game_config$", file)', module)
+        for option in ("r__detail_density", "r__detail_radius", "r_vk_detail_update_cells", "r_vk_point_shadows",
+                       "r_vk_spot_shadows", "r__tf_aniso", "r2_dof_enable", "r2_detail_bump", "r3_volumetric_smoke"):
+            self.assertIn(f'apply("{option}",', settings)
         self.assertIn("unsigned texture_limit", policy)
         self.assertIn("texture-limit=%u", module)
         self.assertIn("detail-spacing=%.3f", module)
@@ -231,33 +237,38 @@ class AndroidMenuContractTest(unittest.TestCase):
         if not interpreter:
             self.skipTest("minilua is not built")
         source = (ROOT / "res/gamedata/scripts/ui_mm_opt_main.script").read_text()
-        start = source.index("function options_dialog:OnPresetChanged()")
+        start = source.index("local fsr_upscaler")
         end = source.index("function options_dialog:OnBtnDefGraph()", start)
-        harness = """options_dialog={}
-function COptionsManager() return {SetCurrentValues=function() end} end
-local enabled=true
-function get_console() return {get_string=function() if enabled then return 'FXAA' end end} end
-local function track() return {SetIValue=function(self,v) self.value=v end, SetFValue=function(self,v) self.value=v end} end
+        harness = """options_dialog = {}
+local selected, preview, fallback = 0, nil, false
+local manager = {
+    PreviewPreset = function(self, name, id)
+        assert(name == '_preset')
+        preview = id
+        return true
+    end,
+    SetCurrentValues = function(self, group) assert(group == 'mm_opt_video_adv'); fallback = true end
+}
+function COptionsManager() return manager end
+local function combo(value)
+    return {value=value, CurrentID=function(self) return self.value end,
+            SetCurrentID=function(self, v) self.value = v end}
+end
 """ + source[start:end] + """
-local selected=0
-local d={combo_renderer={CurrentID=function() return 7 end},combo_preset={CurrentID=function() return selected end},vk_aniso_track=track(),vk_density_track=track(),vk_radius_track=track()}
-local a={2,4,8,16,16}; local b={1,0.75,0.5,0.375,0.25}; local c={0,20,40,60,80}
-for i=1,5 do selected=i-1; options_dialog.OnPresetChanged(d); assert(d.vk_aniso_track.value==a[i] and d.vk_density_track.value==b[i] and d.vk_radius_track.value==c[i]) end
-enabled=false; selected=0; options_dialog.OnPresetChanged(d); assert(d.vk_radius_track.value==80)
-"""
-        accept_start = source.index("function options_dialog:OnBtnAccept()")
-        accept_end = source.index("function options_dialog:OnBtnCancel()", accept_start)
-        harness += source[accept_start:accept_end] + """
-local saved={}
-function COptionsManager() return {SaveValues=function(self,group) if group=='mm_opt_video_preset' then saved.radius=60 end end, NeedVidRestart=function() return false end, OptionsPostAccept=function() end} end
-function get_console() return {get_string=function() return 'FXAA' end, execute=function() end} end
-d.vk_aniso_track.SaveOptValue=function(self) saved.aniso=self.value end
-d.vk_density_track.SaveOptValue=function(self) saved.density=self.value end
-d.vk_radius_track.SaveOptValue=function(self) saved.radius=self.value end
-d.OnApplyChanges=function() end
-d.vk_aniso_track.value=8; d.vk_density_track.value=0.5; d.vk_radius_track.value=40
-options_dialog.OnBtnAccept(d)
-assert(saved.aniso==8 and saved.density==0.5 and saved.radius==40)
+local d={combo_preset=combo(0), vk_generation=combo(1), vk_upscaler=combo(0), OnAOOptionChange=function() end}
+for id=0,4 do
+    d.combo_preset.value=id
+    options_dialog.OnPresetChanged(d)
+    assert(preview==id and not fallback)
+end
+manager.PreviewPreset=function() return false end
+options_dialog.OnPresetChanged(d)
+assert(fallback)
+options_dialog.OnGenerationChanged(d)
+assert(d.vk_upscaler.value==3)
+d.vk_upscaler.value=1
+options_dialog.OnUpscalerChanged(d)
+assert(d.vk_generation.value==0)
 """
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "preset.lua"
@@ -271,33 +282,17 @@ assert(saved.aniso==8 and saved.density==0.5 and saved.radius==40)
         self.assertIn("m_list_box.GetIdxByTAG(m_itoken_id)", combo)
         self.assertNotIn("m_list_box.SetSelectedText", combo)
 
-    def test_vulkan_preset_saves_displayed_sliders_after_preset(self):
+    def test_vulkan_preset_applies_manual_choices_after_preset(self):
         script = (ROOT / "res/gamedata/scripts/ui_mm_opt_main.script").read_text()
-        settings = (ENGINE / "VulkanSettings.h").read_text()
-        policy = (ENGINE / "RenderPolicy.h").read_text()
-        def values(pattern, source):
-            match = re.search(pattern, source, re.DOTALL)
-            self.assertIsNotNone(match)
-            return [float(value.strip().rstrip('f')) for value in match.group(1).split(',')]
-        for lua_name, cpp_name in (("anisotropy", "PRESET_ANISOTROPY"),
-                                   ("density", "PRESET_DETAIL_SPACING")):
-            self.assertEqual(values(rf'local {lua_name} = \{{([^}}]+)\}}', script),
-                             values(rf'{cpp_name}\[\]\{{([^}}]+)\}}', settings))
-        quality = re.search(r'RENDER_QUALITIES\s*\{\s*\{(.*?)\}\s*\}\s*;', policy, re.DOTALL)
-        self.assertIsNotNone(quality)
-        rows = [row.split(',') for row in re.findall(r'\{([^{}]+)\}', quality.group(1))]
-        self.assertEqual([len(row) for row in rows], [6] * 5)
-        radii = [float(row[1]) for row in rows]
-        self.assertEqual(values(r'local radius = \{([^}]+)\}', script), radii)
+        self.assertNotIn("local anisotropy =", script)
+        self.assertNotIn("vk_radius_track", script)
         apply = script[script.index("function options_dialog:OnBtnAccept()"):
                        script.index("function options_dialog:OnBtnCancel()")]
         preset = apply.index('opt:SaveValues("mm_opt_video_preset")')
         advanced = apply.index('opt:SaveValues("mm_opt_video_adv")')
         config = apply.index('console:execute("cfg_save")')
-        for track in ("vk_aniso_track", "vk_density_track", "vk_radius_track"):
-            self.assertLess(preset, advanced)
-            self.assertLess(advanced, apply.index(f"self.{track}:SaveOptValue()"))
-            self.assertLess(apply.index(f"self.{track}:SaveOptValue()"), config)
+        self.assertLess(preset, advanced)
+        self.assertLess(advanced, config)
 
 
 if __name__ == "__main__":

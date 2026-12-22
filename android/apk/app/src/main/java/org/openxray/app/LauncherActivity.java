@@ -428,14 +428,27 @@ public final class LauncherActivity extends Activity {
 
         addVulkanSettings(content, R.string.lighting_settings,
                 VulkanQualityOption.SUN_SHADOWS, VulkanQualityOption.POINT_SHADOWS, VulkanQualityOption.SPOT_SHADOWS,
-                VulkanQualityOption.OCCLUSION, VulkanQualityOption.AO_QUALITY, VulkanQualityOption.VOLUMETRIC);
+                VulkanQualityOption.DETAIL_SHADOW_RADIUS, VulkanQualityOption.OCCLUSION, VulkanQualityOption.AO_QUALITY,
+                VulkanQualityOption.VOLUMETRIC, VulkanQualityOption.RAY_SHADOWS, VulkanQualityOption.RTGI);
         addVulkanSettings(content, R.string.image_settings,
                 VulkanQualityOption.VIEW_DISTANCE, VulkanQualityOption.GRASS,
-                VulkanQualityOption.WATER_WAVES,
-                VulkanQualityOption.ANTIALIASING, VulkanQualityOption.ANISOTROPY);
+                VulkanQualityOption.WATER_WAVES, VulkanQualityOption.DOF, VulkanQualityOption.BLOOM,
+                VulkanQualityOption.MOTION_BLUR, VulkanQualityOption.ANTIALIASING, VulkanQualityOption.ANISOTROPY,
+                VulkanQualityOption.HDR10);
         addVulkanSettings(content, R.string.optimization_settings,
-                VulkanQualityOption.RENDER_PATH,
+                VulkanQualityOption.RENDER_PATH, VulkanQualityOption.UPSCALER,
                 VulkanQualityOption.FRAME_GENERATION);
+        SettingChoice upscaler = vulkanQuality[VulkanQualityOption.UPSCALER.ordinal()];
+        SettingChoice generation = vulkanQuality[VulkanQualityOption.FRAME_GENERATION.ordinal()];
+        generation.onChoice = position -> {
+            if (VulkanQualityOption.FRAME_GENERATION.value(position) == 1)
+                upscaler.setSelection(VulkanQualityOption.UPSCALER.selection(VulkanQualityOption.FSR));
+        };
+        upscaler.onChoice = position -> {
+            if (VulkanQualityOption.UPSCALER.value(position) != VulkanQualityOption.FSR
+                    && VulkanQualityOption.FRAME_GENERATION.value(generation.getSelectedItemPosition()) == 1)
+                generation.setSelection(VulkanQualityOption.FRAME_GENERATION.selection(0));
+        };
 
         addSectionTitle(content, getResources().getStringArray(R.array.settings_sections)[3]);
         gamepadEnabled = makeCheckBox(getString(R.string.gamepad), getString(R.string.gamepad_help));
@@ -908,6 +921,9 @@ public final class LauncherActivity extends Activity {
                 fallback = preferences.getInt("vulkan_quality_local-shadows", fallback);
             vulkanQuality[option.ordinal()].setSelection(option.selection(preferences.getInt(option.preference(), fallback)));
         }
+        SettingChoice generation = vulkanQuality[VulkanQualityOption.FRAME_GENERATION.ordinal()];
+        if (VulkanQualityOption.FRAME_GENERATION.value(generation.getSelectedItemPosition()) == 1)
+            vulkanQuality[VulkanQualityOption.UPSCALER.ordinal()].setSelection(VulkanQualityOption.UPSCALER.selection(VulkanQualityOption.FSR));
         selectStoredResolution(preferences.getString(PREF_RENDER_RESOLUTION, "auto"));
         showFps.setChecked(preferences.getBoolean(PREF_SHOW_FPS, true));
         rotateLandscape.setChecked(preferences.getBoolean(PREF_ROTATE_LANDSCAPE, false));

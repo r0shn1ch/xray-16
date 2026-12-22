@@ -22,7 +22,7 @@ class AndroidLauncherConfigTest(unittest.TestCase):
             (root / "R.java").write_text(
                 "package org.openxray.app; class R { static class string {"
                 + "".join(f"static final int {name}={i};" for i, name in enumerate(strings))
-                + "} static class array { static final int ao_quality_levels=1; }}")
+                + "} static class array { static final int ao_quality_levels=1, upscale_modes=2; }}")
             (root / "Context.java").write_text("""
                 package android.content;
                 public class Context {
@@ -67,9 +67,25 @@ class AndroidLauncherConfigTest(unittest.TestCase):
                                 assert lines.get(lines.size()-1).equals(option.command+" "+option.consoleValue(value));
                                 if (option == RENDER_PATH)
                                     assert lines.get(lines.size()-1).equals("r_vk_forward_plus " + i);
-                                assert lines.contains("r_vk_upscaler FSR 3.1") == (option == FRAME_GENERATION && value == 1);
+                                assert lines.contains("r_vk_upscaler FSR 3.1") == ((option == FRAME_GENERATION && value == 1)
+                                        || (option == UPSCALER && value == FSR));
                             }
                         }
+                        choices.clear();
+                        for (VulkanQualityOption option : values())
+                            if (option.supportsInheritedValues()) choices.put(option, PRESET);
+                        choices.put(RENDER_PATH, 1);
+                        choices.put(FRAME_GENERATION, 0);
+                        LauncherGameConfig.prepare(root.toFile(), 3, "Minimum", "", choices, base);
+                        assert Files.readAllLines(file).equals(Arrays.asList("cfg_load custom", "_preset Minimum",
+                                "r_vk_forward_plus 1", "r_vk_frame_generation off"));
+                        choices.put(UPSCALER, 1);
+                        choices.put(FRAME_GENERATION, 1);
+                        LauncherGameConfig.prepare(root.toFile(), 3, "Minimum", "", choices, base);
+                        assert Files.readAllLines(file).equals(Arrays.asList("cfg_load custom", "_preset Minimum",
+                                "r_vk_forward_plus 1", "r_vk_upscaler FSR 3.1", "r_vk_frame_generation on"));
+                        assert DOF.canRestoreAfterPreset("1") && DOF.canRestoreAfterPreset("off");
+                        assert !DOF.canRestoreAfterPreset("on;quit") && !BLOOM.canRestoreAfterPreset("NaN");
                         choices.clear();
                         choices.put(ANISOTROPY, GAME);
                         choices.put(GRASS, PRESET);
@@ -110,7 +126,7 @@ class AndroidLauncherConfigTest(unittest.TestCase):
                                             "r_vk_water_waves " + (waves == 1 ? "on" : "off"),
                                             "r_vk_ao_strength 0.7", "r_vk_ao_quality High", "r_vk_aa FXAA",
                                             "r__tf_aniso 8", "r2_volumetric_lights on"));
-                                    if (generation == 1) expected.add("r_vk_upscaler FSR 3.1");
+                                    if (generation == 1) expected.add(3, "r_vk_upscaler FSR 3.1");
                                     expected.add("r_vk_frame_generation " + (generation == 1 ? "on" : "off"));
                                     List<String> session = Files.readAllLines(file);
                                     assert session.equals(expected) : session;
