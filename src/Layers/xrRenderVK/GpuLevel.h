@@ -302,13 +302,13 @@ public:
     void destroy();
 
 private:
-    bool record_visual(size_t index, const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], GeometryPhase phase, float lod,
-        const LevelSphereFrustum* frustum, bool secondary_only, int priority_filter, const VisibilitySelection* visibility_selection,
-        ForwardDraws* capture = nullptr) const;
+    bool record_visual_node(size_t index, const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], GeometryPhase phase,
+        std::optional<float> root_lod, const LevelSphereFrustum* frustum, bool secondary_only, int priority_filter,
+        const VisibilitySelection* visibility_selection, ForwardDraws* capture = nullptr) const;
     bool record_mesh(size_t index, const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], GeometryPhase phase, float lod,
         SlideWindow window, bool allow_indirect, ForwardDraws* capture, VkBuffer filtered) const;
-    bool record_object_velocity_visual(size_t index, const FrameRecordingContext& frame, const ObjectVelocityPass& pass, const float (&current_mvp)[16],
-        const float (&previous_mvp)[16], float lod, bool mark_base_geometry, const LevelSphereFrustum& frustum) const;
+    bool record_velocity_node(size_t index, const FrameRecordingContext& frame, const ObjectVelocityPass& pass, const float (&current_mvp)[16],
+        const float (&previous_mvp)[16], std::optional<float> root_lod, bool mark_base_geometry, const LevelSphereFrustum& frustum) const;
     void report_visual_record_failure(size_t visual, int32_t mesh, GeometryPhase phase, bool water, uint32_t indices, float lod, pcstr reason) const;
 
     struct Mesh

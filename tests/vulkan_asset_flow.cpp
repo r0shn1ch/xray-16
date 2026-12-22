@@ -964,6 +964,8 @@ int main()
             Bytes header(44, 0), visual, visuals, level;
             header[0] = 4;
             header[1] = type;
+            const float radius = 1.5f;
+            std::memcpy(header.data() + 40, &radius, sizeof(radius));
             chunk(visual, 1, header);
             chunk(visual, 21, container);
             if (type == 2)
@@ -979,6 +981,13 @@ int main()
                 chunk(visual, 6, windows);
             }
             chunk(visuals, 0, visual);
+            Bytes parent, links;
+            header[1] = 1;
+            chunk(parent, 1, header);
+            put32(links, 1);
+            put32(links, 0);
+            chunk(parent, 10, links);
+            chunk(visuals, 1, parent);
             chunk(level, 1, Bytes{ 14, 0, 1, 0 });
             chunk(level, 2, shaders);
             chunk(level, 3, visuals);
@@ -1003,6 +1012,27 @@ int main()
                 assert(indexed_draws[i].vertex_base == shaded_draws[i].vertex_base);
                 assert(indexed_draws[i].index_type == shaded_draws[i].index_type);
             }
+            // The parent requests the opposite LOD. Shading and velocity
+            // must both select the child's window from its own bounds.
+            for (const bool near_child : { true, false })
+            {
+                Device.vCameraPosition.z = near_child ? -2.f : -1000.f;
+                const float parent_lod = near_child ? 0.f : 1.f;
+                const size_t count = type == 2 && !near_child ? 0 : 1;
+                indexed_draws.clear();
+                GpuLevel::ForwardDraws captured;
+                assert(gpu.record_visual(1, frame, pass, mvp, GeometryPhase::OpaqueAndAlphaTest, parent_lod, true, false, -1, nullptr, nullptr, &captured));
+                assert(indexed_draws.size() == count && captured.entries.size() == count);
+                indexed_draws.clear();
+                assert(gpu.record_forward_color(frame, pass, captured));
+                assert(indexed_draws.size() == count);
+                indexed_draws.clear();
+                assert(velocity.begin(frame));
+                assert(gpu.record_object_velocity_visual(1, frame, velocity, mvp, mvp, parent_lod));
+                velocity.end(frame);
+                assert(indexed_draws.size() == count);
+            }
+            Device.vCameraPosition.z = -2.f;
             if (type == 2)
             {
                 indexed_draws.clear();

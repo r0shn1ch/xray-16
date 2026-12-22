@@ -120,6 +120,19 @@ unsigned long long descriptor_number(VkDescriptorSet set)
 }
 
 #endif
+// Only progressive meshes with more than one window depend on distance.
+// Root LOD is supplied by the caller. Children use their own bounds after culling.
+float mesh_lod(const LevelVisual& visual, const xr_vector<SlideWindow>& windows, std::optional<float> root_lod = {})
+{
+    if (root_lod || windows.size() < 2)
+        return root_lod.value_or(1.f);
+    const auto& bounds = visual.bounds;
+    const float dx = bounds[6] - Device.vCameraPosition.x;
+    const float dy = bounds[7] - Device.vCameraPosition.y;
+    const float dz = bounds[8] - Device.vCameraPosition.z;
+    return lod_for_distance(bounds[9], dx * dx + dy * dy + dz * dz, g_geometry_lod_scale);
+}
+
 float lod_billboard_radius(const LevelVisual& visual)
 {
     if (visual.type != 6 || visual.bounds[9] <= 0.f)
@@ -1851,7 +1864,7 @@ bool GpuLevel::record(const FrameRecordingContext& frame, const DeferredPass& pa
 {
     const LevelSphereFrustum frustum(mvp);
     for (uint32_t root : m_roots)
-        if (!record_visual(root, frame, pass, mvp, phase, 1.f, &frustum, false, -1, nullptr))
+        if (!record_visual_node(root, frame, pass, mvp, phase, 1.f, &frustum, false, -1, nullptr))
             return false;
     if (phase == GeometryPhase::OpaqueAndAlphaTest && !record_details(frame, pass, mvp))
         return false;
@@ -3230,14 +3243,15 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext& frame, c
     ForwardDraws* capture) const
 {
     if (!cull_static || shared_frustum)
-        return record_visual(index, frame, pass, mvp, phase, lod, cull_static ? shared_frustum : nullptr, secondary_only, priority_filter, visibility_selection,
-            capture);
+        return record_visual_node(index, frame, pass, mvp, phase, lod, cull_static ? shared_frustum : nullptr, secondary_only, priority_filter,
+            visibility_selection, capture);
     const LevelSphereFrustum frustum(mvp);
-    return record_visual(index, frame, pass, mvp, phase, lod, &frustum, secondary_only, priority_filter, visibility_selection, capture);
+    return record_visual_node(index, frame, pass, mvp, phase, lod, &frustum, secondary_only, priority_filter, visibility_selection, capture);
 }
 
-bool GpuLevel::record_visual(size_t index, const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], GeometryPhase phase, float lod,
-    const LevelSphereFrustum* frustum, bool secondary_only, int priority_filter, const VisibilitySelection* visibility_selection, ForwardDraws* capture) const
+bool GpuLevel::record_visual_node(size_t index, const FrameRecordingContext& frame, const DeferredPass& pass, const float (&mvp)[16], GeometryPhase phase,
+    std::optional<float> root_lod, const LevelSphereFrustum* frustum, bool secondary_only, int priority_filter, const VisibilitySelection* visibility_selection,
+    ForwardDraws* capture) const
 {
     if (index >= m_visuals.size())
         return false;
@@ -3321,7 +3335,7 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext& frame, c
             draw.weight = views.weight;
         }
         if (!completed)
-            report_visual_record_failure(index, mesh_index, phase, mesh.water, mesh.index_count, lod, failure);
+            report_visual_record_failure(index, mesh_index, phase, mesh.water, mesh.index_count, root_lod.value_or(1.f), failure);
         if (!completed || billboard_alpha >= 1.f)
             return completed;
     }
@@ -3336,33 +3350,27 @@ bool GpuLevel::record_visual(size_t index, const FrameRecordingContext& frame, c
         const bool selected = phase == GeometryPhase::Transparent ?
             transparent && mesh.secondary_opaque == secondary_only && (secondary_only || priority_filter < 0 || mesh.priority == priority_filter) :
             phase == GeometryPhase::OpaqueAndAlphaTest && !transparent;
-        const SlideWindow window = select_slide_window(mesh.windows, lod, mesh.index_count);
-        const bool visibility_owns_geometry = visibility_selection &&
-            phase == GeometryPhase::OpaqueAndAlphaTest &&
-            mesh.visibility_rasterizable &&
-            visibility_selection->owns(mesh.visibility_first, mesh.visibility_count);
-        if (selected && window.index_count && m_textures && !(phase == GeometryPhase::OpaqueAndAlphaTest && pass.direct_color_pass(frame)))
-            m_textures->visible_material(mesh.material, Device.dwFrame, mip_screen_span(sphere.data(), radius, mvp, frame.extent.width, frame.extent.height),
-                mesh.mode == SurfaceMode::AlphaTest);
-        if (selected &&
-            window.index_count &&
-            (!visibility_owns_geometry || capture) &&
-            !record_mesh(index, frame, pass, mvp, phase, lod, window, frustum != nullptr, capture,
-                visibility_owns_geometry && capture ? capture->filtered : VK_NULL_HANDLE))
-            return false;
+        if (selected)
+        {
+            const float lod = mesh_lod(visual, mesh.windows, root_lod);
+            const SlideWindow window = select_slide_window(mesh.windows, lod, mesh.index_count);
+            const bool visibility_owns_geometry = visibility_selection &&
+                phase == GeometryPhase::OpaqueAndAlphaTest &&
+                mesh.visibility_rasterizable &&
+                visibility_selection->owns(mesh.visibility_first, mesh.visibility_count);
+            if (window.index_count && m_textures && !(phase == GeometryPhase::OpaqueAndAlphaTest && pass.direct_color_pass(frame)))
+                m_textures->visible_material(mesh.material, Device.dwFrame,
+                    mip_screen_span(sphere.data(), radius, mvp, frame.extent.width, frame.extent.height), mesh.mode == SurfaceMode::AlphaTest);
+            if (window.index_count &&
+                (!visibility_owns_geometry || capture) &&
+                !record_mesh(index, frame, pass, mvp, phase, lod, window, frustum != nullptr, capture,
+                    visibility_owns_geometry && capture ? capture->filtered : VK_NULL_HANDLE))
+                return false;
+        }
     }
     for (uint32_t child : visual.children)
-    {
-        if (child >= m_visuals.size())
+        if (!record_visual_node(child, frame, pass, mvp, phase, std::nullopt, frustum, secondary_only, priority_filter, visibility_selection, capture))
             return false;
-        const auto& bounds = m_visuals[child].bounds;
-        const float dx = bounds[6] - Device.vCameraPosition.x;
-        const float dy = bounds[7] - Device.vCameraPosition.y;
-        const float dz = bounds[8] - Device.vCameraPosition.z;
-        const float child_lod = lod_for_distance(bounds[9], dx * dx + dy * dy + dz * dz, g_geometry_lod_scale);
-        if (!record_visual(child, frame, pass, mvp, phase, child_lod, frustum, secondary_only, priority_filter, visibility_selection, capture))
-            return false;
-    }
     return true;
 }
 
@@ -3511,11 +3519,7 @@ bool GpuLevel::record_tree_velocity(const FrameRecordingContext& frame, const Ob
             const auto& mesh = m_meshes[visual.mesh];
             if (mesh.has_tree_velocity())
             {
-                const float dx = visual.bounds[6] - Device.vCameraPosition.x;
-                const float dy = visual.bounds[7] - Device.vCameraPosition.y;
-                const float dz = visual.bounds[8] - Device.vCameraPosition.z;
-                const auto window =
-                    select_slide_window(mesh.windows, lod_for_distance(visual.bounds[9], dx * dx + dy * dy + dz * dz, g_geometry_lod_scale), mesh.index_count);
+                const auto window = select_slide_window(mesh.windows, mesh_lod(visual, mesh.windows), mesh.index_count);
                 float rows[8]{ 1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f };
                 if (mesh.matrices.enabled[0])
                 {
@@ -3627,13 +3631,13 @@ bool GpuLevel::record_object_velocity_visual(size_t index, const FrameRecordingC
     const float (&previous_mvp)[16], float lod, bool mark_base_geometry, const LevelSphereFrustum* shared_frustum) const
 {
     if (shared_frustum)
-        return record_object_velocity_visual(index, frame, pass, current_mvp, previous_mvp, lod, mark_base_geometry, *shared_frustum);
+        return record_velocity_node(index, frame, pass, current_mvp, previous_mvp, lod, mark_base_geometry, *shared_frustum);
     const LevelSphereFrustum frustum(current_mvp);
-    return record_object_velocity_visual(index, frame, pass, current_mvp, previous_mvp, lod, mark_base_geometry, frustum);
+    return record_velocity_node(index, frame, pass, current_mvp, previous_mvp, lod, mark_base_geometry, frustum);
 }
 
-bool GpuLevel::record_object_velocity_visual(size_t index, const FrameRecordingContext& frame, const ObjectVelocityPass& pass, const float (&current_mvp)[16],
-    const float (&previous_mvp)[16], float lod, bool mark_base_geometry, const LevelSphereFrustum& frustum) const
+bool GpuLevel::record_velocity_node(size_t index, const FrameRecordingContext& frame, const ObjectVelocityPass& pass, const float (&current_mvp)[16],
+    const float (&previous_mvp)[16], std::optional<float> root_lod, bool mark_base_geometry, const LevelSphereFrustum& frustum) const
 {
     if (index >= m_visuals.size() || !pass.ready())
         return false;
@@ -3691,7 +3695,7 @@ bool GpuLevel::record_object_velocity_visual(size_t index, const FrameRecordingC
         const bool cutout = mesh.mode == SurfaceMode::AlphaTest && !mesh.lod_atlas;
         if ((mesh.mode == SurfaceMode::Opaque || cutout) && !mesh.secondary_opaque)
         {
-            const SlideWindow window = select_slide_window(mesh.windows, lod, mesh.index_count);
+            const SlideWindow window = select_slide_window(mesh.windows, mesh_lod(visual, mesh.windows, root_lod), mesh.index_count);
             if (!mesh.vertex_buffer() || !mesh.index_buffer())
                 return false;
             float base_rows[8]{ 1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f };
@@ -3708,17 +3712,8 @@ bool GpuLevel::record_object_velocity_visual(size_t index, const FrameRecordingC
         }
     }
     for (uint32_t child : visual.children)
-    {
-        if (child >= m_visuals.size())
+        if (!record_velocity_node(child, frame, pass, current_mvp, previous_mvp, std::nullopt, mark_base_geometry, frustum))
             return false;
-        const auto& bounds = m_visuals[child].bounds;
-        const float dx = bounds[6] - Device.vCameraPosition.x;
-        const float dy = bounds[7] - Device.vCameraPosition.y;
-        const float dz = bounds[8] - Device.vCameraPosition.z;
-        const float child_lod = lod_for_distance(bounds[9], dx * dx + dy * dy + dz * dz, g_geometry_lod_scale);
-        if (!record_object_velocity_visual(child, frame, pass, current_mvp, previous_mvp, child_lod, mark_base_geometry, frustum))
-            return false;
-    }
     return true;
 }
 
