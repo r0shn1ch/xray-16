@@ -502,13 +502,13 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext& frame, 
         const double finish_ms = std::chrono::duration<double, std::milli>(upload_begin - finish_begin).count();
         const double upload_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - upload_begin).count();
         Msg("[renderer-vulkan] opaque.level-bindless frame=%u draws=%u saved-commands=%u unsupported-vertex=%u"
-            " unsupported-fragment=%u missing-material=%u rebuilt-table=%d indirect=%d table-binds=%u"
-            " select-ms=%.4f material-ms=%.4f state-ms=%.4f draw-ms=%.4f finish-ms=%.4f"
+            " missing-material=%u rebuilt-table=%d indirect=%d table-binds=%u"
+            " material-ms=%.4f state-ms=%.4f draw-ms=%.4f finish-ms=%.4f"
             " bind-ms=%.4f pipeline-ms=%.4f pipeline-binds=%u viewport-ms=%.4f vertex-ms=%.4f"
             " index-ms=%.4f auxiliary-ms=%.4f push-ms=%.4f images=%u image-capacity=%u upload-ms=%.4f upload-bytes=%u"
             " stable-records=%d record-count=%zu",
-            Device.dwFrame, bindless.completed_draws + bindless.count, merged_draws, bindless.unsupported_vertex, bindless.unsupported_fragment,
-            bindless.missing_material, int(bindless.rebuilt_texture_table), g_level_bindless_indirect, bindless.table_binds, bindless.selection_ms,
+            Device.dwFrame, bindless.completed_draws + bindless.count, merged_draws, bindless.unsupported_vertex,
+            bindless.missing_material, int(bindless.rebuilt_texture_table), g_level_bindless_indirect, bindless.table_binds,
             bindless.material_ms, bindless.state_ms + bindless.auxiliary_ms + bindless.push_ms, bindless.draw_ms, finish_ms, bindless.state_ms,
             bindless.bindings.pipeline_ms, bindless.bindings.pipelines, bindless.bindings.viewport_ms, bindless.bindings.vertex_ms, bindless.bindings.index_ms,
             bindless.auxiliary_ms, bindless.push_ms, bindless.textures->interned_images(), bindless.textures->capacity(), upload_ms, bindless.uploaded_bytes,
@@ -517,9 +517,9 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext& frame, 
     else if (sample_bindless)
     {
         Msg("[renderer-vulkan] opaque.level-bindless frame=%u draws=%u saved-commands=%u unsupported-vertex=%u"
-            " unsupported-fragment=%u missing-material=%u rebuilt-table=%d indirect=%d table-binds=%u"
+            " missing-material=%u rebuilt-table=%d indirect=%d table-binds=%u"
             " images=%u image-capacity=%u upload-bytes=%u stable-records=%d record-count=%zu",
-            Device.dwFrame, bindless.completed_draws + bindless.count, merged_draws, bindless.unsupported_vertex, bindless.unsupported_fragment,
+            Device.dwFrame, bindless.completed_draws + bindless.count, merged_draws, bindless.unsupported_vertex,
             bindless.missing_material, int(bindless.rebuilt_texture_table), g_level_bindless_indirect, bindless.table_binds, bindless.textures->interned_images(),
             bindless.textures->capacity(), bindless.uploaded_bytes, int(bindless.record_use != nullptr), bindless.uploaded_records->size());
     }

@@ -808,11 +808,11 @@ bool DeferredPass::level_bindless_slots_changed(const LevelBindlessSlots& slots)
 }
 
 bool DeferredPass::try_level_bindless(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices, uint32_t index_count,
-    uint32_t first_index, int32_t vertex_base, const float (&mvp)[16], pcstr vertex_name, pcstr fragment_name, VkDescriptorSet material, float alpha_ref,
+    uint32_t first_index, int32_t vertex_base, const float (&mvp)[16], const GamePipeline& game, VkDescriptorSet material, float alpha_ref,
     float scale, const TextureMatrixSet* matrices, bool retry) const
 {
     auto* batch = m_level_bindless_frame;
-    if (!batch || !m_level_bindless_layout || !vertex_name || !fragment_name)
+    if (!batch || !m_level_bindless_layout)
         return false;
     using Clock = std::chrono::steady_clock;
     auto sample_start = batch->profile ? Clock::now() : Clock::time_point{};
@@ -825,28 +825,9 @@ bool DeferredPass::try_level_bindless(const FrameRecordingContext& frame, VkBuff
             sample_start = now;
         }
     };
-    // These built-in vertex aliases all use the same opaque.vs interface.
-    constexpr std::string_view vertices_by_name[]{ "vk\\level_opaque.vs", "vk\\level_lightmap.vs", "vk\\level_detail.vs", "vk\\level_detail_unlit.vs",
-        "vk\\level_lightmap_cutout.vs", "vk\\level_detail_cutout.vs", "vk\\level_cutout.vs", "vk\\progressive_opaque.vs" };
-    const bool wind = std::string_view(vertex_name) == "vk\\level_tree_w.vs";
-    if (!wind && std::find(std::begin(vertices_by_name), std::end(vertices_by_name), vertex_name) == std::end(vertices_by_name))
-    {
-        ++batch->unsupported_vertex;
-        sample(batch->selection_ms);
-        return false;
-    }
-    const auto variant = std::find_if(LEVEL_BINDLESS_VARIANTS.begin(), LEVEL_BINDLESS_VARIANTS.end(),
-        [fragment_name](const auto& entry)
-        {
-            return std::string_view(fragment_name) == entry.original;
-        });
-    sample(batch->selection_ms);
-    if (variant == LEVEL_BINDLESS_VARIANTS.end())
-    {
-        ++batch->unsupported_fragment;
-        return false;
-    }
-    const auto index = variant - LEVEL_BINDLESS_VARIANTS.begin();
+    const auto index = game.level_variant;
+    const bool wind = game.tree_wind;
+    const auto& variant = LEVEL_BINDLESS_VARIANTS[index];
     const auto direct = (wind ? m_direct_level.wind : m_direct_level.rigid)[index];
     const bool packed = direct && batch->lighting;
     if (m_level_pipeline_key.depth_only && packed != lighting_compatible(frame))
@@ -860,7 +841,7 @@ bool DeferredPass::try_level_bindless(const FrameRecordingContext& frame, VkBuff
     }
     // With no fragment stage, only position and wind affect depth. Avoid
     // building a material record or touching the texture table for this draw.
-    if (m_level_pipeline_key.depth_only && !packed && !variant->alpha_test)
+    if (m_level_pipeline_key.depth_only && !packed && !variant.alpha_test)
     {
         m_command_cache.bind(m_vk, frame, pipeline, layout, vertices, indices, VK_NULL_HANDLE);
         m_command_cache.push(m_vk, frame.command_buffer, layout, m_game_stage_flags, 0, sizeof(mvp), mvp);
@@ -875,7 +856,7 @@ bool DeferredPass::try_level_bindless(const FrameRecordingContext& frame, VkBuff
     {
         return retry &&
             batch->advance_page() &&
-            try_level_bindless(frame, vertices, indices, index_count, first_index, vertex_base, mvp, vertex_name, fragment_name, material, alpha_ref, scale,
+            try_level_bindless(frame, vertices, indices, index_count, first_index, vertex_base, mvp, game, material, alpha_ref, scale,
                 matrices, false);
     };
     auto slots = batch->texture_slots->find(material);
@@ -2354,7 +2335,7 @@ bool DeferredPass::create_game_pipeline(const xr_string& vertex_name, const xr_s
     game_pipeline.omit_weather = omit_weather;
     // Sparse mobile layouts still describe the same individual 2D textures.
     // The level table does not represent descriptor arrays or cube maps.
-    game_pipeline.level_table_compatible = game_pipeline.material_image_layout_valid &&
+    const bool level_table_compatible = game_pipeline.material_image_layout_valid &&
         std::none_of(stages.material_descriptor_counts.begin(), stages.material_descriptor_counts.end(),
             [](uint32_t count)
             {
@@ -2365,6 +2346,20 @@ bool DeferredPass::create_game_pipeline(const xr_string& vertex_name, const xr_s
             {
                 return image.shape.dimension == ShaderImageDimension::TwoD && !image.shape.arrayed && !image.shape.multisampled;
             });
+    // These built-in vertex aliases all use the same opaque.vs interface.
+    constexpr std::string_view vertices_by_name[]{ "vk\\level_opaque.vs", "vk\\level_lightmap.vs", "vk\\level_detail.vs", "vk\\level_detail_unlit.vs",
+        "vk\\level_lightmap_cutout.vs", "vk\\level_detail_cutout.vs", "vk\\level_cutout.vs", "vk\\progressive_opaque.vs", "vk\\level_tree_s.vs" };
+    if (level_table_compatible &&
+        (vertex_name == "vk\\level_tree_w.vs" ||
+            std::find(std::begin(vertices_by_name), std::end(vertices_by_name), vertex_name.c_str()) != std::end(vertices_by_name)))
+    {
+        for (uint32_t i = 0; i < LEVEL_BINDLESS_VARIANTS.size(); ++i)
+            if (fragment_name == LEVEL_BINDLESS_VARIANTS[i].original)
+            {
+                game_pipeline.level_variant = i;
+                break;
+            }
+    }
     game_pipeline.weather_image_shapes = stages.weather_image_shapes;
     game_pipeline.weather_descriptor_counts = stages.weather_descriptor_counts;
     registry.emplace(std::move(key), std::move(game_pipeline));
@@ -3020,12 +3015,12 @@ bool DeferredPass::record_geometry(const FrameRecordingContext& frame, VkBuffer 
         instance_count == 1 &&
         !normal_rows &&
         !pair->specialization_hash &&
-        pair->level_table_compatible &&
+        pair->level_variant != UINT32_MAX &&
         pair->hull_name.empty() &&
         pair->domain_name.empty() &&
         pair->geometry_name.empty() &&
         !frame.pass_begin_probe &&
-        try_level_bindless(frame, vertices, indices, index_count, first_index, vertex_base, mvp, vertex_name, fragment_name, material_set, alpha_ref,
+        try_level_bindless(frame, vertices, indices, index_count, first_index, vertex_base, mvp, *pair, material_set, alpha_ref,
             terrain_scale, matrices))
     {
         ++m_draw_calls;

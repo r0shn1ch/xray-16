@@ -183,14 +183,14 @@ public:
         xr_vector<LevelBindlessMaterial>* uploaded_records{};
         LevelBindlessSlots* texture_slots{};
         uint32_t capacity{}, count{};
-        uint32_t unsupported_vertex{}, unsupported_fragment{}, missing_material{};
+        uint32_t unsupported_vertex{}, missing_material{};
         uint32_t table_binds{};
         VkDescriptorSet lighting{};
         uint32_t uploaded_bytes{};
         LevelBindlessRecordUse* record_use{};
         bool rebuilt_texture_table{};
         bool profile{};
-        double selection_ms{}, material_ms{}, state_ms{}, draw_ms{};
+        double material_ms{}, state_ms{}, draw_ms{};
         double auxiliary_ms{}, push_ms{};
         GeometryCommandCache::BindingTimings bindings;
         uint32_t page{}, completed_draws{};
@@ -806,7 +806,7 @@ public:
 
 private:
     bool try_level_bindless(const FrameRecordingContext& frame, VkBuffer vertices, IndexBufferBinding indices, uint32_t index_count, uint32_t first_index,
-        int32_t vertex_base, const float (&mvp)[16], pcstr vertex_name, pcstr fragment_name, VkDescriptorSet material, float alpha_ref, float scale,
+        int32_t vertex_base, const float (&mvp)[16], const GamePipeline& game, VkDescriptorSet material, float alpha_ref, float scale,
         const TextureMatrixSet* matrices, bool retry = true) const;
     LevelBindlessFrame* m_level_bindless_frame{};
 
@@ -874,7 +874,8 @@ private:
         std::array<ShaderImageShape, 6> weather_image_shapes{};
         std::array<uint32_t, 6> weather_descriptor_counts{};
         VkDescriptorSetLayout weather_layout{};
-        bool omit_weather{}, level_table_compatible{};
+        uint32_t level_variant{ UINT32_MAX };
+        bool omit_weather{};
     };
 
     GamePipeline m_particle_gbuffer{};
