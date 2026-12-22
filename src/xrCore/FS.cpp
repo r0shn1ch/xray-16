@@ -459,12 +459,13 @@ CTempReader::~CTempReader() { xr_free(data); };
 CPackReader::~CPackReader()
 {
 #ifdef FS_DEBUG
-    unregister_file_mapping(base_address, Size);
+    unregister_file_mapping(base_address, mapping_size);
 #endif // DEBUG
 #if defined(XR_PLATFORM_WINDOWS)
     UnmapViewOfFile(base_address);
 #elif defined(XR_PLATFORM_POSIX)
-    ::munmap(base_address, Size);
+    // The mapped range starts before the payload for unaligned archive entries.
+    ::munmap(base_address, mapping_size);
 #else
 #   error Select or add implementation for your platform
 #endif

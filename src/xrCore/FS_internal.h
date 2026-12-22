@@ -126,9 +126,11 @@ public:
 class CPackReader final : public IReader
 {
     void* base_address;
+    size_t mapping_size;
 
 public:
-    CPackReader(void* _base, void* _data, size_t _size) : IReader(_data, _size), base_address(_base) {}
+    CPackReader(void* base, size_t mapped, void* payload, size_t length)
+        : IReader(payload, length), base_address(base), mapping_size(mapped) {}
     ~CPackReader() override;
 };
 class XRCORE_API CFileReader final : public IReader
