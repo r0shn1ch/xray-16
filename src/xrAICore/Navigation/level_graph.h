@@ -13,6 +13,7 @@
 #include "xrAICore/Navigation/game_graph_space.h"
 #include "xrAICore/Navigation/level_graph_manager.h"
 #include "xrCore/_plane.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 namespace LevelGraph
 {
@@ -49,8 +50,8 @@ public:
 
 private:
     IReader* m_reader; // level graph virtual storage
-    CHeader* m_header; // level graph header
-    CLevelGraphManager* m_nodes; // contains nodes array
+    CHeader m_header;
+    xr_unique_ptr<CLevelGraphManager> m_nodes;
     xr_vector<bool> m_access_mask;
     GameGraph::_LEVEL_ID m_level_id; // unique level identifier
     u32 m_row_length;
@@ -88,6 +89,7 @@ public:
     IC const_vertex_iterator begin() const;
     IC const_vertex_iterator end() const;
 
+    void reset_access_mask();
     IC void set_mask(const xr_vector<u32>& mask);
     IC void set_mask_no_check(const xr_vector<u32>& mask);
 
