@@ -38,7 +38,7 @@ T handle(uintptr_t value)
 }
 
 uint32_t pipeline_count{}, draw_count{}, descriptor_updates{}, descriptor_frees{};
-uint32_t optional_stage_count{}, level_creates{}, wind_creates{}, basic_creates{};
+uint32_t optional_stage_count{}, level_creates{}, wind_creates{}, basic_creates{}, depth_creates{};
 
 bool basic_material(const VkGraphicsPipelineCreateInfo& info)
 {
@@ -180,7 +180,17 @@ VkResult VKAPI_PTR create_pipeline(VkDevice, VkPipelineCache cache, uint32_t cou
         {
             assert(info->renderPass == handle<VkRenderPass>(10));
             assert(info->pDepthStencilState->depthTestEnable && info->pDepthStencilState->depthWriteEnable);
-            assert(info->stageCount == (DeferredPass::LEVEL_BINDLESS_VARIANTS[level_creates % 16].alpha_test ? 2 : 1));
+            if (depth_creates == 0)
+                assert(info->stageCount == 1);
+            else
+            {
+                assert(info->stageCount == 2);
+                const auto variant = (depth_creates - 1) * 2 + 1;
+                assert(DeferredPass::LEVEL_BINDLESS_VARIANTS[variant].alpha_test);
+                assert(info->pStages[1].module == handle<VkShaderModule>(702 + variant));
+            }
+            *output = handle<VkPipeline>(900 + depth_creates++);
+            return VK_SUCCESS;
         }
         else if (locations == 1)
         {
@@ -1868,6 +1878,7 @@ int main()
                 depth_modules[i] = VK_NULL_HANDLE;
         assert(deferred.initialize_level_bindless(handle<VkDescriptorSetLayout>(651), records_layout, handle<VkShaderModule>(701), depth_modules, error,
             UINT32_MAX, 128, 8, VK_NULL_HANDLE, 0, true));
+        assert(depth_creates == 9); // One shared opaque pipeline and eight cutout variants.
         assert(deferred.level_bindless_ready(records_layout, 128, 8, true));
         assert(!deferred.level_bindless_ready(records_layout, 128, 8));
         assert(deferred.needs_direct_level());
@@ -1877,13 +1888,13 @@ int main()
         std::fill(first_level.begin() + 1, first_level.end(), VK_NULL_HANDLE);
         assert(deferred.initialize_direct_level(handle<VkDescriptorSetLayout>(651), first_level, error, variants));
         assert(deferred.initialize_direct_level(handle<VkDescriptorSetLayout>(651), first_level, error, variants));
-        assert(level_creates == 65 && basic_creates == 1 && !deferred.needs_direct_level());
+        assert(level_creates == 49 && basic_creates == 1 && !deferred.needs_direct_level());
         assert(!deferred.missing_direct_variants().rigid[0]);
         variants.rigid.fill(true);
         assert(deferred.initialize_direct_level(handle<VkDescriptorSetLayout>(651), level_modules, error, variants));
-        assert(level_creates == 80 && basic_creates == 16 && !deferred.needs_direct_level());
+        assert(level_creates == 64 && basic_creates == 16 && !deferred.needs_direct_level());
         deferred.release_level_bindless();
-        assert(pipeline_destroys == before_level_release + 48 + basic_creates);
+        assert(pipeline_destroys == before_level_release + 32 + depth_creates + basic_creates);
         deferred.set_forward_only(true);
         deferred.begin_game_pipeline_reload();
         DeferredPass::GamePipelineStages stages;
@@ -1894,7 +1905,7 @@ int main()
             SurfaceMode::AlphaTest, false, error, true, stages));
         deferred.abort_game_pipeline_reload();
         deferred.set_forward_only(false);
-        assert(basic_creates == 18 && pipeline_destroys == before_level_release + 52 + basic_creates);
+        assert(basic_creates == 18 && pipeline_destroys == before_level_release + 36 + depth_creates + basic_creates);
         ForwardLightUniform lights{};
         assert(!lights.needs_receiver_effects());
         lights.receiver_effects = XRAY_VK_FORWARD_PROJECTION;

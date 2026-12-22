@@ -438,11 +438,34 @@ bool DeferredPass::initialize_level_bindless(VkDescriptorSetLayout textures, VkD
         error = "unable to create the bindless level layout";
         return false;
     }
+    // Opaque depth draws have no fragment stage. Material variants with
+    // the same vertex shader can share the pipeline and one indirect batch.
+    const auto prepare = [&](size_t i, const auto& modules, VkShaderModule fallback, uint32_t locations, auto& pipelines, xr_string& issue)
+    {
+        const auto module = modules[i] ? modules[i] : fallback;
+        const bool alpha = LEVEL_BINDLESS_VARIANTS[i].alpha_test;
+        if (depth_only && !alpha && !fragments[i])
+        {
+            for (size_t j = 0; j < i; ++j)
+            {
+                if (pipelines[j] && !LEVEL_BINDLESS_VARIANTS[j].alpha_test && !fragments[j] && (modules[j] ? modules[j] : fallback) == module)
+                {
+                    pipelines[i] = pipelines[j];
+                    return true;
+                }
+            }
+        }
+        const auto cutout = alpha ? PipelineFlag::Cutout : PipelineFlag::None;
+        VkPipeline pipeline{};
+        if (!make_pipeline(m_device, m_geometry_pass, m_level_bindless_layout, module, fragments[i], PipelineFlag::Geometry | target | cutout,
+                m_vk, pipeline, issue, "bindless level geometry", locations))
+            return false;
+        pipelines[i] = pipeline;
+        return true;
+    };
     for (size_t i = 0; i < fragments.size(); ++i)
     {
-        const auto cutout = LEVEL_BINDLESS_VARIANTS[i].alpha_test ? PipelineFlag::Cutout : PipelineFlag::None;
-        if (!make_pipeline(m_device, m_geometry_pass, m_level_bindless_layout, linked.rigid[i] ? linked.rigid[i] : vertex, fragments[i],
-                PipelineFlag::Geometry | target | cutout, m_vk, m_level_bindless_pipelines[i], error, "bindless level G-buffer", vertex_locations))
+        if (!prepare(i, linked.rigid, vertex, vertex_locations, m_level_bindless_pipelines, error))
         {
             release_level_bindless();
             return false;
@@ -458,12 +481,8 @@ bool DeferredPass::initialize_level_bindless(VkDescriptorSetLayout textures, VkD
         {
             if (std::string_view(LEVEL_BINDLESS_VARIANTS[i].bindless).find("lightmap") != std::string_view::npos)
                 continue;
-            const auto cutout = LEVEL_BINDLESS_VARIANTS[i].alpha_test ? PipelineFlag::Cutout : PipelineFlag::None;
             xr_string wind_error;
-            VkPipeline pipeline{};
-            if (make_pipeline(m_device, m_geometry_pass, m_level_bindless_layout, linked.wind[i] ? linked.wind[i] : wind_vertex, fragments[i],
-                    PipelineFlag::Geometry | target | cutout, m_vk, pipeline, wind_error, "bindless tree G-buffer", wind_locations))
-                m_level_wind_pipelines[i] = pipeline;
+            prepare(i, linked.wind, wind_vertex, wind_locations, m_level_wind_pipelines, wind_error);
         }
     }
     return true;
@@ -709,12 +728,14 @@ void DeferredPass::release_level_bindless()
     m_direct_level = {};
     if (m_level_bindless_layout)
     {
-        for (auto pipeline : m_level_wind_pipelines)
-            if (pipeline)
-                rhi_commands::destroyPipeline(m_vk, m_device, pipeline);
-        for (auto pipeline : m_level_bindless_pipelines)
-            if (pipeline)
-                rhi_commands::destroyPipeline(m_vk, m_device, pipeline);
+        const auto release = [&](const auto& pipelines)
+        {
+            for (auto it = pipelines.begin(); it != pipelines.end(); ++it)
+                if (*it && std::find(pipelines.begin(), it, *it) == it)
+                    rhi_commands::destroyPipeline(m_vk, m_device, *it);
+        };
+        release(m_level_wind_pipelines);
+        release(m_level_bindless_pipelines);
         rhi_commands::destroyLayout(m_vk, m_device, m_level_bindless_layout);
     }
     m_level_pipeline_key = {};
