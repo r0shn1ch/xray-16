@@ -120,10 +120,42 @@ def collect_android(target, add, checksums):
         checksums.append(f"{hashlib.sha256(data).hexdigest()}  {metadata.name}\n")
 
 
+def replaced_archives(directory, release):
+    """Return old Windows asset IDs only after the entire upload is verified."""
+    if release["tag_name"] != "latest-nightly" or release["draft"]:
+        raise ValueError("Expected the published latest-nightly release")
+    assets = {asset["name"]: asset for asset in release["assets"]}
+    if not (directory / "SHA256SUMS").is_file():
+        raise ValueError("Missing nightly checksums")
+    for path in directory.iterdir():
+        asset = assets.get(path.name)
+        with path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if (not asset or asset["state"] != "uploaded" or asset["size"] != path.stat().st_size
+                or asset.get("digest") != f"sha256:{digest}"):
+            raise ValueError(f"Missing or incomplete nightly upload: {path.name}")
+
+    # Keep unrelated attachments, including archives without a replacement.
+    obsolete = []
+    for package in sorted(directory.glob("OpenXRay.*-bit.zip")):
+        old = assets.get(package.with_suffix(".7z").name)
+        if old:
+            obsolete.append(int(old["id"]))
+    return obsolete
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--windows", action="store_true", help="package the CMake x64 release")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--windows", action="store_true", help="package the CMake x64 release")
+    mode.add_argument("--replaced", action="store_true", help="verify the uploaded release and list obsolete asset IDs")
     parser.add_argument("source", type=Path)
     parser.add_argument("target", type=Path)
     args = parser.parse_args()
-    (package_windows if args.windows else collect)(args.source, args.target)
+    if args.replaced:
+        for asset_id in replaced_archives(args.source, json.loads(args.target.read_bytes())):
+            print(asset_id)
+    elif args.windows:
+        package_windows(args.source, args.target)
+    else:
+        collect(args.source, args.target)

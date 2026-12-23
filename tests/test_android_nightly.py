@@ -86,3 +86,32 @@ class AndroidNightly(unittest.TestCase):
             exe.write_bytes(exe.read_bytes().replace(b"renderer_vulkan", b"renderer_r4"))
             with self.assertRaisesRegex(ValueError, "Vulkan renderer"):
                 nightly["package_windows"](build, root / "legacy.zip")
+
+
+class NightlyPublication(unittest.TestCase):
+    def test_only_replaced_windows_archives_are_removed_after_a_complete_upload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            packages = [f"OpenXRay.{config}.{arch}-bit.zip"
+                        for config in ("Debug", "Mixed", "Release", "Release.Master.Gold")
+                        for arch in (32, 64)]
+            assets = [{"id": number, "name": Path(name).with_suffix(".7z").name}
+                      for number, name in enumerate(packages, 1)]
+            assets.extend([{"id": 9, "name": "OpenXRay.Other.64-bit.7z"}, {"id": 10, "name": "notes.txt"}])
+            for name in packages + ["SHA256SUMS", "OpenXRay-Android-armv7.apk"]:
+                data = name.encode()
+                (root / name).write_bytes(data)
+                assets.append(dict(name=name, state="uploaded", size=len(data),
+                                   digest="sha256:" + hashlib.sha256(data).hexdigest()))
+            release = dict(tag_name="latest-nightly", draft=False, assets=assets)
+            replaced = nightly["replaced_archives"]
+            self.assertCountEqual(replaced(root, release), range(1, 9))
+            self.assertEqual(replaced(root, dict(release, assets=assets[8:])), [])
+            for invalid in (dict(release, tag_name="v1"), dict(release, draft=True),
+                            dict(release, assets=assets[:-1])):
+                with self.assertRaises(ValueError):
+                    replaced(root, invalid)
+            for key, value in (("size", 0), ("state", "starter"), ("digest", None), ("digest", "sha256:wrong")):
+                damaged = dict(assets[-1], **{key: value})
+                with self.assertRaisesRegex(ValueError, "Android-armv7"):
+                    replaced(root, dict(release, assets=assets[:-1] + [damaged]))
