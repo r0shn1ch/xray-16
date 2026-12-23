@@ -17,7 +17,9 @@
     <string name="touch">"Show touch controls"</string>
     <string name="touch_help">"Tap More for extra actions. In the editor, tap All to select and pin an action. Hide clears the screen and + restores controls. "</string>
     <string name="touch_pin">Keep on screen</string>
-    <string name="touch_look">"Drag to look around. Tap Sprint while moving to sprint until you stop. For auto-run, drag the stick onto Sprint and release. Touch the stick again to stop."</string>
+    <string name="touch_look">Drag to look around. Tap Sprint and move forward to sprint until you stop. For hands-free running, hold the stick over the center of Sprint until Auto-run appears, then release. Touch the stick to stop.</string>
+    <string name="touch_auto_run">Auto-run</string>
+    <string name="touch_allow_auto_run">Allow auto-run by holding the stick over Sprint</string>
     <string name="touch_sensitivity">Touch sensitivity</string>
     <string name="touch_camera_speed">Look · %1$d%%</string>
     <string name="touch_aim_speed">Aiming · %1$d%%</string>

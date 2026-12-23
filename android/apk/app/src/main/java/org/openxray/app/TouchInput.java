@@ -9,7 +9,9 @@ final class TouchInput {
 
     private float remainderX, remainderY;
     int deltaX, deltaY;
-    boolean forward, back, left, right, sprint, autoRun;
+    boolean forward, back, left, right, sprint, sprintQueued, autoRun;
+    private long lockStart = -1;
+    private float lockX, lockY;
 
     void move(float dx, float dy, int sensitivity) {
         // SDL reports integer mouse counts. Carry subpixel motion across touch samples.
@@ -28,40 +30,74 @@ final class TouchInput {
     }
 
     void pressSprint(boolean stickActive) {
+        lockStart = -1;
         if (autoRun) {
             stop();
-        } else if (!stickActive || forward) {
-            // With a thumb already on the stick, releasing the stick stops the
-            // actor. A standalone press starts forward motion on its own.
-            autoRun = !stickActive;
-            forward = sprint = true;
-            back = left = right = false;
+        } else if (!stickActive || !(forward || back || left || right)) {
+            // A tap at rest can prepare a sprint, but must never move the actor.
+            sprintQueued = !sprintQueued;
+        } else if (forward) {
+            sprint = true;
+            left = right = false;
         }
     }
 
     void steer(float dx, float dy, float deadZone, boolean overSprint) {
+        if (autoRun)
+            stop();
         if (overSprint) {
-            forward = sprint = autoRun = true;
-            back = left = right = false;
+            forward = sprint = true;
+            back = left = right = sprintQueued = false;
             return;
         }
 
-        // Taking over the stick cancels hands-free movement. Small lateral
-        // drift must not send a strafe key, which cancels sprint in the game.
-        autoRun = false;
+        // Small lateral drift must not send a strafe key, which cancels sprint in the game.
+        lockStart = -1;
         forward = dy < -deadZone;
         back = dy > deadZone;
-        sprint = sprint && forward && Math.abs(dx) < -dy;
+        sprint = (sprint || sprintQueued) && forward && Math.abs(dx) < -dy;
         left = !sprint && dx < -deadZone;
         right = !sprint && dx > deadZone;
+        if (forward || back || left || right)
+            sprintQueued = false;
     }
 
-    void releaseStick() {
-        if (!autoRun)
+    void trackLock(float x, float y, float radius, int slop, long time) {
+        // Enter through the center. Allow finger jitter once the hold has begun.
+        if (lockStart >= 0 && Math.hypot(x - lockX, y - lockY) <= slop)
+            return;
+        lockStart = -1;
+        if (sprint && Math.hypot(x, y) <= radius * .5f) {
+            lockStart = time;
+            lockX = x;
+            lockY = y;
+        }
+    }
+
+    float lockProgress(long time, int timeout) {
+        if (lockStart < 0)
+            return -1;
+        return Math.min(1, (time - lockStart) / (float)Math.max(1, timeout));
+    }
+
+    void releaseStick(long time, int timeout) {
+        if (sprint && lockProgress(time, timeout) >= 1) {
+            autoRun = true;
+            lockStart = -1;
+        } else {
             stop();
+        }
+    }
+
+    void cancelSprint() {
+        if (autoRun)
+            stop();
+        sprint = sprintQueued = false;
+        lockStart = -1;
     }
 
     void stop() {
-        forward = back = left = right = sprint = autoRun = false;
+        forward = back = left = right = sprint = sprintQueued = autoRun = false;
+        lockStart = -1;
     }
 }

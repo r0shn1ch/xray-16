@@ -17,6 +17,13 @@ class AndroidTouchInputTest(unittest.TestCase):
             source.write_text(r"""
                 package org.openxray.app;
                 public class TouchCheck {
+                    static final int TIMEOUT = 500;
+
+                    static void drag(TouchInput input, int x, int y, long time) {
+                        input.steer(x, -152 + y, 25, true);
+                        input.trackLock(x, y, 40, 8, time);
+                    }
+
                     public static void main(String[] args) {
                         TouchInput input = new TouchInput();
                         // Sprint is a single press, independent of the finger that steers.
@@ -31,19 +38,39 @@ class AndroidTouchInputTest(unittest.TestCase):
                         input.steer(0, -75, 25, false);
                         assert input.forward && !input.sprint;
                         input.pressSprint(true);
-                        input.releaseStick();
+                        input.releaseStick(1000, TIMEOUT);
                         assert !input.forward && !input.sprint;
 
-                        // Drag onto Sprint and lift the thumb. Camera motion is independent.
+                        // Merely crossing Sprint, lifting inside it, or holding the rim never locks.
+                        drag(input, 0, 0, 1000);
+                        assert input.forward && input.sprint && !input.autoRun;
+                        input.releaseStick(1000 + TIMEOUT - 1, TIMEOUT);
+                        assert !input.autoRun && !input.forward && !input.sprint;
+                        drag(input, 0, 34, 2000);
+                        input.releaseStick(4000, TIMEOUT);
+                        assert !input.autoRun && !input.forward;
+                        drag(input, 15, 0, 5000);
+                        drag(input, -15, 0, 5400);
+                        input.releaseStick(5600, TIMEOUT);
+                        assert !input.autoRun && !input.forward;
+                        drag(input, 0, 0, 6000);
+                        input.steer(0, -75, 25, false);
+                        input.releaseStick(7200, TIMEOUT);
+                        assert !input.autoRun && !input.sprint;
+
+                        // Only a deliberate hold and release locks movement. Tolerate small jitter.
                         input.steer(0, -66, 25, false);
-                        input.steer(2, -152, 25, true);
-                        input.releaseStick();
+                        drag(input, 18, 0, 8000);
+                        drag(input, 22, 1, 8250);
+                        assert input.lockProgress(8250, TIMEOUT) == .5f && !input.autoRun;
+                        input.releaseStick(8000 + TIMEOUT, TIMEOUT);
                         input.move(8, -9, 100);
                         assert input.autoRun && input.forward && input.sprint;
                         input.steer(0, 0, 25, false);
                         assert !input.autoRun && !input.forward && !input.sprint;
-                        input.steer(2, -152, 25, true);
-                        input.releaseStick();
+                        drag(input, 0, 0, 9000);
+                        input.releaseStick(9500, TIMEOUT);
+                        assert input.autoRun;
                         input.steer(92, -31, 25, false);
                         assert input.forward && !input.sprint && input.right && !input.autoRun;
                         input.steer(-70, 65, 25, false);
@@ -51,19 +78,38 @@ class AndroidTouchInputTest(unittest.TestCase):
                         input.steer(8, -9, 25, false);
                         assert !input.forward && !input.back && !input.left && !input.right && !input.sprint;
 
-                        // Standalone sprint, repeated press, cancellation and focus loss.
+                        // Tap before moving, then push the stick. The button alone never walks.
                         input.pressSprint(false);
-                        assert input.forward && input.sprint && input.autoRun;
+                        assert input.sprintQueued && !input.forward && !input.sprint && !input.autoRun;
+                        input.steer(0, 0, 25, false);
+                        input.steer(0, -75, 25, false);
+                        assert input.sprint && input.forward && !input.autoRun && !input.sprintQueued;
+                        input.releaseStick(9700, TIMEOUT);
+                        assert !input.sprint && !input.forward;
                         input.pressSprint(false);
-                        assert !input.forward && !input.sprint && !input.autoRun;
                         input.pressSprint(false);
+                        assert !input.sprintQueued && !input.forward && !input.sprint && !input.autoRun;
+                        drag(input, 0, 0, 10000);
+                        input.releaseStick(10500, TIMEOUT);
+                        input.pressSprint(false);
+                        assert !input.forward && !input.sprint && !input.autoRun && !input.sprintQueued;
+                        drag(input, 0, 0, 11000);
+                        input.cancelSprint();
+                        input.releaseStick(12000, TIMEOUT);
+                        assert !input.forward && !input.autoRun && !input.sprint;
+                        drag(input, 0, 0, 13000);
                         input.stop();
-                        input.releaseStick();
+                        input.releaseStick(14000, TIMEOUT);
                         assert !input.forward && !input.autoRun && !input.sprint;
                         input.steer(8, 41, 25, false);
                         input.pressSprint(true);
                         assert input.back && !input.forward && !input.sprint;
-                        input.releaseStick();
+                        input.releaseStick(15000, TIMEOUT);
+                        // The layout can disable the hold gesture while preserving direct sprint.
+                        input.steer(2, -152, 25, true);
+                        assert input.forward && input.sprint;
+                        input.releaseStick(18000, TIMEOUT);
+                        assert !input.autoRun && !input.forward;
 
                         // The same swipe, batched differently by the touchscreen, must turn
                         // the camera by the same number of counts on both axes.

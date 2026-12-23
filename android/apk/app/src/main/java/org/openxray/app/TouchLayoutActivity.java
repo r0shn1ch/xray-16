@@ -87,6 +87,13 @@ public final class TouchLayoutActivity extends Activity {
             pinned.setChecked(controls.pinned());
             pinned.setOnCheckedChangeListener((button, checked) -> controls.pin(checked));
             panel.addView(pinned);
+            if (controls.selected == TouchControlsView.CONTROL_SPRINT) {
+                CheckBox autoRun = new CheckBox(this);
+                autoRun.setText(R.string.touch_allow_auto_run);
+                autoRun.setChecked(controls.allowAutoRun);
+                autoRun.setOnCheckedChangeListener((button, checked) -> controls.allowAutoRun = checked);
+                panel.addView(autoRun);
+            }
         }
         new AlertDialog.Builder(this).setTitle(names[index]).setView(panel)
             .setPositiveButton(android.R.string.ok, null).show();
