@@ -50,11 +50,18 @@ if (WIN32)
     target_link_libraries(xr_3da PRIVATE xrRenderPC_R4)
 
     if (CMAKE_HOST_WIN32)
+        set(linked_runtime "$<TARGET_RUNTIME_DLLS:xr_3da>")
         if (MSVC)
             get_filename_component(linker_directory "${CMAKE_LINKER}" DIRECTORY)
             find_program(xray_dumpbin NAMES dumpbin HINTS "${linker_directory}")
             set(runtime_tool dumpbin)
             set(runtime_command "${xray_dumpbin}")
+            # Stage the redistributable CRT from the toolset for portable Windows releases.
+            set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
+            include(InstallRequiredSystemLibraries)
+            if (CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
+                string(APPEND linked_runtime "$<$<CONFIG:ReleaseMasterGold>:;${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS}>")
+            endif()
         else()
             set(runtime_tool objdump)
             set(runtime_command "${CMAKE_OBJDUMP}")
@@ -73,7 +80,7 @@ if (WIN32)
             add_custom_command(TARGET xr_3da POST_BUILD
                 COMMAND "${CMAKE_COMMAND}"
                     "-Dexecutable=$<TARGET_FILE:xr_3da>"
-                    "-Dlinked_runtime=$<TARGET_RUNTIME_DLLS:xr_3da>"
+                    "-Dlinked_runtime=${linked_runtime}"
                     "-Ddependency_directories=${runtime_directories}"
                     "-Ddependency_tool=${runtime_tool}"
                     "-Ddependency_command=${runtime_command}"

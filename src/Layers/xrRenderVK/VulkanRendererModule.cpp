@@ -1462,7 +1462,7 @@ class VulkanRendererModule final : public RendererModule
     VulkanDrawUtils m_draw_utils{ m_device };
     xr_unique_ptr<VulkanParticleEditor> m_particle_editor;
 #ifdef DEBUG
-    VulkanDebugRender debug_render{ device };
+    VulkanDebugRender m_debug_render{ m_device };
 #endif
 
 public:
@@ -1536,7 +1536,7 @@ public:
         GEnv.UIRender = &m_device.ui();
         GEnv.DU = &m_draw_utils;
 #ifdef DEBUG
-        GEnv.DRender = &debug_render;
+        GEnv.DRender = &m_debug_render;
 #endif
     }
 

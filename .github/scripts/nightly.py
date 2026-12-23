@@ -1,10 +1,52 @@
-"""Collect verified nightly assets from the current workflow run."""
+"""Package the Windows Vulkan build and collect the current nightly assets."""
+import argparse
 import hashlib
 import json
 from pathlib import Path
 import shutil
-import sys
+import subprocess
 import zipfile
+
+
+ROOT = Path(__file__).resolve().parents[2]
+WINDOWS_RELEASE = "OpenXRay.Release.Master.Gold.64-bit.zip"
+
+
+def package_windows(build, target):
+    # Keep the engine overlay under bin, separate from the player's gamedata.
+    assets = subprocess.check_output(["git", "ls-files", "-z", "res/gamedata"], cwd=ROOT)
+    with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as package:
+        for path in (ROOT / "res/fsgame.ltx", ROOT / "License.txt", ROOT / "README.md"):
+            package.write(path, path.name)
+        for path in (build / "xr_3da.exe", *sorted(build.glob("*.dll"))):
+            package.write(path, "bin/" + path.name)
+        for name in assets.decode("utf-8").split("\0"):
+            if name and not name.endswith((".gitattributes", ".py")):
+                relative = Path(name).relative_to("res")
+                package.write(ROOT / name, Path("bin") / relative)
+    check_windows_vulkan(target)
+
+
+def check_windows_vulkan(path):
+    with zipfile.ZipFile(path) as package:
+        required = {"fsgame.ltx", "bin/xr_3da.exe", "bin/xrCore.dll", "bin/xrEngine.dll", "bin/xrGame.dll",
+                    "bin/SDL2.dll", "bin/vulkan-1.dll", "bin/msvcp140.dll", "bin/vcruntime140.dll",
+                    "bin/gamedata/configs/openxray.ltx", "bin/gamedata/shaders/vk/opaque-variants.json"}
+        names = set(package.namelist())
+        missing = required - names
+        if missing or package.testzip():
+            raise ValueError(f"Incomplete or corrupt Windows Vulkan archive: {path}, missing {sorted(missing)}")
+        # xrRenderVK is linked into the executable. The loader DLL alone is insufficient.
+        exe = package.read("bin/xr_3da.exe")
+        pe = int.from_bytes(exe[60:64], "little")
+        if exe[:2] != b"MZ" or exe[pe:pe + 6] != b"PE\0\0\x64\x86":
+            raise ValueError("Expected an x64 Windows executable")
+        if b"renderer_vulkan" not in exe or b"vkCreateDevice" not in exe:
+            raise ValueError("The Windows executable does not contain the Vulkan renderer")
+        for shader in (ROOT / "res/gamedata/shaders/vk").glob("*.spv*"):
+            name = "bin/gamedata/shaders/vk/" + shader.name
+            if name not in names or package.read(name) != shader.read_bytes():
+                raise ValueError(f"Missing or stale Windows shader: {name}")
 
 
 def collect(source, target):
@@ -37,6 +79,10 @@ def collect(source, target):
                 raise ValueError(f"Broken macOS archive: {path}")
     for config in ("Debug", "Mixed", "Release", "Release Master Gold"):
         for arch in ("x64", "x86"):
+            if config == "Release Master Gold" and arch == "x64":
+                path, _ = add(f"nightly-windows-x64/{WINDOWS_RELEASE}")
+                check_windows_vulkan(path)
+                continue
             path, _ = add(f"OpenXRay.{config} {arch} *.zip/*.zip")
             with zipfile.ZipFile(path) as package:
                 files = {name.lower() for name in package.namelist()}
@@ -75,4 +121,9 @@ def collect_android(target, add, checksums):
 
 
 if __name__ == "__main__":
-    collect(*map(Path, sys.argv[1:]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--windows", action="store_true", help="package the CMake x64 release")
+    parser.add_argument("source", type=Path)
+    parser.add_argument("target", type=Path)
+    args = parser.parse_args()
+    (package_windows if args.windows else collect)(args.source, args.target)

@@ -833,12 +833,15 @@ if (XRAY_BUILD_VULKAN_TESTS)
     endforeach()
 
     if (WIN32)
-        # ReleaseMasterGold engine DLLs may depend on SDL2d.dll from the Debug
-        # output directory. Make that runtime dependency available to CTest
-        # without relying on the shell used to invoke ctest.
+        # Standalone tests do not run the game's post-build DLL staging step.
         get_property(xray_vulkan_tests DIRECTORY PROPERTY TESTS)
-        set_tests_properties(${xray_vulkan_tests} PROPERTIES
-            ENVIRONMENT_MODIFICATION
-                "PATH=path_list_prepend:${XRAY_SOURCE_DIR}/bin/${CMAKE_SYSTEM_PROCESSOR}/Debug")
+        set_property(TEST ${xray_vulkan_tests} APPEND PROPERTY ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:${XRAY_SOURCE_DIR}/bin/${CMAKE_SYSTEM_PROCESSOR}/Debug")
+        get_target_property(sdl_type SDL2::SDL2 TYPE)
+        if (sdl_type STREQUAL "SHARED_LIBRARY")
+            # The Windows triplet shares a single runtime directory across configurations.
+            set_property(TEST ${xray_vulkan_tests} APPEND PROPERTY ENVIRONMENT_MODIFICATION
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:SDL2::SDL2>")
+        endif()
     endif()
 endif()

@@ -108,6 +108,11 @@ DLLs and engine assets to `build/windows/`. Launch `xr_3da.exe` with the game
 installation as its working directory. Use `-cop -renderer-vulkan` for Call of
 Pripyat.
 
+The Windows Vulkan nightly is `OpenXRay.Release.Master.Gold.64-bit.zip`.
+Extract it to the game directory and run `bin/xr_3da.exe`. The CMake build
+keeps engine assets in `bin/gamedata` so they do not overwrite loose mods.
+Other Windows configurations use the Visual Studio solution.
+
 Vulkan uses Deferred shading by default. On Android, choose **Deferred** or
 **Forward+** under **Vulkan optimizations → Rendering mode** in the launcher.
 The game console also accepts `r_vk_forward_plus 1` for Forward+ and

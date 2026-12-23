@@ -8,7 +8,8 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-collect = runpy.run_path(str(ROOT / ".github/scripts/nightly.py"))["collect"]
+nightly = runpy.run_path(str(ROOT / ".github/scripts/nightly.py"))
+collect = nightly["collect"]
 
 
 def archive(path, files):
@@ -30,6 +31,16 @@ def desktop_packages(root):
         for arch in ("x64", "x86"):
             archive(root / f"OpenXRay.{config} {arch} (github-1).zip/{config}-{arch}.zip",
                     ["bin/xr_3da.exe", "fsgame.ltx", "patches/x.db"])
+    build = root / "windows"
+    build.mkdir()
+    for dll in ("xrCore", "xrEngine", "xrGame", "SDL2", "vulkan-1", "msvcp140", "vcruntime140"):
+        (build / f"{dll}.dll").write_bytes(b"runtime")
+    (build / "xr_3da.exe").write_bytes(b"MZ" + bytes(58) + b"\x40\0\0\0PE\0\0\x64\x86renderer_vulkan\0vkCreateDevice")
+    (build / "test.exe").write_bytes(b"unit test")
+    (build / "user.ltx").write_bytes(b"settings")
+    output = root / "nightly-windows-x64" / nightly["WINDOWS_RELEASE"]
+    output.parent.mkdir()
+    nightly["package_windows"](build, output)
 
 
 class AndroidNightly(unittest.TestCase):
@@ -47,6 +58,11 @@ class AndroidNightly(unittest.TestCase):
                 manifest.write_text(json.dumps(metadata))
             out = root / "release"
             collect(root, out)
+            self.assertFalse((out / "Release Master Gold-x64.zip").exists())
+            with zipfile.ZipFile(out / nightly["WINDOWS_RELEASE"]) as windows:
+                self.assertIn("bin/gamedata/shaders/vk/forward_opaque.h", windows.namelist())
+                self.assertNotIn("bin/test.exe", windows.namelist())
+                self.assertNotIn("bin/user.ltx", windows.namelist())
             for arch in ("arm64", "armv7"):
                 data = json.loads((out / f"android-update-{arch}.json").read_bytes())
                 self.assertEqual(data["apk_file"], f"OpenXRay-Android-{arch}.apk")
@@ -55,3 +71,18 @@ class AndroidNightly(unittest.TestCase):
                 manifest.write_text(json.dumps({**metadata, key: value}))
                 with self.assertRaises(ValueError):
                     collect(root, root / key)
+
+            manifest.write_text(json.dumps(metadata))
+            (root / "nightly-windows-x64" / nightly["WINDOWS_RELEASE"]).unlink()
+            with self.assertRaisesRegex(ValueError, "nightly-windows-x64"):
+                collect(root, root / "missing-windows")
+
+    def test_windows_rejects_non_vulkan_executable_even_with_loader(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            desktop_packages(root)
+            build = root / "windows"
+            exe = build / "xr_3da.exe"
+            exe.write_bytes(exe.read_bytes().replace(b"renderer_vulkan", b"renderer_r4"))
+            with self.assertRaisesRegex(ValueError, "Vulkan renderer"):
+                nightly["package_windows"](build, root / "legacy.zip")
