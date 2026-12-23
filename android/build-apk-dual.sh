@@ -179,7 +179,8 @@ done
 )
 sed "s/abiFilters .armeabi-v7a./$abi_filters/" \
     "$repo_dir/android/apk/app/build.gradle" > "$project_dir/app/build.gradle"
-cp "$repo_dir/android/PORT_VERSION" "$project_dir/android-version.txt"
+version_file="$project_dir/android-version.txt"
+"${XRAY_PYTHON:-python3}" "$script_dir/update-version.py" --output "$version_file"
 "${XRAY_PYTHON:-python3}" "$repo_dir/android/apk/generate-options.py" --check
 cp "$repo_dir/android/apk/app/src/main/AndroidManifest.xml" "$project_dir/app/src/main/AndroidManifest.xml"
 mkdir -p "$project_dir/app/src/main/java/org/openxray/app"
@@ -266,12 +267,9 @@ for abi in $abis; do
         --readelf "$ndk_readelf" --apk "$apk"
 done
 mkdir -p "$repo_dir/build"
-port_version=$(sed -n '1p' "$project_dir/android-version.txt" | tr -d '\r')
-port_version_code=$(sed -n '2p' "$project_dir/android-version.txt" | tr -d '\r')
-if ! cmp -s "$script_dir/PORT_VERSION" "$project_dir/android-version.txt"; then
-    echo "Android version changed during the build; rebuild from a stable commit" >&2
-    exit 1
-fi
+"${XRAY_PYTHON:-python3}" "$script_dir/update-version.py" --output "$version_file" --check
+port_version=$(sed -n '1p' "$version_file" | tr -d '\r')
+port_version_code=$(sed -n '2p' "$version_file" | tr -d '\r')
 suffix=$gradle_variant
 if [ "$native_config" != ReleaseMasterGold ]; then
     suffix=$native_config-$suffix
@@ -365,7 +363,7 @@ unlink "$aligned_apk"
 "$zipalign_bin" -c -P 16 4 "$output_apk"
 "$JAVA_HOME/bin/java$ndk_exe_suffix" -jar "$apksigner_jar" verify "$output_apk"
 "${XRAY_PYTHON:-python3}" "$script_dir/create-update-manifest.py" \
-    --apk "$output_apk" \
+    --apk "$output_apk" --version-file "$version_file" \
     --output "$build_dir/android-update.json"
 printf '%s\n' "$output_apk"
 

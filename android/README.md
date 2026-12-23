@@ -118,8 +118,8 @@ XRAY_ANDROID_ABI=arm64-v8a ./android/build-android-native.sh -DCMAKE_BUILD_TYPE=
 ```sh
 adb devices
 adb shell getprop ro.product.cpu.abilist
-version=$(sed -n '1p' android/PORT_VERSION | tr -d '\r')
-adb install -r "build/openxray-arm64-launcher-v$version-debug.apk"
+apk=$(python3 -c 'import json; print(json.load(open("build/android-apk-dual/android-update.json"))["apk_file"])')
+adb install -r "build/$apk"
 adb shell am start -n org.openxray.stalker/org.openxray.app.LauncherActivity
 ```
 
@@ -187,9 +187,17 @@ python3 tests/test_android_version.py
 python3 android/apk/generate-options.py --check
 ```
 
-`android/PORT_VERSION` contains `versionName` and `versionCode`. Developers who
-want automatic increments can enable the optional hook with
-`git config core.hooksPath .githooks`. API-based commits must run
-`python3 android/update-version.py --pending` explicitly.
+`android/PORT_VERSION` records the base `versionName` and `versionCode`.
+With Git history available, packaging counts first-parent commits since the
+last version change and writes the result to the temporary Gradle project.
+Gradle, the APK filename and the update manifest use the same snapshot.
+Use a full checkout to account for commits beyond a shallow clone boundary.
+The nightly workflow overrides only the snapshot's `versionCode` for both ABIs.
+
+To keep the tracked version current on each commit, enable the optional hook
+with `git config core.hooksPath .githooks` or run
+`python3 android/update-version.py --pending` and stage `android/PORT_VERSION`
+before committing. Verify the committed version with
+`python3 android/update-version.py --check`.
 
 Launcher behavior is described in [apk/README.md](apk/README.md).

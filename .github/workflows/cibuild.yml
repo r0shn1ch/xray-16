@@ -170,6 +170,7 @@ jobs:
     steps:
     - uses: actions/checkout@v4
       with:
+        fetch-depth: 0
         submodules: recursive
         persist-credentials: false
     - uses: actions/setup-java@v4
@@ -195,7 +196,7 @@ jobs:
       run: |
         unset VCPKG_ROOT
         # The same run number is used by both matrix entries and survives retries.
-        sed -i "2c$((1000000 + GITHUB_RUN_NUMBER))" android/PORT_VERSION
+        export XRAY_ANDROID_VERSION_CODE=$((1000000 + GITHUB_RUN_NUMBER))
         if [[ -n "$NIGHTLY_KEYSTORE" ]]; then
           export ANDROID_DEBUG_KEYSTORE="$RUNNER_TEMP/nightly.jks"
           printf '%s' "$NIGHTLY_KEYSTORE" | base64 -d > "$ANDROID_DEBUG_KEYSTORE"

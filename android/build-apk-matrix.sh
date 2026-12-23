@@ -13,7 +13,7 @@ for config in ReleaseMasterGold Debug; do
     XRAY_ANDROID_NATIVE_CONFIG="$config" \
     XRAY_ANDROID_APK_BUILD_DIR="$matrix_root/$config" \
         "$script_dir/build-apk-dual.sh" "$@"
-    port_version=$(sed -n '1p' "$script_dir/PORT_VERSION" | tr -d '\r')
+    port_version=$(sed -n 's/^version=//p' "$matrix_root/$config/build-manifest.txt" | tr -d '\r')
     cp "$repo_dir/build/openxray-universal-launcher-v$port_version-debug.apk" \
         "$matrix_root/openxray-universal-v$port_version-$config.apk"
 done

@@ -27,16 +27,16 @@ Legends of the Zone/Enhanced Edition is not supported and won't ever be likely. 
 
 ## Experimental Android port in this fork
 
-This fork has an experimental Android launcher and engine port. It is not an
-upstream OpenXRay release target, and the repository's CI does not produce an
-Android APK. Build it locally using [the Android build guide](android/README.md).
+This fork maintains an experimental Android launcher and engine port. The
+`dev` nightly workflow packages ARM64 and ARMv7 separately. For local builds,
+see the [Android build guide](android/README.md).
 
 | Item | Current state |
 |---|---|
 | Game profile | Call of Pripyat is the intended target; SoC/CS launcher entries only pass the existing command-line flags |
 | Android | API 24 or newer |
-| CPU ABI | `armeabi-v7a` only; the device OS must support 32-bit applications |
-| Gameplay renderer | OpenGL ES 3.1, with at least four draw buffers and four color attachments |
+| CPU ABI | `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64` |
+| Gameplay renderer | Vulkan or OpenGL ES 3.1 |
 | Vulkan | Separate gameplay module with device selection and required-shader checks |
 | Game data | Not included; use a legally obtained PC installation in shared storage |
 
