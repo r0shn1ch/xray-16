@@ -1,6 +1,7 @@
 #include "src/Layers/xrRenderVK/VulkanFrameBenchmark.h"
+#include "xrCommon/xr_string.h"
 #include <cassert>
-#include <sstream>
+#include "xrCommon/xr_sstream.h"
 
 using namespace xray::render::vulkan;
 
@@ -43,14 +44,14 @@ int main()
     assert(stats.cpu_p50_ms == 5. && stats.gpu_p99_ms.value() == 3.);
     assert(stats.gpu_unavailable_frames == 2); // Reject pre-window GPU queries.
     assert(!benchmark.frame(99999., sample, true, true) && benchmark.metrics().frame_count() == 4);
-    std::ostringstream json;
+    xr_ostringstream json;
     assert(benchmark.write_json(json));
-    assert(json.str().find("\"complete\": true") != std::string::npos);
-    assert(json.str().find("\"requested_frames\": 4") != std::string::npos);
-    assert(json.str().find("\"engine_frame\": 21") != std::string::npos);
-    assert(json.str().find("\"engine_frame\": 20") == std::string::npos);
-    assert(json.str().find("\"engine_frame\": 24") != std::string::npos);
-    assert(json.str().find("\"forward_ms\": 2") != std::string::npos);
+    assert(json.str().find("\"complete\": true") != xr_string::npos);
+    assert(json.str().find("\"requested_frames\": 4") != xr_string::npos);
+    assert(json.str().find("\"engine_frame\": 21") != xr_string::npos);
+    assert(json.str().find("\"engine_frame\": 20") == xr_string::npos);
+    assert(json.str().find("\"engine_frame\": 24") != xr_string::npos);
+    assert(json.str().find("\"forward_ms\": 2") != xr_string::npos);
 
     // Menu/console/pause, a failed present, or explicit reset/deactivation must
     // preserve partial evidence with complete=false, never silently resume it.
@@ -67,9 +68,9 @@ int main()
         assert(!benchmark.frame(9000., sample, true, true));
         json.str(""); json.clear();
         assert(benchmark.write_json(json));
-        assert(json.str().find("\"complete\": false") != std::string::npos);
-        assert(json.str().find("\"interruption\": \"\"") == std::string::npos);
-        assert(json.str().find("\"cpu_frames\"") == std::string::npos);
+        assert(json.str().find("\"complete\": false") != xr_string::npos);
+        assert(json.str().find("\"interruption\": \"\"") == xr_string::npos);
+        assert(json.str().find("\"cpu_frames\"") == xr_string::npos);
     }
     assert(benchmark.arm(10, 2));
     assert(benchmark.interrupt("cancelled while armed"));

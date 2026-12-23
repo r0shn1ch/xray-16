@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/SmokeTrianglePass.h"
+#include "xrCommon/xr_string.h"
 #include "src/Layers/xrRenderVK/SmokeShaders.h"
 
 #include <cassert>
@@ -65,7 +66,7 @@ int main()
     SmokeTriangleDispatch dispatch{create_layout, destroy_layout, create_pipeline, destroy_pipeline,
         bind_pipeline, viewport, scissor, draw};
     SmokeTrianglePass pass;
-    std::string error;
+    xr_string error;
     const auto device = handle<VkDevice>(4);
     const auto render_pass = handle<VkRenderPass>(5);
     assert(pass.initialize(device, render_pass, handle<VkShaderModule>(6),

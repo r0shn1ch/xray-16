@@ -4,7 +4,7 @@
 
 #include <array>
 #include <cstdint>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -20,17 +20,18 @@ struct GraphicsShaderStages
     bool tessellation{};
 };
 
-inline bool build_graphics_shader_stages(const GraphicsShaderModules& modules,
-    GraphicsShaderStages& result, std::string& error)
+inline bool build_graphics_shader_stages(const GraphicsShaderModules& modules, GraphicsShaderStages& result, xr_string& error, bool vertex_only = false)
 {
     result = {};
-    if (!modules.vertex || !modules.fragment || bool(modules.hull) != bool(modules.domain))
+    if (!modules.vertex || (!modules.fragment && !vertex_only) || bool(modules.hull) != bool(modules.domain))
     {
         error = "graphics pipeline needs vertex/fragment and paired hull/domain shaders";
         return false;
     }
-    const auto add = [&](VkShaderStageFlagBits stage, VkShaderModule module) {
-        if (!module) return;
+    const auto add = [&](VkShaderStageFlagBits stage, VkShaderModule module)
+    {
+        if (!module)
+            return;
         auto& item = result.stages[result.count++];
         item.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         item.stage = stage;
@@ -46,4 +47,4 @@ inline bool build_graphics_shader_stages(const GraphicsShaderModules& modules,
     error.clear();
     return true;
 }
-}
+} // namespace xray::render::vulkan

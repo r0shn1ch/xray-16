@@ -39,10 +39,14 @@ if source_tree_complete && submodules_match_checkout "$@"; then
     exit 0
 fi
 
-if [ "$is_git_checkout" = true ]; then
+if [ "$is_git_checkout" = true ] && [ "${XRAY_DEPENDENCIES_INSTALLED_ONLY:-OFF}" != ON ]; then
     echo "Android source dependencies: initializing required git submodules"
     git -C "$repo_dir" submodule sync --recursive -- "$@"
-    git -C "$repo_dir" submodule update --init --recursive --depth 1 -- "$@"
+    # Avoid concurrent repacks during shallow fetches on Windows.
+    update_modules() {
+        git -c maintenance.auto=false -C "$repo_dir" submodule update --init --recursive --depth 1 -- "$@"
+    }
+    update_modules "$@" || update_modules "$@"
 fi
 
 if ! source_tree_complete || ! submodules_match_checkout "$@"; then

@@ -1,10 +1,11 @@
 #include "ComputePipeline.h"
+#include "xrCommon/xr_to_string.h"
 
 namespace xray::render::vulkan
 {
 bool create_compute_pipeline(VkDevice device, VkPipelineCache cache, VkPipelineLayout layout,
     VkShaderModule module, const char *entry, PFN_vkCreateComputePipelines create,
-    PFN_vkDestroyPipeline destroy, VkPipeline &result, std::string &error,
+    PFN_vkDestroyPipeline destroy, VkPipeline &result, xr_string &error,
     const VkSpecializationInfo *specialization)
 {
     result = VK_NULL_HANDLE;
@@ -27,7 +28,7 @@ bool create_compute_pipeline(VkDevice device, VkPipelineCache cache, VkPipelineL
         if (result)
             destroy(device, result, nullptr);
         result = VK_NULL_HANDLE;
-        error = "vkCreateComputePipelines failed: VkResult=" + std::to_string(static_cast<int>(status));
+        error = "vkCreateComputePipelines failed: VkResult=" + xr_to_string(static_cast<int>(status));
         return false;
     }
     error.clear();

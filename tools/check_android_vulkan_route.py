@@ -26,6 +26,9 @@ def check(repo, sdl, native=None, readelf=None, apk=None, abi='armeabi-v7a'):
         symbols = subprocess.check_output([str(readelf), '--symbols', '--wide', str(native)], text=True)
         if 'VulkanLevelRender' not in symbols or 'SDL_main' not in symbols:
             errors.append('native gameplay lacks Vulkan renderer or SDL JNI entry point')
+        for symbol in ('Android_Vulkan_LoadLibrary', 'Android_Vulkan_CreateSurface'):
+            if not re.search(r'\b' + symbol + r'\b', symbols):
+                errors.append('native SDL2 is missing the Android Vulkan backend: ' + symbol)
     if apk:
         with ZipFile(apk) as archive:
             names = set(archive.namelist())
@@ -44,7 +47,7 @@ if __name__ == '__main__':
     parser.add_argument('--native-lib', type=Path)
     parser.add_argument('--readelf', type=Path)
     parser.add_argument('--apk', type=Path)
-    parser.add_argument('--abi', choices=['armeabi-v7a', 'arm64-v8a'], default='armeabi-v7a')
+    parser.add_argument('--abi', choices=['armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'], default='armeabi-v7a')
     args = parser.parse_args()
     if args.native_lib and not args.readelf:
         parser.error('--native-lib requires --readelf')

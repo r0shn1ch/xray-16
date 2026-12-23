@@ -1,4 +1,10 @@
+#include "Common/Common.hpp"
+#include "xrCore/xrCore.h"
+#include "xrCore/FS.h"
+#include "Layers/xrRender/ParticleFormat.h"
 #include "ParticleCatalog.h"
+#include "xrCommon/xr_to_string.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,13 +14,18 @@ namespace xray::render::vulkan
 {
 namespace
 {
-constexpr uint32_t effect_time_limited = 1u << 14;
-uint16_t get16(const uint8_t* p) { return uint16_t(p[0]) | (uint16_t(p[1]) << 8); }
+constexpr uint32_t EFFECT_TIME_LIMITED = 1u << 14;
+
+uint16_t get16(const uint8_t* p)
+{
+    return uint16_t(p[0]) | (uint16_t(p[1]) << 8);
+}
+
 uint32_t get32(const uint8_t* p)
 {
-    return uint32_t(p[0]) | (uint32_t(p[1]) << 8) |
-        (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+    return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
 }
+
 void put32(uint8_t* dest, uint32_t value)
 {
     for (unsigned i = 0; i < sizeof(value); ++i)
@@ -32,130 +43,159 @@ struct Cursor
 {
     LevelBytes bytes;
     size_t at{};
+
     bool take(size_t size, const uint8_t*& data)
     {
-        if (!bytes.data || at > bytes.size || size > bytes.size - at) return false;
+        if (!bytes.data || at > bytes.size || size > bytes.size - at)
+            return false;
         data = bytes.data + at;
         at += size;
         return true;
     }
+
     bool word(uint16_t& value)
     {
         const uint8_t* p;
-        if (!take(2, p)) return false;
+        if (!take(2, p))
+            return false;
         value = get16(p);
         return true;
     }
+
     bool integer(uint32_t& value)
     {
         const uint8_t* p;
-        if (!take(4, p)) return false;
+        if (!take(4, p))
+            return false;
         value = get32(p);
         return true;
     }
+
     bool real(float& value)
     {
         uint32_t bits;
-        if (!integer(bits)) return false;
+        if (!integer(bits))
+            return false;
         std::memcpy(&value, &bits, 4);
         return std::isfinite(value);
     }
-    bool name(std::string& value)
+
+    bool name(xr_string& value)
     {
         size_t end = at;
-        while (end < bytes.size && bytes.data[end] && end - at < 256) ++end;
-        if (end >= bytes.size || end - at >= 256) return false;
-        value.assign(reinterpret_cast<const char*>(bytes.data + at), end - at);
+        while (end < bytes.size && bytes.data[end] && end - at < 256)
+            ++end;
+        if (end >= bytes.size || end - at >= 256)
+            return false;
+        value.assign(reinterpret_cast<pcstr>(bytes.data + at), end - at);
         at = end + 1;
         return true;
     }
-    bool done() const { return at == bytes.size; }
+
+    bool done() const
+    {
+        return at == bytes.size;
+    }
 };
 
-bool chunks(LevelBytes bytes, std::vector<std::pair<uint32_t, LevelBytes>>& result)
+bool chunks(LevelBytes bytes, xr_vector<std::pair<uint32_t, LevelBytes>>& result)
 {
-    Cursor r{bytes};
+    Cursor r{ bytes };
     while (!r.done())
     {
         uint32_t id, size;
         const uint8_t* p;
-        if (!r.integer(id) || !r.integer(size) || (id & 0x80000000u) || !r.take(size, p)) return false;
-        result.emplace_back(id, LevelBytes{p, size});
+        if (!r.integer(id) || !r.integer(size) || (id & CFS_CompressMark) || !r.take(size, p))
+            return false;
+        result.emplace_back(id, LevelBytes{ p, size });
     }
     return true;
 }
-LevelBytes find(const std::vector<std::pair<uint32_t, LevelBytes>>& chunks, uint32_t id)
+
+LevelBytes find(const xr_vector<std::pair<uint32_t, LevelBytes>>& chunks, uint32_t id)
 {
-    for (const auto& chunk : chunks) if (chunk.first == id) return chunk.second;
+    for (const auto& chunk : chunks)
+        if (chunk.first == id)
+            return chunk.second;
     return {};
 }
-bool unique_chunks(const std::vector<std::pair<uint32_t, LevelBytes>>& chunks)
+
+bool unique_chunks(const xr_vector<std::pair<uint32_t, LevelBytes>>& chunks)
 {
     for (size_t i = 0; i < chunks.size(); ++i)
         for (size_t j = i + 1; j < chunks.size(); ++j)
-            if (chunks[i].first == chunks[j].first) return false;
+            if (chunks[i].first == chunks[j].first)
+                return false;
     return true;
 }
 
-bool effect(LevelBytes bytes, ParticleEffectDef& def, std::string& reason)
+bool effect(LevelBytes bytes, ParticleEffectDef& def, xr_string& reason)
 {
-    const auto reject = [&](const char* message) { reason = message; return false; };
-    std::vector<std::pair<uint32_t, LevelBytes>> parts;
-    if (!chunks(bytes, parts) || !unique_chunks(parts)) return reject("chunk table");
-    Cursor version{find(parts, 1)}, name{find(parts, 2)}, maximum{find(parts, 3)}, flags{find(parts, 5)};
+    const auto reject = [&](pcstr message)
+    {
+        reason = message;
+        return false;
+    };
+    xr_vector<std::pair<uint32_t, LevelBytes>> parts;
+    if (!chunks(bytes, parts) || !unique_chunks(parts))
+        return reject("chunk table");
+    Cursor version{ find(parts, PED_CHUNK_VERSION) }, name{ find(parts, PED_CHUNK_NAME) }, maximum{ find(parts, PED_CHUNK_EFFECTDATA) },
+        flags{ find(parts, PED_CHUNK_FLAGS) };
     uint16_t number;
-    if (!version.word(number) || number != 1 || !version.done()) return reject("version");
-    if (!name.name(def.name) || def.name.empty() || !name.done()) return reject("name");
-    if (!maximum.integer(def.max_particles) || !maximum.done()) return reject("particle limit chunk");
-    if (!def.max_particles || def.max_particles > 65535) return reject("particle limit range");
+    if (!version.word(number) || number != PED_VERSION || !version.done())
+        return reject("version");
+    if (!name.name(def.name) || def.name.empty() || !name.done())
+        return reject("name");
+    if (!maximum.integer(def.max_particles) || !maximum.done())
+        return reject("particle limit chunk");
+    if (!def.max_particles || def.max_particles > 65535)
+        return reject("particle limit range");
     // CPEDef::Load treats PED_CHUNK_FLAGS as optional; the constructor leaves
     // flags at zero when older particle libraries omit it.
-    if (flags.bytes.data && (!flags.integer(def.flags) || !flags.done())) return reject("flags chunk");
-    auto actions = find(parts, 4);
-    if (!actions.data || actions.size < 4 || actions.size > 8 * 1024 * 1024 ||
-        get32(actions.data) > 4096 || get32(actions.data) > (actions.size - 4) / 4)
+    if (flags.bytes.data && (!flags.integer(def.flags) || !flags.done()))
+        return reject("flags chunk");
+    auto actions = find(parts, PED_CHUNK_ACTIONLIST);
+    if (!actions.data || actions.size < 4 || actions.size > 8 * 1024 * 1024 || get32(actions.data) > 4096 || get32(actions.data) > (actions.size - 4) / 4)
         return reject("action list");
     def.actions.assign(actions.data, actions.data + actions.size);
     if (def.flags & 1u)
     {
-        Cursor sprite{find(parts, 7)};
+        Cursor sprite{ find(parts, PED_CHUNK_SPRITE) };
         if (!sprite.name(def.shader) || !sprite.name(def.texture) || def.texture.empty())
             return reject("sprite chunk");
     }
     if (def.flags & (1u << 10))
     {
-        Cursor frame{find(parts, 6)};
+        Cursor frame{ find(parts, PED_CHUNK_FRAME) };
         float unused[2];
         int32_t columns, count;
         uint32_t bits;
-        if (!frame.real(def.frame_size[0]) || !frame.real(def.frame_size[1]) ||
-            !frame.real(unused[0]) || !frame.real(unused[1]) ||
-            !frame.integer(bits)) return reject("frame chunk");
+        if (!frame.real(def.frame_size[0]) || !frame.real(def.frame_size[1]) || !frame.real(unused[0]) || !frame.real(unused[1]) || !frame.integer(bits))
+            return reject("frame chunk");
         columns = static_cast<int32_t>(bits);
-        if (!frame.integer(bits)) return reject("frame chunk");
+        if (!frame.integer(bits))
+            return reject("frame chunk");
         count = static_cast<int32_t>(bits);
-        if (!frame.real(def.frame_rate) || columns <= 0 || count <= 0 ||
-            count > 256 || def.frame_size[0] <= 0.f || def.frame_size[1] <= 0.f ||
-            def.frame_rate < 0.f) return reject("frame values");
+        if (!frame.real(def.frame_rate) || columns <= 0 || count <= 0 || count > 256 || def.frame_size[0] <= 0.f || def.frame_size[1] <= 0.f || def.frame_rate < 0.f)
+            return reject("frame values");
         def.frame_columns = columns;
         def.frame_count = count;
     }
-    if (def.flags & effect_time_limited)
+    if (def.flags & EFFECT_TIME_LIMITED)
     {
-        Cursor limit{find(parts, 8)};
+        Cursor limit{ find(parts, PED_CHUNK_TIMELIMIT) };
         if (!limit.real(def.time_limit) || def.time_limit < 0.f)
             return reject("time limit chunk");
     }
     if (def.flags & (1u << 16))
     {
-        Cursor collision{find(parts, 0x21)};
-        if (!collision.real(def.collision_friction) || !collision.real(def.collision_resilience) ||
-            !collision.real(def.collision_cutoff))
+        Cursor collision{ find(parts, PED_CHUNK_COLLISION) };
+        if (!collision.real(def.collision_friction) || !collision.real(def.collision_resilience) || !collision.real(def.collision_cutoff))
             return reject("collision chunk");
     }
-    if(def.flags & (1u<<18))
+    if (def.flags & (1u << 18))
     {
-        const auto scale_bytes = find(parts, 0x22);
+        const auto scale_bytes = find(parts, PED_CHUNK_VEL_SCALE);
         if (!scale_bytes.data)
         {
             // CPEDef starts with a zero velocity scale. Release builds tolerate
@@ -165,30 +205,30 @@ bool effect(LevelBytes bytes, ParticleEffectDef& def, std::string& reason)
         }
         else
         {
-            Cursor scale{scale_bytes};
+            Cursor scale{ scale_bytes };
             for (size_t i = 0; i < def.velocity_scale.size(); ++i)
             {
                 const size_t offset = scale.at;
                 if (!scale.real(def.velocity_scale[i]))
                 {
                     if (offset + sizeof(uint32_t) > scale_bytes.size)
-                        reason = "velocity scale truncated: bytes=" + std::to_string(scale_bytes.size) +
-                            " index=" + std::to_string(i);
+                        reason = "velocity scale truncated: bytes=" + xr_to_string(scale_bytes.size) + " index=" + xr_to_string(i);
                     else
-                        reason = "velocity scale nonfinite: index=" + std::to_string(i) +
-                            " bits=" + std::to_string(get32(scale_bytes.data + offset));
+                        reason = "velocity scale nonfinite: index=" + xr_to_string(i) + " bits=" + xr_to_string(get32(scale_bytes.data + offset));
                     return false;
                 }
             }
         }
     }
-    if(def.flags & (1u<<15))
+    if (def.flags & (1u << 15))
     {
-        const auto bytes=find(parts,0x25);
-        if(bytes.data)
+        const auto bytes = find(parts, PED_CHUNK_ALIGN_TO_PATH);
+        if (bytes.data)
         {
-            Cursor align{bytes};
-            for(float& value:def.align_rotation) if(!align.real(value)) return reject("alignment chunk");
+            Cursor align{ bytes };
+            for (float& value : def.align_rotation)
+                if (!align.real(value))
+                    return reject("alignment chunk");
         }
     }
     return true;
@@ -202,106 +242,158 @@ bool read_group_item(Cursor& r, ParticleGroupItem& item, size_t& timing_offset)
     return r.real(item.begin) && r.real(item.end) && r.integer(item.flags);
 }
 
-bool group(LevelBytes bytes, ParticleGroupDef& def, std::string& reason)
+bool group(LevelBytes bytes, ParticleGroupDef& def, xr_string& reason)
 {
-    std::vector<std::pair<uint32_t, LevelBytes>> parts;
-    if (!chunks(bytes, parts) || !unique_chunks(parts)) { reason = "chunk table"; return false; }
-    Cursor version{find(parts, 1)}, name{find(parts, 2)}, flags{find(parts, 3)};
+    xr_vector<std::pair<uint32_t, LevelBytes>> parts;
+    if (!chunks(bytes, parts) || !unique_chunks(parts))
+    {
+        reason = "chunk table";
+        return false;
+    }
+    Cursor version{ find(parts, PGD_CHUNK_VERSION) }, name{ find(parts, PGD_CHUNK_NAME) }, flags{ find(parts, PGD_CHUNK_FLAGS) };
     uint16_t number;
-    if (!version.word(number) || number != 3) { reason = "version"; return false; }
-    if (!name.name(def.name) || def.name.empty()) { reason = "name"; return false; }
+    if (!version.word(number) || number != PGD_VERSION)
+    {
+        reason = "version";
+        return false;
+    }
+    if (!name.name(def.name) || def.name.empty())
+    {
+        reason = "name";
+        return false;
+    }
     // CPGDef::Load reads this optional field with r_chunk, leaving the
     // default Flags32 value when old particle libraries omit it.
-    if (flags.bytes.data && !flags.integer(def.flags)) { reason = "flags"; return false; }
-    const auto limit = find(parts, 5);
+    if (flags.bytes.data && !flags.integer(def.flags))
+    {
+        reason = "flags";
+        return false;
+    }
+    const auto limit = find(parts, PGD_CHUNK_TIME_LIMIT);
     if (limit.data)
     {
-        Cursor r{limit};
-        if (!r.real(def.authored_time_limit)) { reason = "time limit"; return false; }
+        Cursor r{ limit };
+        if (!r.real(def.authored_time_limit))
+        {
+            reason = "time limit";
+            return false;
+        }
         def.time_limit = def.authored_time_limit;
     }
-    const auto effects = find(parts, 4);
+    const auto effects = find(parts, PGD_CHUNK_EFFECTS);
     if (effects.data)
     {
-        Cursor r{effects};
+        Cursor r{ effects };
         uint32_t count;
-        if (!r.integer(count) || count > 1024) { reason = "effect count"; return false; }
+        if (!r.integer(count) || count > 1024)
+        {
+            reason = "effect count";
+            return false;
+        }
         for (uint32_t i = 0; i < count; ++i)
         {
             ParticleGroupItem item;
             size_t timing_offset;
             if (!read_group_item(r, item, timing_offset))
-            { reason = "effect entry " + std::to_string(i); return false; }
+            {
+                reason = "effect entry " + xr_to_string(i);
+                return false;
+            }
             def.effects.push_back(std::move(item));
         }
     }
     if (def.time_limit <= 0.f)
-        for (const auto& item : def.effects) def.time_limit = std::max(def.time_limit, item.end);
+        for (const auto& item : def.effects)
+            def.time_limit = std::max(def.time_limit, item.end);
     return true;
 }
-}
+} // namespace
 
-const ParticleEffectDef* ParticleCatalog::effect(const std::string& name) const
+const ParticleEffectDef* ParticleCatalog::effect(const xr_string& name) const
 {
-    for (const auto& def : effects) if (def.name == name) return &def;
-    return nullptr;
-}
-const ParticleGroupDef* ParticleCatalog::group(const std::string& name) const
-{
-    for (const auto& def : groups) if (def.name == name) return &def;
+    for (const auto& def : effects)
+        if (def.name == name)
+            return &def;
     return nullptr;
 }
 
-bool parse_particle_catalog(LevelBytes bytes, ParticleCatalog& result, std::string& error)
+const ParticleGroupDef* ParticleCatalog::group(const xr_string& name) const
+{
+    for (const auto& def : groups)
+        if (def.name == name)
+            return &def;
+    return nullptr;
+}
+
+bool parse_particle_catalog(LevelBytes bytes, ParticleCatalog& result, xr_string& error)
 {
     if (!bytes.data || bytes.size > 64 * 1024 * 1024)
-    { error = "particle catalog is missing or too large"; return false; }
-    std::vector<std::pair<uint32_t, LevelBytes>> root;
+    {
+        error = "particle catalog is missing or too large";
+        return false;
+    }
+    xr_vector<std::pair<uint32_t, LevelBytes>> root;
     Cursor version;
-    if (!chunks(bytes, root) || !unique_chunks(root) || !(version.bytes = find(root, 1)).data)
-    { error = "invalid particle library chunk table"; return false; }
+    if (!chunks(bytes, root) || !unique_chunks(root) || !(version.bytes = find(root, PS_CHUNK_VERSION)).data)
+    {
+        error = "invalid particle library chunk table";
+        return false;
+    }
     uint16_t number;
-    if (!version.word(number) || number != 1 || !version.done())
-    { error = "unsupported particle library version"; return false; }
+    if (!version.word(number) || number != PS_VERSION || !version.done())
+    {
+        error = "unsupported particle library version";
+        return false;
+    }
     ParticleCatalog parsed;
     size_t skipped_effects = 0, skipped_groups = 0, defaulted_velocity_scales = 0;
-    std::string first_skipped;
-    for (uint32_t kind : {3u, 4u})
+    xr_string first_skipped;
+    for (uint32_t kind : { PS_CHUNK_SECONDGEN, PS_CHUNK_THIRDGEN })
     {
         const auto container = find(root, kind);
-        if (!container.data) continue;
-        std::vector<std::pair<uint32_t, LevelBytes>> entries;
+        if (!container.data)
+            continue;
+        xr_vector<std::pair<uint32_t, LevelBytes>> entries;
         if (!chunks(container, entries) || entries.size() > 100000)
-        { error = "invalid particle library entries"; return false; }
+        {
+            error = "invalid particle library entries";
+            return false;
+        }
         for (size_t i = 0; i < entries.size(); ++i)
         {
             if (entries[i].first != i)
-            { error = "invalid particle definition index kind=" + std::to_string(kind) +
-                " entry=" + std::to_string(i); return false; }
-            if (kind == 3)
+            {
+                error = "invalid particle definition index kind=" + xr_to_string(kind) + " entry=" + xr_to_string(i);
+                return false;
+            }
+            if (kind == PS_CHUNK_SECONDGEN)
             {
                 ParticleEffectDef def;
-                std::string reason;
+                xr_string reason;
                 if (effect(entries[i].second, def, reason))
                 {
-                    if (reason == "defaulted velocity scale to zero") ++defaulted_velocity_scales;
+                    if (reason == "defaulted velocity scale to zero")
+                        ++defaulted_velocity_scales;
                     parsed.effects.push_back(std::move(def));
                 }
                 else
                 {
                     ++skipped_effects;
-                    if (first_skipped.empty()) first_skipped = "effect=" + std::to_string(i) + " reason=" + reason;
+                    if (first_skipped.empty())
+                        first_skipped = "effect=" + xr_to_string(i) + " reason=" + reason;
                 }
             }
             else
             {
                 ParticleGroupDef def;
-                std::string reason;
-                if (group(entries[i].second, def, reason)) parsed.groups.push_back(std::move(def));
+                xr_string reason;
+                if (group(entries[i].second, def, reason))
+                    parsed.groups.push_back(std::move(def));
                 else
                 {
                     ++skipped_groups;
-                    if (first_skipped.empty()) first_skipped = "group=" + std::to_string(i) + " reason=" + reason;
+                    if (first_skipped.empty())
+                        first_skipped = "group=" + xr_to_string(i) + " reason=" + reason;
                 }
             }
         }
@@ -311,60 +403,82 @@ bool parse_particle_catalog(LevelBytes bytes, ParticleCatalog& result, std::stri
     {
         const auto before = def.effects.size();
         def.effects.erase(std::remove_if(def.effects.begin(), def.effects.end(),
-            [&](const ParticleGroupItem& item) { return !parsed.effect(item.effect); }), def.effects.end());
+                              [&](const ParticleGroupItem& item)
+                              {
+                                  return !parsed.effect(item.effect);
+                              }),
+            def.effects.end());
         skipped_items += before - def.effects.size();
         for (auto& item : def.effects)
         {
-            if (!item.on_play.empty() && !parsed.effect(item.on_play)) item.flags &= ~(1u << 1);
-            if (!item.on_birth.empty() && !parsed.effect(item.on_birth)) item.flags &= ~(1u << 5);
-            if (!item.on_dead.empty() && !parsed.effect(item.on_dead)) item.flags &= ~(1u << 6);
+            if (!item.on_play.empty() && !parsed.effect(item.on_play))
+                item.flags &= ~(1u << 1);
+            if (!item.on_birth.empty() && !parsed.effect(item.on_birth))
+                item.flags &= ~(1u << 5);
+            if (!item.on_dead.empty() && !parsed.effect(item.on_dead))
+                item.flags &= ~(1u << 6);
         }
     }
     if (parsed.effects.empty() && parsed.groups.empty())
-    { error = "no supported particle definitions (" + first_skipped + ")"; return false; }
+    {
+        error = "no supported particle definitions (" + first_skipped + ")";
+        return false;
+    }
     result = std::move(parsed);
-    error = skipped_effects || skipped_groups || skipped_items ?
-        "skipped unsupported definitions: effects=" + std::to_string(skipped_effects) +
-        " groups=" + std::to_string(skipped_groups) + " group-items=" + std::to_string(skipped_items) +
-        " first=" + first_skipped : defaulted_velocity_scales ?
-        "legacy defaults applied: velocity_scale=" + std::to_string(defaulted_velocity_scales) : std::string{};
+    error = skipped_effects || skipped_groups || skipped_items ? "skipped unsupported definitions: effects=" +
+            xr_to_string(skipped_effects) +
+            " groups=" +
+            xr_to_string(skipped_groups) +
+            " group-items=" +
+            xr_to_string(skipped_items) +
+            " first=" +
+            first_skipped :
+        defaulted_velocity_scales ? "legacy defaults applied: velocity_scale=" + xr_to_string(defaulted_velocity_scales) :
+                                    xr_string{};
     return true;
 }
-bool duplicate_particle_effect(std::vector<uint8_t>& library, const std::string& source,
-    const std::string& name, std::string& error)
+
+bool duplicate_particle_effect(xr_vector<uint8_t>& library, const xr_string& source, const xr_string& name, xr_string& error)
 {
-    if (name.empty() || name.size() > 255 || name.find('\0') != std::string::npos)
+    if (name.empty() || name.size() > 255 || name.find('\0') != xr_string::npos)
     {
         error = "Invalid effect copy name";
         return false;
     }
-    const LevelBytes input{library.data(), library.size()};
+    const LevelBytes input{ library.data(), library.size() };
     ParticleCatalog catalog;
-    if (!parse_particle_catalog(input, catalog, error)) return false;
+    if (!parse_particle_catalog(input, catalog, error))
+        return false;
     if (!catalog.effect(source) || catalog.group(name))
     {
         error = "Source effect missing or copy name already used by a group";
         return false;
     }
-    std::vector<std::pair<uint32_t, LevelBytes>> root, entries, fields;
+    xr_vector<std::pair<uint32_t, LevelBytes>> root, entries, fields;
     chunks(input, root);
-    const auto table = find(root, 3);
+    const auto table = find(root, PS_CHUNK_SECONDGEN);
     chunks(table, entries);
     LevelBytes record{}, old_name{};
     for (const auto& entry : entries)
     {
         fields.clear();
-        if (!chunks(entry.second, fields)) continue;
-        const auto field = find(fields, 2);
-        Cursor cursor{field};
-        std::string candidate;
-        if (!cursor.name(candidate)) continue;
+        if (!chunks(entry.second, fields))
+            continue;
+        const auto field = find(fields, PED_CHUNK_NAME);
+        Cursor cursor{ field };
+        xr_string candidate;
+        if (!cursor.name(candidate))
+            continue;
         if (candidate == name || (candidate == source && (record.data || !unique_chunks(fields))))
         {
             error = "Duplicate copy name or ambiguous source effect";
             return false;
         }
-        if (candidate == source) { record = entry.second; old_name = field; }
+        if (candidate == source)
+        {
+            record = entry.second;
+            old_name = field;
+        }
     }
     if (!record.data || entries.size() >= 100000)
     {
@@ -378,7 +492,7 @@ bool duplicate_particle_effect(std::vector<uint8_t>& library, const std::string&
         error = "Effect copy exceeds the particle library size limit";
         return false;
     }
-    std::vector<uint8_t> copy(8);
+    xr_vector<uint8_t> copy(8);
     put32(copy.data(), static_cast<uint32_t>(entries.size()));
     put32(copy.data() + 4, static_cast<uint32_t>(copied_size));
     copy.insert(copy.end(), record.data, old_name.data);
@@ -392,19 +506,19 @@ bool duplicate_particle_effect(std::vector<uint8_t>& library, const std::string&
     return true;
 }
 
-bool remove_particle_effect(std::vector<uint8_t>& library, const std::string& name, std::string& error)
+bool remove_particle_effect(xr_vector<uint8_t>& library, const xr_string& name, xr_string& error)
 {
-    const LevelBytes input{library.data(), library.size()};
+    const LevelBytes input{ library.data(), library.size() };
     ParticleCatalog catalog;
     if (!parse_particle_catalog(input, catalog, error))
         return false;
-    std::vector<std::pair<uint32_t, LevelBytes>> root, effects, groups, fields;
+    xr_vector<std::pair<uint32_t, LevelBytes>> root, effects, groups, fields;
     if (!chunks(input, root) || !unique_chunks(root))
     {
         error = "The particle library has ambiguous tables";
         return false;
     }
-    const auto group_table = find(root, 4);
+    const auto group_table = find(root, PS_CHUNK_THIRDGEN);
     if (group_table.data && (!chunks(group_table, groups) || groups.size() != catalog.groups.size()))
     {
         error = "Cannot check references in every particle group";
@@ -417,7 +531,7 @@ bool remove_particle_effect(std::vector<uint8_t>& library, const std::string& na
                 error = "Effect is referenced by group: " + group.name;
                 return false;
             }
-    const auto table = find(root, 3);
+    const auto table = find(root, PS_CHUNK_SECONDGEN);
     if (name.empty() || !catalog.effect(name) || !chunks(table, effects))
     {
         error = "Effect was not found in the library";
@@ -429,8 +543,8 @@ bool remove_particle_effect(std::vector<uint8_t>& library, const std::string& na
         fields.clear();
         if (!chunks(effects[index].second, fields))
             continue;
-        Cursor cursor{find(fields, 2)};
-        std::string candidate;
+        Cursor cursor{ find(fields, PED_CHUNK_NAME) };
+        xr_string candidate;
         if (!cursor.name(candidate) || candidate != name)
             continue;
         if (removed_index != effects.size() || !unique_chunks(fields))
@@ -457,8 +571,7 @@ bool remove_particle_effect(std::vector<uint8_t>& library, const std::string& na
     return true;
 }
 
-bool edit_particle_effect_limit(std::vector<uint8_t>& library, const std::string& name,
-    uint32_t max_particles, std::string& error, std::optional<float> time_limit,
+bool edit_particle_effect_limit(xr_vector<uint8_t>& library, const xr_string& name, uint32_t max_particles, xr_string& error, std::optional<float> time_limit,
     const ParticleSpriteMaterial* material)
 {
     if (!max_particles || max_particles > 65535 || name.empty())
@@ -471,7 +584,7 @@ bool edit_particle_effect_limit(std::vector<uint8_t>& library, const std::string
         error = "effect duration must be nonnegative, or -1 to disable it";
         return false;
     }
-    const LevelBytes input{library.data(), library.size()};
+    const LevelBytes input{ library.data(), library.size() };
     ParticleCatalog validated;
     if (!parse_particle_catalog(input, validated, error))
         return false;
@@ -481,8 +594,8 @@ bool edit_particle_effect_limit(std::vector<uint8_t>& library, const std::string
         error = "particle effect is missing or unsupported: " + name;
         return false;
     }
-    std::vector<std::pair<uint32_t, LevelBytes>> root, entries, parts;
-    if (!chunks(input, root) || !chunks(find(root, 3), entries))
+    xr_vector<std::pair<uint32_t, LevelBytes>> root, entries, parts;
+    if (!chunks(input, root) || !chunks(find(root, PS_CHUNK_SECONDGEN), entries))
     {
         error = "invalid particle effect table";
         return false;
@@ -494,19 +607,19 @@ bool edit_particle_effect_limit(std::vector<uint8_t>& library, const std::string
         parts.clear();
         if (!chunks(entry.second, parts))
             continue;
-        Cursor field{find(parts, 2)};
-        std::string candidate;
+        Cursor field{ find(parts, PED_CHUNK_NAME) };
+        xr_string candidate;
         if (!field.name(candidate) || candidate != name)
             continue;
-        if (target.data || !unique_chunks(parts) || (target = find(parts, 3)).size != sizeof(uint32_t))
+        if (target.data || !unique_chunks(parts) || (target = find(parts, PED_CHUNK_EFFECTDATA)).size != sizeof(uint32_t))
         {
             error = "ambiguous or invalid particle effect record: " + name;
             return false;
         }
         record = entry.second;
-        flags = find(parts, 5);
-        duration = find(parts, 8);
-        sprite = find(parts, 7);
+        flags = find(parts, PED_CHUNK_FLAGS);
+        duration = find(parts, PED_CHUNK_TIMELIMIT);
+        sprite = find(parts, PED_CHUNK_SPRITE);
     }
     if (!target.data)
     {
@@ -516,10 +629,16 @@ bool edit_particle_effect_limit(std::vector<uint8_t>& library, const std::string
 
     // Updating the original chunk preserves fields and action opcodes that
     // the runtime does not interpret, including unknown legacy chunks.
-    const auto offset = [&](const uint8_t* field) { return static_cast<size_t>(field - input.data); };
+    const auto offset = [&](const uint8_t* field)
+    {
+        return static_cast<size_t>(field - input.data);
+    };
     const auto write = put32;
-    std::vector<uint8_t> updated(record.data, record.data + record.size);
-    const auto local_offset = [&](LevelBytes field) { return static_cast<size_t>(field.data - record.data); };
+    xr_vector<uint8_t> updated(record.data, record.data + record.size);
+    const auto local_offset = [&](LevelBytes field)
+    {
+        return static_cast<size_t>(field.data - record.data);
+    };
     write(updated.data() + local_offset(target), max_particles);
     if (time_limit)
     {
@@ -532,7 +651,7 @@ bool edit_particle_effect_limit(std::vector<uint8_t>& library, const std::string
         uint32_t bits{};
         std::memcpy(&bits, &*time_limit, sizeof(bits));
         const uint32_t old_flags = flags.data ? get32(flags.data) : 0;
-        const uint32_t new_flags = enabled ? old_flags | effect_time_limited : old_flags & ~effect_time_limited;
+        const uint32_t new_flags = enabled ? old_flags | EFFECT_TIME_LIMITED : old_flags & ~EFFECT_TIME_LIMITED;
         const auto append = [&](uint32_t id, uint32_t value)
         {
             const auto start = updated.size();
@@ -541,32 +660,35 @@ bool edit_particle_effect_limit(std::vector<uint8_t>& library, const std::string
             write(updated.data() + start + 4, 4);
             write(updated.data() + start + 8, value);
         };
-        if (flags.data) write(updated.data() + local_offset(flags), new_flags);
-        if (enabled && duration.data) write(updated.data() + local_offset(duration), bits);
-        if (enabled && !flags.data) append(5, new_flags);
-        if (enabled && !duration.data) append(8, bits);
+        if (flags.data)
+            write(updated.data() + local_offset(flags), new_flags);
+        if (enabled && duration.data)
+            write(updated.data() + local_offset(duration), bits);
+        if (enabled && !flags.data)
+            append(5, new_flags);
+        if (enabled && !duration.data)
+            append(8, bits);
     }
     if (material)
     {
-        const auto valid_name = [](const std::string& value)
+        const auto valid_name = [](const xr_string& value)
         {
-            return value.size() < 256 && value.find('\0') == std::string::npos;
+            return value.size() < 256 && value.find('\0') == xr_string::npos;
         };
-        if (!(definition->flags & 1u) || !valid_name(material->shader) ||
-            material->texture.empty() || !valid_name(material->texture))
+        if (!(definition->flags & 1u) || !valid_name(material->shader) || material->texture.empty() || !valid_name(material->texture))
         {
             error = "invalid sprite material for effect: " + name;
             return false;
         }
         const auto start = local_offset(sprite);
         const auto old_names_size = definition->shader.size() + definition->texture.size() + 2;
-        std::vector<uint8_t> names(material->shader.c_str(), material->shader.c_str() + material->shader.size() + 1);
+        xr_vector<uint8_t> names(material->shader.c_str(), material->shader.c_str() + material->shader.size() + 1);
         names.insert(names.end(), material->texture.c_str(), material->texture.c_str() + material->texture.size() + 1);
         updated.erase(updated.begin() + start, updated.begin() + start + old_names_size);
         updated.insert(updated.begin() + start, names.begin(), names.end());
         write(updated.data() + start - 4, static_cast<uint32_t>(sprite.size - old_names_size + names.size()));
     }
-    const auto table = find(root, 3);
+    const auto table = find(root, PS_CHUNK_SECONDGEN);
     const auto remaining_table_bytes = table.size - record.size;
     if (updated.size() > UINT32_MAX - remaining_table_bytes)
     {
@@ -586,18 +708,16 @@ bool edit_particle_effect_limit(std::vector<uint8_t>& library, const std::string
     return true;
 }
 
-static bool update_particle_group_item(std::vector<uint8_t>& library, const std::string& name,
-    size_t item_index, float begin, float end, std::string& error, const std::string* replacement,
-    std::optional<ParticleGroupItemOperation> operation, bool add = false,
-    const ParticleGroupChildEdits& children = {}, std::optional<float> group_duration = {})
+static bool update_particle_group_item(xr_vector<uint8_t>& library, const xr_string& name, size_t item_index, float begin, float end, xr_string& error,
+    const xr_string* replacement, std::optional<ParticleGroupItemOperation> operation, bool add = false, const ParticleGroupChildEdits& children = {},
+    std::optional<float> group_duration = {})
 {
-    if (!operation && !group_duration &&
-        (!std::isfinite(begin) || !std::isfinite(end) || begin < 0.f || end <= begin))
+    if (!operation && !group_duration && (!std::isfinite(begin) || !std::isfinite(end) || begin < 0.f || end <= begin))
     {
         error = "Group effect end must be greater than its nonnegative start.";
         return false;
     }
-    const LevelBytes input{library.data(), library.size()};
+    const LevelBytes input{ library.data(), library.size() };
     ParticleCatalog catalog;
     if (!parse_particle_catalog(input, catalog, error))
         return false;
@@ -620,9 +740,9 @@ static bool update_particle_group_item(std::vector<uint8_t>& library, const std:
         error = "Group effect entry not found: " + name;
         return false;
     }
-    std::vector<std::pair<uint32_t, LevelBytes>> root, groups, parts;
+    xr_vector<std::pair<uint32_t, LevelBytes>> root, groups, parts;
     chunks(input, root);
-    const auto table = find(root, 4);
+    const auto table = find(root, PS_CHUNK_THIRDGEN);
     chunks(table, groups);
     LevelBytes record{}, effects{}, duration{};
     for (const auto& entry : groups)
@@ -630,8 +750,8 @@ static bool update_particle_group_item(std::vector<uint8_t>& library, const std:
         parts.clear();
         if (!chunks(entry.second, parts))
             continue;
-        Cursor group_name{find(parts, 2)};
-        std::string candidate;
+        Cursor group_name{ find(parts, PGD_CHUNK_NAME) };
+        xr_string candidate;
         if (!group_name.name(candidate) || candidate != name)
             continue;
         if (record.data || !unique_chunks(parts))
@@ -640,8 +760,8 @@ static bool update_particle_group_item(std::vector<uint8_t>& library, const std:
             return false;
         }
         record = entry.second;
-        effects = find(parts, 4);
-        duration = find(parts, 5);
+        effects = find(parts, PGD_CHUNK_EFFECTS);
+        duration = find(parts, PGD_CHUNK_TIME_LIMIT);
     }
     constexpr size_t max_catalog_bytes = 64 * 1024 * 1024;
     if (group_duration && record.data)
@@ -659,7 +779,7 @@ static bool update_particle_group_item(std::vector<uint8_t>& library, const std:
                 error = "Particle catalog exceeds the size limit.";
                 return false;
             }
-            put32(field, 5);
+            put32(field, PGD_CHUNK_TIME_LIMIT);
             put32(field + 4, 4);
             put_real(field + 8, *group_duration);
             const size_t table_offset = table.data - input.data;
@@ -673,7 +793,7 @@ static bool update_particle_group_item(std::vector<uint8_t>& library, const std:
     }
     if (add && record.data)
     {
-        Cursor cursor{effects};
+        Cursor cursor{ effects };
         uint32_t count = 0;
         if (effects.data && (!cursor.integer(count) || count >= 1024))
         {
@@ -691,7 +811,7 @@ static bool update_particle_group_item(std::vector<uint8_t>& library, const std:
             }
         }
         const auto prefix = effects.data ? 0u : 12u;
-        std::vector<uint8_t> bytes(prefix + replacement->size() + 4 + 12, 0);
+        xr_vector<uint8_t> bytes(prefix + replacement->size() + 4 + 12, 0);
         if (bytes.size() > max_catalog_bytes - library.size())
         {
             error = "Particle catalog exceeds the size limit.";
@@ -704,7 +824,7 @@ static bool update_particle_group_item(std::vector<uint8_t>& library, const std:
         put32(timing + 8, 1u << 2); // Enabled
         if (!effects.data)
         {
-            put32(bytes.data(), 4);
+            put32(bytes.data(), PGD_CHUNK_EFFECTS);
             put32(bytes.data() + 4, static_cast<uint32_t>(bytes.size() - 8));
             put32(bytes.data() + 8, 1);
         }
@@ -722,7 +842,7 @@ static bool update_particle_group_item(std::vector<uint8_t>& library, const std:
         error.clear();
         return true;
     }
-    Cursor cursor{effects};
+    Cursor cursor{ effects };
     uint32_t count;
     if (cursor.integer(count))
     {
@@ -757,7 +877,7 @@ static bool update_particle_group_item(std::vector<uint8_t>& library, const std:
                         error = "Duplicating this entry would exceed the particle library limits.";
                         return false;
                     }
-                    const std::vector<uint8_t> copy(library.begin() + start, library.begin() + finish);
+                    const xr_vector<uint8_t> copy(library.begin() + start, library.begin() + finish);
                     library.insert(library.begin() + finish, copy.begin(), copy.end());
                     resize_chunks(0, size);
                     put32(library.data() + effects_offset, count + 1);
@@ -771,23 +891,26 @@ static bool update_particle_group_item(std::vector<uint8_t>& library, const std:
                 error.clear();
                 return true;
             }
-            if (replacement || std::any_of(children.begin(), children.end(), [](const auto& child)
-                { return child.has_value(); }))
+            if (replacement ||
+                std::any_of(children.begin(), children.end(),
+                    [](const auto& child)
+                    {
+                        return child.has_value();
+                    }))
             {
-                std::array<const std::string*, 4> names{
-                    replacement ? replacement : &item.effect, &item.on_play, &item.on_birth, &item.on_dead};
+                std::array<const xr_string*, 4> names{ replacement ? replacement : &item.effect, &item.on_play, &item.on_birth, &item.on_dead };
                 for (size_t child = 0; child < children.size(); ++child)
                 {
                     if (!children[child])
                         continue;
                     names[child + 1] = &*children[child];
-                    const auto flag = particle_group_child_flags[child];
+                    const auto flag = PARTICLE_GROUP_CHILD_FLAGS[child];
                     if (children[child]->empty())
                         item.flags &= ~flag;
                     else
                         item.flags |= flag;
                 }
-                std::vector<uint8_t> serialized;
+                xr_vector<uint8_t> serialized;
                 for (const auto* field : names)
                 {
                     serialized.insert(serialized.end(), field->begin(), field->end());
@@ -821,27 +944,23 @@ static bool update_particle_group_item(std::vector<uint8_t>& library, const std:
     return false;
 }
 
-bool edit_particle_group_item(std::vector<uint8_t>& library, const std::string& name,
-    size_t item_index, float begin, float end, std::string& error, const std::string* replacement,
-    const ParticleGroupChildEdits& children)
+bool edit_particle_group_item(xr_vector<uint8_t>& library, const xr_string& name, size_t item_index, float begin, float end, xr_string& error,
+    const xr_string* replacement, const ParticleGroupChildEdits& children)
 {
     return update_particle_group_item(library, name, item_index, begin, end, error, replacement, {}, false, children);
 }
 
-bool change_particle_group_items(std::vector<uint8_t>& library, const std::string& name,
-    size_t item_index, ParticleGroupItemOperation operation, std::string& error)
+bool change_particle_group_items(xr_vector<uint8_t>& library, const xr_string& name, size_t item_index, ParticleGroupItemOperation operation, xr_string& error)
 {
     return update_particle_group_item(library, name, item_index, 0.f, 0.f, error, nullptr, operation);
 }
 
-bool add_particle_group_item(std::vector<uint8_t>& library, const std::string& group_name,
-    const std::string& effect_name, float begin, float end, std::string& error)
+bool add_particle_group_item(xr_vector<uint8_t>& library, const xr_string& group_name, const xr_string& effect_name, float begin, float end, xr_string& error)
 {
     return update_particle_group_item(library, group_name, 0, begin, end, error, &effect_name, {}, true);
 }
 
-bool edit_particle_group_duration(std::vector<uint8_t>& library, const std::string& group_name,
-    float seconds, std::string& error)
+bool edit_particle_group_duration(xr_vector<uint8_t>& library, const xr_string& group_name, float seconds, xr_string& error)
 {
     if (!std::isfinite(seconds) || seconds < 0.f)
     {

@@ -1,7 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -9,9 +9,9 @@ namespace xray::render::vulkan
 // or destroying the registry. Exact names and variant guard hash collisions.
 template <class Value> class ShaderPairCache
 {
-    struct Entry { std::string vertex, fragment; uint64_t variant{}; const Value* value{}; };
-    std::array<Entry,128> entries_{};
-    mutable size_t last_hit_{};
+    struct Entry { xr_string vertex, fragment; uint64_t variant{}; const Value* value{}; };
+    std::array<Entry,128> m_entries{};
+    mutable size_t m_last_hit{};
     static size_t slot(const char* vertex, const char* fragment, uint64_t variant)
     {
         uint64_t hash=14695981039346656037ull;
@@ -34,23 +34,23 @@ public:
     {
         // Adjacent draws often use the same shader pair. Compare that key
         // before hashing both names again.
-        const auto& last = entries_[last_hit_];
+        const auto& last = m_entries[m_last_hit];
         if (matches(last, vertex, fragment, variant))
             return last.value;
         const size_t index = slot(vertex, fragment, variant);
-        const auto& item = entries_[index];
+        const auto& item = m_entries[index];
         if (!matches(item, vertex, fragment, variant))
             return nullptr;
-        last_hit_ = index;
+        m_last_hit = index;
         return item.value;
     }
     void remember(const char* vertex, const char* fragment, const Value* value, uint64_t variant = 0)
     {
         if (!value) return;
-        last_hit_ = slot(vertex, fragment, variant);
-        auto& item = entries_[last_hit_];
+        m_last_hit = slot(vertex, fragment, variant);
+        auto& item = m_entries[m_last_hit];
         item.vertex=vertex;item.fragment=fragment;item.variant=variant;item.value=value;
     }
-    void clear() { for(auto& item:entries_)item.value=nullptr; }
+    void clear() { for(auto& item:m_entries)item.value=nullptr; }
 };
 }

@@ -9,15 +9,17 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 
 
 ANDROID = Path(__file__).resolve().parent
 BUILD = ANDROID.parent / "build"
 VCPKG_REVISION = "8f363bdc11359ede4bc51e5eb32a2617538049c8"
-ARCHITECTURES = {"armeabi-v7a": "arm", "arm64-v8a": "arm64", "x86_64": "x64"}
+ARCHITECTURES = {"armeabi-v7a": "arm", "arm64-v8a": "arm64", "x86": "x86", "x86_64": "x64"}
 PACKAGES = (
-    "sdl2[core]", "openal-soft[core]", "libjpeg-turbo", "libogg", "libvorbis", "libtheora", "lzo",
+    "sdl2[core,vulkan]", "openal-soft[core]", "libjpeg-turbo", "libogg", "libvorbis", "libtheora", "lzo",
 )
+INSTALLED_ONLY = os.environ.get("XRAY_DEPENDENCIES_INSTALLED_ONLY") == "ON"
 
 
 def run(*arguments):
@@ -29,11 +31,18 @@ def vcpkg_executable():
     root = Path(system_root).resolve() if system_root else BUILD / "vcpkg"
     executable = root / ("vcpkg.exe" if os.name == "nt" else "vcpkg")
     if not system_root and not (root / "scripts/buildsystems/vcpkg.cmake").is_file():
-        root.mkdir(parents=True, exist_ok=True)
-        git = ("git", "-c", f"safe.directory={root.as_posix()}", "-C", root)
-        run(*git, "init")
-        run(*git, "fetch", "--depth=1", "https://github.com/microsoft/vcpkg.git", VCPKG_REVISION)
-        run(*git, "checkout", "--detach", "FETCH_HEAD")
+        root.parent.mkdir(parents=True, exist_ok=True)
+        if root.exists():
+            raise RuntimeError(f"Incomplete vcpkg checkout in {root}; move it out of the build directory")
+        with tempfile.TemporaryDirectory(prefix="vcpkg-", dir=root.parent) as temp:
+            checkout = Path(temp) / "source"
+            checkout.mkdir()
+            git = ("git", "-c", f"safe.directory={checkout.as_posix()}",
+                   "-c", "maintenance.auto=false", "-C", checkout)
+            run(*git, "init")
+            run(*git, "fetch", "--depth=1", "https://github.com/microsoft/vcpkg.git", VCPKG_REVISION)
+            run(*git, "checkout", "--detach", "FETCH_HEAD")
+            checkout.rename(root)
     if not executable.is_file():
         bootstrap = root / ("bootstrap-vcpkg.bat" if os.name == "nt" else "bootstrap-vcpkg.sh")
         if os.name == "nt":
@@ -47,7 +56,7 @@ def install(abi):
     host = "windows" if os.name == "nt" else sys.platform
     install_root = BUILD / "android-dependencies" / host
     triplet = f"openxray-{ARCHITECTURES[abi]}-android"
-    run(vcpkg_executable(), "install", "--classic", f"--triplet={triplet}",
+    run(vcpkg_executable(), "install", "--classic", "--recurse", f"--triplet={triplet}",
         f"--overlay-triplets={ANDROID / 'triplets'}", f"--x-install-root={install_root}", *PACKAGES)
     return install_root / triplet
 
@@ -66,6 +75,8 @@ def install_host_shaders():
     tool_root = BUILD / "android-dependencies" / sys.platform
     glslang = shutil.which("glslang")
     if not has_shader_optimizer(glslang):
+        if INSTALLED_ONLY:
+            raise RuntimeError("Install an optimizing glslangValidator or glslang on PATH")
         run(vcpkg_executable(), "install", "--classic", "--recurse", f"--triplet={triplet}",
             f"--x-install-root={tool_root}", "glslang[tools,opt]")
         tools = tool_root / triplet / "tools/glslang"
@@ -92,6 +103,13 @@ def find_sdl_source(prefix):
     header = (prefix / "include/SDL2/SDL_version.h").read_text(encoding="utf-8")
     version = ".".join(re.search(rf"(?m)^#define\s+{name}\s+(\d+)", header)[1]
                        for name in ("SDL_MAJOR_VERSION", "SDL_MINOR_VERSION", "SDL_PATCHLEVEL"))
+    # vcpkg usually retains the matching SDL sources after building the native library.
+    vcpkg = Path(os.environ.get("VCPKG_ROOT") or BUILD / "vcpkg")
+    for candidate in sorted((vcpkg / "buildtrees/sdl2/src").glob("*.clean")):
+        version_header = candidate / "include/SDL_version.h"
+        if ((candidate / "android-project/gradlew").is_file() and version_header.is_file()
+                and version_header.read_text(encoding="utf-8") == header):
+            return candidate.resolve()
     cache = BUILD / "renderer-deps"
     source = cache / f"SDL-{version}"
     if not (source / "android-project/gradlew").is_file():
@@ -103,12 +121,27 @@ def find_sdl_source(prefix):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("abi", choices=ARCHITECTURES)
+    parser.add_argument("abi", nargs="?", choices=ARCHITECTURES)
+    parser.add_argument("--vcpkg-executable", action="store_true")
     parser.add_argument("--prefix", type=Path)
     parser.add_argument("--apk", action="store_true")
     parser.add_argument("--host-shaders", action="store_true")
     args = parser.parse_args()
+    if args.vcpkg_executable:
+        print(vcpkg_executable())
+        return
+    if not args.abi:
+        parser.error("an Android ABI is required")
+    if INSTALLED_ONLY and not args.prefix:
+        parser.error("Supply the installed Android dependency prefix")
+    if INSTALLED_ONLY and args.apk and not os.environ.get("SDL2_ANDROID_HOME"):
+        parser.error("Set SDL2_ANDROID_HOME to the matching SDL2 source tree")
     prefix = args.prefix.resolve() if args.prefix else install(args.abi)
+    sdl_config = prefix / "include/SDL2/SDL_config.h"
+    if not sdl_config.is_file() or not re.search(
+        r"(?m)^\s*#\s*define\s+SDL_VIDEO_VULKAN\s+1\b", sdl_config.read_text(encoding="utf-8")
+    ):
+        parser.error(f"SDL2 in {prefix} was built without Vulkan support; use sdl2[core,vulkan]")
     environment = {"ANDROID_DEPS_PREFIX": prefix}
     if args.apk:
         environment["SDL2_ANDROID_HOME"] = find_sdl_source(prefix)

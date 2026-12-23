@@ -36,6 +36,26 @@ class GameShaderVariantsTest(unittest.TestCase):
     def test_precompiled_assets_match_current_sources(self):
         self.assertEqual(check_assets(SHADERS, MANIFEST), [])
 
+    def test_soft_particle_variants_sample_scene_depth(self):
+        for prefix in ("", "gpu_"):
+            for blend in ("blended", "additive", "alpha_add", "multiply", "multiply_2x"):
+                path = SHADERS / f"vk/{prefix}particle_world_soft_{blend}.ps.spv"
+                decorations = {(args[0], args[1]): args[2] for op, args in instructions(path)
+                               if op == 71 and len(args) >= 3}
+                slots = [value for (identifier, kind), value in decorations.items()
+                         if kind == 33 and decorations.get((identifier, 34)) == 2]
+                self.assertEqual(slots, [2], path.name)
+
+    def test_particle_gbuffer_material_layout(self):
+        code = instructions(SHADERS / "vk/gpu_particle_world_deferred.ps.spv")
+        decorations = {(args[0], args[1]): args[2] for op, args in code
+                       if op == 71 and len(args) >= 3}
+        slots = sorted(value for (identifier, kind), value in decorations.items()
+                       if kind == 33 and decorations.get((identifier, 34)) == 0)
+        header = (ROOT / "src/Layers/xrRenderVK/DeferredPass.h").read_text(encoding="utf-8")
+        bindings = header.split("PARTICLE_GBUFFER_BINDINGS[]{", 1)[1].split("}", 1)[0]
+        self.assertEqual(slots, [int(slot) for slot in bindings.split(",")])
+
     def test_gpu_particle_vertex_bindings_and_outputs(self):
         code = list(instructions(SHADERS / "vk/gpu_particle_draw.vs.spv"))
         decorations = {(args[0], args[1]): args[2] for op, args in code if op == 71 and len(args) >= 3}
@@ -65,6 +85,8 @@ class GameShaderVariantsTest(unittest.TestCase):
             "vk/object_opaque.vs.spv", "vk/object_opaque.ps.spv",
             "vk/level_cutout.ps.spv", "vk/object_cutout.ps.spv",
             "vk/object_blended.ps.spv", "vk/skinned_blended.ps.spv",
+            "vk/object_lightplanes_alpha_add.ps.spv", "vk/skinned_lightplanes_alpha_add.ps.spv",
+            "vk/object_forward_opaque.ps.spv",
             "vk/object_priority_opaque.ps.spv", "vk/skinned_priority_opaque.ps.spv",
             "vk/hud_blended.ps.spv", "vk/object_double_sided.ps.spv",
             *{f"vk/skinned_{n}.vs.spv" for n in range(1, 5)},
@@ -87,11 +109,50 @@ class GameShaderVariantsTest(unittest.TestCase):
                                     if (identifier, 30) in decorations}
                 locations = {value for (identifier, kind), value in decorations.items() if kind == 30}
                 if name.endswith(".ps.spv"):
+                    if "VK_FORWARD_DEPTH=1" in variant.get("define", []):
+                        self.assertFalse(output_locations)
+                        self.assertTrue(any(op == 252 for op, _ in code))
+                        expected = {(0, 0)}
+                        if not {"VK_LOD=1", "VK_LEGACY_SURFACE_MAPS=1"}.intersection(variant["define"]):
+                            expected.add((0, 36))
+                        if "VK_GPU_PARTICLE=1" in variant["define"]:
+                            expected.add((1, 6))
+                        self.assertEqual({(decorations[(i, 34)], b) for i, b in bindings.items()}, expected)
+                        continue
                     self.assertIn(0, output_locations)
                     if name not in ("vk/smoke_trail.ps.spv", "vk/trail.ps.spv"):
                         self.assertIn(0, bindings.values())
-                    if name in ("vk/particle_world_deferred.ps.spv", "vk/gpu_particle_world_deferred.ps.spv"):
+                    if variant["source"] == "lightplanes.ps":
+                        forward_set = 2 if "VK_SKINNED=1" in variant["define"] else 1
+                        self.assertEqual({(decorations[(i, 34)], b) for i, b in bindings.items()},
+                                         {(0, 0), (forward_set, 0)})
+                        self.assertEqual(output_locations, {0})
+                        inputs = {args[1] for op, args in code if op == 59 and args[2] == 1}
+                        self.assertEqual({decorations[(i, 30)] for i in inputs if (i, 30) in decorations}, {0, 1})
+                    elif name in ("vk/particle_world_deferred.ps.spv", "vk/gpu_particle_world_deferred.ps.spv"):
                         self.assertEqual(output_locations, {0, 1, 2})
+                    elif "VK_FORWARD_TRANSPARENT=1" in variant.get("define", []):
+                        self.assertEqual(output_locations, {0})
+                        forward_set = 2 if "VK_SKINNED=1" in variant["define"] else 1
+                        lighting = {(decorations[(identifier, 34)], binding)
+                                    for identifier, binding in bindings.items()
+                                    if decorations[(identifier, 34)] >= forward_set}
+                        expected = {(forward_set, 0)}
+                        expected.update((forward_set + 1, slot) for slot in (0, 3, 4, 5, 6, 7, 8, 9))
+                        self.assertEqual(lighting, expected)
+                    elif "VK_FORWARD_OPAQUE=1" in variant.get("define", []):
+                        self.assertEqual(output_locations, {0})
+                        forward_set = 2 if "VK_SKINNED=1" in variant["define"] else 1
+                        lighting = {(decorations[(identifier, 34)], binding)
+                                    for identifier, binding in bindings.items()
+                                    if decorations[(identifier, 34)] >= forward_set}
+                        expected = {(forward_set, 0), (forward_set + 1, 4), (forward_set + 1, 5)}
+                        expected.update((forward_set + 1, slot) for slot in (2, 3, 6, 7, 8, 9, 10, 11))
+                        expected.update({(forward_set + 1, 0), (forward_set + 1, 1)})
+                        if "VK_GPU_PARTICLE=1" in variant["define"]:
+                            expected.remove((1, 0))
+                            expected.update({(1, 6), (1, 7)})
+                        self.assertEqual(lighting, expected)
                     elif (name in ("vk/smoke_trail.ps.spv", "vk/trail.ps.spv") or "blended" in name or "particle_" in name or "world_set_" in name or
                             "model_set_" in name or
                             "alpha_add" in name or
@@ -122,6 +183,31 @@ class GameShaderVariantsTest(unittest.TestCase):
                     if name.startswith("vk/level_"):
                         self.assertTrue({2, 3} <= output_locations)
                         self.assertTrue({5, 6} <= input_locations)
+
+    def test_forward_level_interfaces(self):
+        manifest = SHADERS / "vk/level-bindless-fragment-variants.json"
+        variants = {v["output"]: v["define"] for v in json.loads(manifest.read_text())["variants"]}
+        ordinary = {name for name in variants if not name.endswith(("_direct.ps.spv", "_depth.ps.spv"))}
+        self.assertEqual(len(ordinary), 16)
+        for original in ordinary:
+            for depth_only in (False, True):
+                if depth_only and "VK_ALPHA_TEST=1" not in variants[original]:
+                    continue
+                suffix = "_depth" if depth_only else "_direct"
+                name = original.replace(".ps.spv", suffix + ".ps.spv")
+                with self.subTest(name=name):
+                    flag = "VK_FORWARD_DEPTH=1" if depth_only else "VK_FORWARD_OPAQUE=1"
+                    self.assertEqual(variants[name], [*variants[original], flag])
+                    code = list(instructions(SHADERS / name))
+                    d = {(a[0], a[1]): a[2] for op, a in code if op == 71 and len(a) >= 3}
+                    descriptors = {(d[target, 34], binding) for (target, kind), binding in d.items() if kind == 33}
+                    expected = {(1, 0), (2, 0), (2, 1)}
+                    if not depth_only:
+                        expected.update((3, binding) for binding in range(13))
+                    self.assertEqual(descriptors, expected)
+                    outputs = {d[a[1], 30] for op, a in code if op == 59 and a[2] == 3}
+                    self.assertEqual(outputs, set() if depth_only else {0})
+                    self.assertEqual(any(op == 252 for op, _ in code), "VK_ALPHA_TEST=1" in variants[name])
 
     def test_cutout_discards_but_blended_does_not(self):
         for variant in ("level_cutout", "object_cutout"):

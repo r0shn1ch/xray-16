@@ -66,7 +66,7 @@ private:
         eOverrideNames = 1 << 2,
     };
     Flags8 m_flags;
-    string_path m_file_name;
+    xr_string m_file_name;
     Root DATA;
     xr_vector<xr_string> m_includes;
 
@@ -85,7 +85,7 @@ public:
     void save_at_end(bool b) noexcept { m_flags.set(eSaveAtEnd, b); }
     void set_readonly(bool b) noexcept { m_flags.set(eReadOnly, b); }
     void set_override_names(bool b) noexcept { m_flags.set(eOverrideNames, b); }
-    pcstr fname() const noexcept { return m_file_name; }
+    pcstr fname() const noexcept { return m_file_name.c_str(); }
     Sect& r_section(pcstr S) const;
     Sect& r_section(const shared_str& S) const;
     bool line_exist(pcstr S, pcstr L)const;

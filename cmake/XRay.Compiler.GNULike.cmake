@@ -125,10 +125,10 @@ elseif (PROJECT_PLATFORM_PPC)
         -mabi=altivec
     )
     add_compile_definitions(NO_WARN_X86_INTRINSICS)
-else()
+elseif (CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64|i.86|x86)$" AND NOT ANDROID)
     add_compile_options(
         -mfpmath=sse
-        -msse3
+        -msse2
     )
 endif()
 

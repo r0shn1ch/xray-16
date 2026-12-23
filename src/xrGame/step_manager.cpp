@@ -16,6 +16,35 @@ BOOL debug_step_info_load = FALSE;
 
 namespace
 {
+void submit_water_step(CEntityAlive* actor, const Fvector& foot, u16 material, float power)
+{
+    // The animation bone is at the ankle. Search up to wading depth above
+    // it, allowing only the sole thickness below it. Reject intervening decks.
+    constexpr float depth = 1.f, sole = 0.15f;
+    Fvector start = foot;
+    start.y += depth;
+    const Fvector down{ 0.f, -1.f, 0.f };
+    collide::rq_results hits;
+    const collide::ray_defs ray(start, down, depth + sole, 0, collide::rqtBoth);
+    auto& space = Level().ObjectSpace;
+    if (!space.RayQuery(hits, ray, nullptr, nullptr, nullptr, actor))
+        return;
+    const auto surface = water_step_surface(*hits.r_get(), depth, sole,
+        [&](const auto& hit)
+        {
+            if (hit.O || hit.element < 0)
+                return WaterStepHit::Solid;
+            const auto id = space.GetStaticTris()[hit.element].material;
+            if (id == material)
+                return WaterStepHit::Liquid;
+            return id < GMLib.CountMaterial() && GMLib.GetMaterialByIdx(id)->Flags.test(SGameMtl::flPassable) ? WaterStepHit::Ignore : WaterStepHit::Solid;
+        });
+    if (surface < 0.f)
+        return;
+    start.y -= surface;
+    GEnv.Render->WaterContact(start, power);
+}
+
 void snap_water_step_to_surface(Fvector& position, u16 material)
 {
     const auto* water = GMLib.GetMaterialByIdx(material);
@@ -228,7 +257,14 @@ void CStepManager::update(bool b_hud_view)
                 break;
 
             // Play sound
-            if (b_play && is_on_ground())
+            const bool grounded = b_play && is_on_ground();
+            if (grounded && GEnv.Render->WantsWaterContacts() && m_foot_bones[i] != BI_NONE)
+            {
+                const u16 material = m_object->material().last_material_idx();
+                if (material < GMLib.CountMaterial() && GMLib.GetMaterialByIdx(material)->Flags.test(SGameMtl::flLiquid))
+                    submit_water_step(m_object, get_foot_position(ELegType(i)), material, m_step_info.params.step[i].power);
+            }
+            if (grounded)
                 m_step_sound.play_next(mtl_pair, m_object, m_step_info.params.step[i].power, b_hud_view);
 
             // Playing Pockets

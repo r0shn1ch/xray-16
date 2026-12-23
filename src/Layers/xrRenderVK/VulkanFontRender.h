@@ -17,7 +17,7 @@ public:
 private:
     void glyph(CGameFont& owner, u16 codepoint, float& x, float y,
         float height, u32 top, u32 bottom);
-    VulkanGameDevice& device_;
-    VulkanUIShader shader_;
+    VulkanGameDevice& m_device;
+    VulkanUIShader m_shader;
 };
 }

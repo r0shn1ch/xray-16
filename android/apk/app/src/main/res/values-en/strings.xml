@@ -1,0 +1,300 @@
+<resources>
+    <string name="picked_folder">"Selected folder: "</string>
+    <string name="folder_uri">"The system picker selected a folder, but Android did not provide its direct path. "</string>
+    <string name="enter_path">"Enter the path manually. The engine requires a filesystem path."</string>
+    <string name="permission_granted">"File access granted."</string>
+    <string name="permission_denied">"File access denied. You can enable it in the app settings."</string>
+    <string name="version">"Version "</string>
+    <string name="game_profile">"Game profile"</string>
+    <string name="game_installation">"Game installation"</string>
+    <string name="choose_folder">"Choose folder"</string>
+    <string name="storage_access">"Configure file access"</string>
+    <string name="launch">"Launch"</string>
+    <string name="start_game">"Start game"</string>
+    <string name="stop_engine">"Stop running engine"</string>
+    <string name="gamepad">"Enable gamepad"</string>
+    <string name="gamepad_help">"Play with a connected controller."</string>
+    <string name="touch">"Show touch controls"</string>
+    <string name="touch_help">"Tap More for extra actions. In the editor, tap All to select and pin an action. Hide clears the screen and + restores controls. "</string>
+    <string name="touch_pin">Keep on screen</string>
+    <string name="touch_look">Drag to look around. Tap Sprint and move forward to sprint until you stop. For hands-free running, hold the stick over the center of Sprint until Auto-run appears, then release. Touch the stick to stop.</string>
+    <string name="touch_auto_run">Auto-run</string>
+    <string name="touch_allow_auto_run">Allow auto-run by holding the stick over Sprint</string>
+    <string name="touch_sensitivity">Touch sensitivity</string>
+    <string name="touch_camera_speed">Look · %1$d%%</string>
+    <string name="touch_aim_speed">Aiming · %1$d%%</string>
+    <string name="splash">"Show OpenXRay splash screen"</string>
+    <string name="splash_help">"Show the OpenXRay logo at startup."</string>
+    <string name="keep_awake">"Keep screen on while playing"</string>
+    <string name="keep_awake_help">"Keep the screen awake while the game is open, including during loading."</string>
+    <string name="immersive">"Android fullscreen"</string>
+    <string name="immersive_help">"Hide the Android system bars. Swipe in from the edge to bring them back."</string>
+    <string name="show_fps">"Show FPS"</string>
+    <string name="rotate_landscape">"Rotate game automatically"</string>
+    <string name="rotate_landscape_help">"Flip the game when the phone turns 180°. Both orientations stay in landscape."</string>
+    <string name="show_fps_help">"Show the frame rate in the corner of the screen."</string>
+    <string name="args_hint">"For example, -novtf"</string>
+    <string name="save_settings">"Save settings"</string>
+    <string name="saved_settings">"Settings saved."</string>
+    <string name="reset_settings">"Reset launcher settings"</string>
+    <string name="updates">"Updates"</string>
+    <string name="updates_help">"Check the latest nightly build for your architecture. "</string>
+    <string name="updates_integrity">"The APK is verified using SHA-256 before installation."</string>
+    <string name="installed_version">"Installed version "</string>
+    <string name="check_updates">"Check for updates"</string>
+    <string name="checking_updates">"Checking published releases…"</string>
+    <string name="check_updates_failed">"Could not check for updates: "</string>
+    <string name="no_update">"No newer nightly build is available."</string>
+    <string name="available_version">"Available version "</string>
+    <string name="package_verification">"The APK will be verified using SHA-256 before installation."</string>
+    <string name="update_arm64_choice">"The installed ARMv7 build is 32-bit. This device supports ARM64. Choose ARM64 to avoid the Android warning about 32-bit apps. Which build should we check for updates?"</string>
+    <string name="update_available">"Update available"</string>
+    <string name="install">"Install"</string>
+    <string name="later">"Later"</string>
+    <string name="allow_install">"Allow installation from OpenXRay. The download will begin when you return."</string>
+    <string name="install_permission_failed">"Android could not open installation permissions."</string>
+    <string name="downloading_update">"Downloading and verifying APK version "</string>
+    <string name="update_install_failed">"Could not install update: "</string>
+    <string name="apk_version">"APK version "</string>
+    <string name="verify_complete">" verified. Confirm the installation in Android."</string>
+    <string name="automatic_resolution">Auto</string>
+    <string name="auto_start_resolution">Auto (%1$d%%)</string>
+    <string name="resolution_percent">%1$d%% · %2$d × %3$d</string>
+    <string name="selected_profile">"Selected profile: "</string>
+    <string name="confirm_reset">"Reset launcher settings?"</string>
+    <string name="reset_scope">"The launcher will clear its saved paths and options. This keeps your game files, mods, "</string>
+    <string name="reset_scope_files">"fsgame.ltx and user.ltx intact."</string>
+    <string name="reset">"Reset"</string>
+    <string name="cancel">"Cancel"</string>
+    <string name="no_folder_picker">"The system folder picker is unavailable: "</string>
+    <string name="no_storage_permission_needed">"This Android version does not require separate all-files access."</string>
+    <string name="storage_already_granted">"All-files access is already granted."</string>
+    <string name="storage_settings_failed">"Android could not open file access settings: "</string>
+    <string name="storage_needed">"File access required"</string>
+    <string name="storage_help">"The game loads its STALKER files from the folder you select. "</string>
+    <string name="storage_help_android">"On Android 11 or later enable Allow access to manage all files for the app."</string>
+    <string name="open_settings">"Open settings"</string>
+    <string name="storage_pending">"Enable file access on the Game tab."</string>
+    <string name="bringing_game_forward">"Bringing the running game to the foreground…"</string>
+    <string name="resume_failed">"Could not return to the game: "</string>
+    <string name="invalid_args">"Invalid additional arguments: "</string>
+    <string name="starting_openxray">"Starting OpenXRay: "</string>
+    <string name="starting_engine">"OpenXRay: starting engine…"</string>
+    <string name="engine_start_failed">"Could not start the engine process: "</string>
+    <string name="openxray_start_failed">"OpenXRay: engine failed to start"</string>
+    <string name="dangling_escape">"a trailing backslash does not escape an argument"</string>
+    <string name="unclosed_quote">"unclosed quotation mark"</string>
+    <string name="reserved_arg">"reserved argument "</string>
+    <string name="grant_access_first">"Enable all-files access first."</string>
+    <string name="missing_game_path">"Choose a STALKER folder."</string>
+    <string name="unreadable_game_path">"The selected folder cannot be read."</string>
+    <string name="unwritable_game_path">"Could not write to STALKER/_appdata_: "</string>
+    <string name="renderer_data_failed">"Could not prepare renderer data."</string>
+    <string name="engine_data_failed">"Could not prepare engine data: "</string>
+    <string name="probe_remove_failed">"could not remove test file "</string>
+    <string name="path_is_file">" exists and is not a folder"</string>
+    <string name="path_create_failed">"could not create "</string>
+    <string name="profile">"Profile: "</string>
+    <string name="profile_no_path">". Choose a folder for this profile."</string>
+    <string name="profile_path_unavailable">". The folder is missing or inaccessible."</string>
+    <string name="unwritable_saves">"The save folder is not writable."</string>
+    <string name="return_to_game">"Return to the running game"</string>
+    <string name="engine_already_stopped">"The engine process has already stopped."</string>
+    <string name="confirm_stop">"Stop the engine?"</string>
+    <string name="stop_warning">"This will close the game. Unsaved progress will be lost."</string>
+    <string name="stop">"Stop"</string>
+    <string name="stopping">"Stopping the engine…"</string>
+    <string name="stopped">"The engine has stopped."</string>
+    <string name="stop_failed">"The engine did not exit after being stopped."</string>
+    <string name="app_name">"OpenXRay Android"</string>
+    <string name="launcher_language">"Launcher language"</string>
+    <string name="game_language">"Game language"</string>
+    <string name="game_language_help">"The list shows the languages found in the game folder. In-game setting keeps the language saved by the game."</string>
+    <string name="override_modes_help">In-game setting reads user.ltx or the file specified with -ltx. If the file contains no value for an option, the game uses its default. Preset value follows the selected preset.</string>
+    <string name="as_in_game">"In-game setting"</string>
+    <string name="as_in_preset">"Preset value"</string>
+    <string name="setting_help">"About %1$s"</string>
+    <string name="launch_config_failed">"Could not prepare launch settings: %1$s"</string>
+    <string name="option_off">"Off"</string>
+    <string name="option_on">"On"</string>
+    <string name="metres">"%1$d m"</string>
+    <string name="percent">"%1$d%%"</string>
+    <string name="impact_estimate" formatted="false">"FPS change relative to the first value in each group. Estimates cover one demanding rainy scene. Differences up to 3% may be noise. Percentages do not add up."</string>
+    <string name="impact_low">"Low FPS impact"</string>
+    <string name="impact_medium">"Moderate FPS impact"</string>
+    <string name="impact_high">"High FPS impact"</string>
+    <string name="impact_variable">"FPS impact varies by device and scene"</string>
+    <string name="sun_shadows">Sun shadows</string>
+    <string name="sun_shadows_help">Cast dynamic shadows from the sun. Disabled on Minimum. Flashlight shadows are controlled separately.</string>
+    <string name="point_shadows">"Point-light shadows"</string>
+    <string name="point_shadows_help" formatted="false">"Enables point light shadows and sets the number of high-resolution maps. Other visible lights may use smaller maps.\n\nOff → 0% · 1 → −16% · 2 → −16%\nMost of the cost came from enabling shadows."</string>
+    <string name="spot_shadows">"Spotlight shadows"</string>
+    <string name="spot_shadows_help" formatted="false">"Sets how many spotlights use high-resolution shadow maps.\n\nOff, 1, 2, 3 and 4 → within 2% FPS. Rooms with several lights can cost more."</string>
+    <string name="grass">"Grass distance"</string>
+    <string name="view_distance">Draw distance</string>
+    <string name="render_path">Rendering mode</string>
+    <string name="render_path_help" formatted="false">"Deferred lights the scene after drawing geometry. Forward+ runs a depth pass, then lights objects as it draws them.\n\nDeferred → 0% · Forward+ → −35%\nThe difference can change with many lights."</string>
+    <string name="detail_shadow_radius">Grass shadows</string>
+    <string name="detail_shadow_radius_help">Sets how far grass casts shadows. Requires grass and sun shadows. Zero disables grass shadows.</string>
+    <string name="dof">Depth of field</string>
+    <string name="dof_help" formatted="false">"Blurs objects outside the focus range. Off at Minimum and Low.\n\nAt 50% render scale, enabling it reduced FPS by about 10–15%. The cost varies with the scene and resolution."</string>
+    <string name="bloom">Bloom</string>
+    <string name="bloom_help">Adds a glow to highlights. Zero skips the bloom pass entirely. Higher values brighten the glow.</string>
+    <string name="motion_blur">Motion blur</string>
+    <string name="motion_blur_help">Blurs moving objects using depth and motion vectors. Zero disables the filter.</string>
+    <string name="upscaler">Upscaling</string>
+    <string name="upscaler_help">Bilinear has the lowest cost. Cubic sharpens the image. Temporal and FSR 3.1 use previous frames. Frame generation is a separate setting.</string>
+    <string name="ray_shadows">Ray-traced sun shadows</string>
+    <string name="ray_shadows_help">Requires sun shadows and hardware ray tracing. Uses regular shadows on devices without ray tracing support.</string>
+    <string name="rtgi">Ray-traced indirect light</string>
+    <string name="rtgi_help">Adds light reflected from surfaces. Requires hardware ray tracing. Zero disables the effect.</string>
+    <string name="hdr10">HDR10 output</string>
+    <string name="hdr10_help">Expands the brightness range on compatible displays. Falls back to standard output if HDR10 is unavailable.</string>
+    <string-array name="upscale_modes">
+        <item>Bilinear</item>
+        <item>Cubic</item>
+        <item>Temporal</item>
+        <item>FSR 3.1</item>
+    </string-array>
+    <string name="water_waves">Footstep and rain ripples</string>
+    <string name="water_waves_help" formatted="false">"Ripples and waves distort reflections.\n\nOff → 0% · On → about −1%\nOnly a small part of the view contained water. Open water can cost more."</string>
+    <string name="view_distance_help" formatted="false">"A longer view distance draws more objects.\n\nDistance → FPS change\n40% → 0% · 50% → −2% · 60% → −3%\n70% → −6% · 80% → −7% · 90% → −9%\n100% → −9% · 110% → −10% · 120% → −11%\n130% → −12% · 140% → −14% · 150% → −16%"</string>
+    <string name="grass_help" formatted="false">"Grass draw radius. Dense vegetation can cost more.\n\n0 → 0% · 10 → 0% · 20 → −1%\n30 → −1% · 40 → −1% · 50 → −2%\n60 → −4% · 70 → −5% · 80 → −7%"</string>
+    <string name="occlusion">"Ambient occlusion intensity"</string>
+    <string name="occlusion_help" formatted="false">"Darkens contact areas between objects.\n\nOff → 0%\n10–200% → about −5% at Low AO quality. Adjacent 10% steps differ by less than 2%. Reduce AO quality or disable the effect to gain FPS."</string>
+    <string name="ao_quality">"Ambient occlusion quality"</string>
+    <string name="ao_quality_help" formatted="false">"More sampling directions reduce shading noise. Quality has no cost at zero strength.\n\nLow → 0% · Medium → −3%\nHigh → −8% · Ultra → −12%\nAuto → −4% on the default preset. Varies by preset."</string>
+    <string name="antialiasing">"Anti-aliasing"</string>
+    <string name="antialiasing_help" formatted="false">"FXAA smooths edges in the current frame. TAA uses previous frames to reduce shimmering in motion.\n\nOff → 0% · FXAA → −2% · TAA → −22%"</string>
+    <string name="anisotropy">"Anisotropic filtering"</string>
+    <string name="anisotropy_help" formatted="false">"Keeps textures sharp at oblique angles.\n\n1× (off) → 0% · 2× → −2% · 3× → −1%\n4× → −4% · 5× → −4% · 6× → −4%\n7× → −5% · 8× → −6% · 9× → −7%\n10× → −5% · 11× → −6% · 12× → −6%\n13× → −6% · 14× → −7% · 15× → −5% · 16× → −8%"</string>
+    <string name="volumetric">"Volumetric lighting"</string>
+    <string name="volumetric_help" formatted="false">"Adds visible light beams.\n\nOff and On differed by less than 3% FPS. Several visible beams indoors can cost more."</string>
+    <string name="frame_generation">"FSR 3.1 frame generation"</string>
+    <string name="frame_generation_help" formatted="false">"Enables FSR 3.1 and inserts intermediate frames. Input latency may increase at low source frame rates.\n\nAt 50% scale relative to bilinear scaling\nOff → 0% · On → about −72% source FPS. Generated frames are excluded."</string>
+    <string-array name="tabs">
+        <item>"Game"</item>
+        <item>"Settings"</item>
+    </string-array>
+    <string-array name="game_labels">
+        <item>"Automatic"</item>
+        <item>"Shadow of Chernobyl"</item>
+        <item>"Clear Sky"</item>
+        <item>"Call of Pripyat"</item>
+    </string-array>
+    <string-array name="game_names">
+        <item>"Automatic"</item>
+        <item>"Shadow of Chernobyl"</item>
+        <item>"Clear Sky"</item>
+        <item>"Call of Pripyat"</item>
+    </string-array>
+    <string-array name="renderer_labels">
+        <item>"Automatic"</item>
+        <item>"OpenGL ES"</item>
+        <item>"Vulkan"</item>
+    </string-array>
+    <string-array name="graphics_labels">
+        <item>"In-game setting"</item>
+        <item>"Minimum"</item>
+        <item>"Low"</item>
+        <item>"Medium"</item>
+        <item>"High"</item>
+        <item>"Extreme"</item>
+    </string-array>
+    <string-array name="settings_sections">
+        <item>"Renderer"</item>
+        <item>"Graphics preset"</item>
+        <item>"3D resolution"</item>
+        <item>"Controls and display"</item>
+        <item>"Additional arguments"</item>
+    </string-array>
+    <string-array name="launcher_languages">
+        <item>"Русский"</item>
+        <item>"English"</item>
+    </string-array>
+    <string-array name="ao_quality_levels">
+        <item>"Automatic"</item>
+        <item>"Low"</item>
+        <item>"Medium"</item>
+        <item>"High"</item>
+        <item>"Ultra"</item>
+    </string-array>
+    <string name="update_newer_android">"This update requires a newer Android version."</string>
+    <string name="update_invalid_manifest">"The release contains invalid update data."</string>
+    <string name="update_missing_apk">"The release is missing the APK "</string>
+    <string name="update_read_release_failed">"Could not read the release information."</string>
+    <string name="update_no_sha">"SHA-256 is unavailable on this device."</string>
+    <string name="update_http">"The server returned HTTP "</string>
+    <string name="update_download_redirect">"The download redirected to an insecure address."</string>
+    <string name="update_size_mismatch">"The APK size does not match the update manifest."</string>
+    <string name="update_incomplete">"The APK download did not complete."</string>
+    <string name="update_bad_digest">"The APK checksum did not match. Installation was cancelled."</string>
+    <string name="update_replace_failed">"Could not replace the temporary APK."</string>
+    <string name="update_prepare_failed">"Could not prepare the APK for installation."</string>
+    <string name="update_github_http">"GitHub returned HTTP "</string>
+    <string name="update_response_redirect">"The response redirected to an insecure address."</string>
+    <string name="update_response_too_large">"The GitHub response is too large."</string>
+    <string name="update_https_required">"The update link must use HTTPS."</string>
+    <string name="update_bad_url">"The update link is invalid."</string>
+    <string name="renderer">"Renderer"</string>
+    <string name="renderer_help">"Choose how the game draws its graphics. If Vulkan gives you trouble, try OpenGL ES. The Vulkan options below apply only to that renderer."</string>
+    <string name="graphics_preset">"Graphics preset"</string>
+    <string name="graphics_preset_help" formatted="false">"Presets use the graphics settings from the game. Minimum turns off shadows, grass and depth of field.\n\nAdditional Vulkan effects default to off. Manual overrides take priority."</string>
+    <string name="render_resolution">"3D resolution"</string>
+    <string name="render_resolution_help" formatted="false">"Scales the 3D scene while keeping the interface at display resolution. Auto follows the game setting and starts at 50% if unset. Fixed sizes take precedence.\n\n50% → 0% · 40% → +19%\n67% → −28% · 75% → −42%\n100% → −61% · 640×480 → +43%\nThe gain at 640×480 depends on display resolution."</string>
+    <string name="appearance">"Appearance"</string>
+    <string name="launcher_theme">"Theme"</string>
+    <string name="graphics">"Graphics"</string>
+    <string name="lighting_settings">"Lighting and shadows"</string>
+    <string name="image_settings">"Detail and effects"</string>
+    <string name="optimization_settings">"Vulkan optimizations"</string>
+    <string name="setting_selection">"%1$s. Current value: %2$s"</string>
+    <string-array name="launcher_themes">
+        <item>Dark</item>
+        <item>Light</item>
+        <item>System default</item>
+    </string-array>
+    <string name="as_in_game_with_value">"In-game setting (%1$s)"</string>
+    <string name="game_value_default">default</string>
+    <string name="game_config_unavailable">settings file unavailable</string>
+    <string name="nightly_unavailable">No Android nightly is available for this architecture yet.</string>
+    <string name="touch_edit">Edit controls</string>
+    <string name="touch_list">All</string>
+    <string name="touch_reset">Reset</string>
+    <string name="touch_save">Save</string>
+    <string name="touch_move_bar">↕</string>
+    <string name="touch_size">Radius · %1$d%% of screen height</string>
+    <string name="touch_opacity">Opacity · %1$d%% (0 hides control)</string>
+    <string-array name="control_names">
+        <item>Move</item>
+        <item>Inventory</item>
+        <item>Use</item>
+        <item>Fire</item>
+        <item>Menu</item>
+        <item>Light</item>
+        <item>Aim</item>
+        <item>Reload</item>
+        <item>Jump</item>
+        <item>Crouch</item>
+        <item>Sprint</item>
+        <item>Detector</item>
+        <item>Knife</item>
+        <item>Gun 1</item>
+        <item>Gun 2</item>
+        <item>Grenade</item>
+        <item>Binocs</item>
+        <item>Bolt</item>
+        <item>Slot 1</item>
+        <item>Slot 2</item>
+        <item>Slot 3</item>
+        <item>Slot 4</item>
+        <item>PDA</item>
+        <item>NV</item>
+        <item>Launcher</item>
+        <item>Mode</item>
+        <item>Lean L</item>
+        <item>Lean R</item>
+        <item>Hide</item>
+        <item>More</item>
+    </string-array>
+</resources>

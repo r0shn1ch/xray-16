@@ -14,31 +14,6 @@
 
 CStalkerAnimationDataStorage* g_stalker_animation_data_storage = 0;
 
-class data_predicate
-{
-private:
-    IKinematicsAnimated* m_object;
-
-public:
-    IC data_predicate(IKinematicsAnimated* skeleton_animated)
-    {
-        VERIFY(skeleton_animated);
-        m_object = skeleton_animated;
-    }
-
-    IC bool operator()(const CStalkerAnimationDataStorage::OBJECT& object) const
-    {
-        if (m_object->LL_MotionsSlotCount() != object.first->LL_MotionsSlotCount())
-            return (false);
-
-        for (u16 i = 0, n = m_object->LL_MotionsSlotCount(); i < n; ++i)
-            if (!(m_object->LL_MotionsSlot(i) == object.first->LL_MotionsSlot(i)))
-                return (false);
-
-        return (true);
-    }
-};
-
 CStalkerAnimationDataStorage::~CStalkerAnimationDataStorage() { clear(); }
 void CStalkerAnimationDataStorage::clear()
 {
@@ -51,10 +26,22 @@ void CStalkerAnimationDataStorage::clear()
 
 const CStalkerAnimationData* CStalkerAnimationDataStorage::object(IKinematicsAnimated* skeleton_animated)
 {
-    OBJECTS::const_iterator I = std::find_if(m_objects.begin(), m_objects.end(), data_predicate(skeleton_animated));
-    if (I != m_objects.end())
-        return ((*I).second);
+    VERIFY(skeleton_animated);
+    // A cached animation table can outlive both the spawning visual and its
+    // motion container. Only the ordered source names are needed for lookup.
+    MotionSources sources;
+    const u16 count = skeleton_animated->LL_MotionsSlotCount();
+    sources.reserve(count);
+    for (u16 i = 0; i < count; ++i)
+    {
+        const auto& slot = skeleton_animated->LL_MotionsSlot(i);
+        sources.push_back(slot == shared_motions{} ? shared_str{} : slot.id());
+    }
 
-    m_objects.emplace_back(skeleton_animated, xr_new<CStalkerAnimationData>(skeleton_animated));
-    return (m_objects.back().second);
+    for (const auto& [key, data] : m_objects)
+        if (key == sources)
+            return data;
+
+    m_objects.emplace_back(std::move(sources), xr_new<CStalkerAnimationData>(skeleton_animated));
+    return m_objects.back().second;
 }

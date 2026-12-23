@@ -1,8 +1,8 @@
 #pragma once
 
+#include "xrCommon/xr_unordered_map.h"
 #include <cstdint>
-#include <string>
-#include <unordered_map>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -11,21 +11,25 @@ namespace xray::render::vulkan
 class ResourceIssueCounter
 {
 public:
-    bool record(const std::string& context)
+    bool record(const xr_string& context)
     {
-        return ++counts_[context] == 1;
+        return ++m_counts[context] == 1;
     }
 
     template <typename Report>
     void report_repeats(Report report) const
     {
-        for (const auto& [context, count] : counts_)
-            if (count > 1) report(context, count);
+        for (const auto& [context, count] : m_counts)
+            if (count > 1)
+                report(context, count);
     }
 
-    void clear() { counts_.clear(); }
+    void clear()
+    {
+        m_counts.clear();
+    }
 
 private:
-    std::unordered_map<std::string, uint64_t> counts_;
+    xr_unordered_map<xr_string, uint64_t> m_counts;
 };
-}
+} // namespace xray::render::vulkan

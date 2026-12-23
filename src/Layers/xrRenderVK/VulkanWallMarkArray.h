@@ -1,9 +1,9 @@
 #pragma once
 
 #include "Include/xrRender/WallMarkArray.h"
+#include "xrCommon/xr_vector.h"
 
-#include <string>
-#include <vector>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -15,16 +15,26 @@ class VulkanGameDevice;
 class VulkanWallMarkArray final : public IWallMarkArray
 {
 public:
-    explicit VulkanWallMarkArray(VulkanGameDevice& device) : device_(device) {}
+    explicit VulkanWallMarkArray(VulkanGameDevice& device) : m_device(device) {}
+
     void Copy(IWallMarkArray& source) override;
     void AppendMark(LPCSTR textures) override;
-    void clear() override { textures_.clear(); }
-    bool empty() override { return textures_.empty(); }
+
+    void clear() override
+    {
+        m_textures.clear();
+    }
+
+    bool empty() override
+    {
+        return m_textures.empty();
+    }
+
     wm_shader GenerateWallmark() override;
-    const std::string* select_texture() const;
+    const xr_string* select_texture() const;
 
 private:
-    VulkanGameDevice& device_;
-    std::vector<std::string> textures_;
+    VulkanGameDevice& m_device;
+    xr_vector<xr_string> m_textures;
 };
-}
+} // namespace xray::render::vulkan

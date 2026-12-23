@@ -1,8 +1,9 @@
 #pragma once
 #include "FrameSubmissionGraph.h"
+#include "xrCommon/xr_string.h"
 #include "GpuParticleBuffers.h"
 #include "gpu_particles/gpu_particle_types.h"
-#include <vector>
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -10,18 +11,23 @@ namespace xray::render::vulkan
 class GpuParticleReadback
 {
 public:
-    struct Result { std::vector<fg::GpuPapiStatus> statuses; uint32_t errors{}; };
-    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t roots,
-        const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch, std::string& error);
-    bool record(VkCommandBuffer command, const GpuParticleBuffers& buffers,
-        VkQueueFlags queue_flags, std::string& error,
+    struct Result
+    {
+        xr_vector<fg::GpuPapiStatus> statuses;
+        uint32_t errors{};
+    };
+
+    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t roots, const VkPhysicalDeviceMemoryProperties& memory,
+        const BufferResourceDispatch& dispatch, xr_string& error);
+    bool record(VkCommandBuffer command, const GpuParticleBuffers& buffers, VkQueueFlags queue_flags, xr_string& error,
         FrameSubmissionGraph::Queue recording_queue = FrameSubmissionGraph::Queue::Graphics) const;
-    bool read(Result& result, std::string& error) const;
+    bool read(Result& result, xr_string& error) const;
     void destroy();
+
 private:
-    BufferResource buffer_;
-    uint32_t roots_{};
-    PFN_vkCmdCopyBuffer copy_{};
-    PFN_vkCmdPipelineBarrier barrier_{};
+    BufferResource m_buffer;
+    uint32_t m_roots{};
+    PFN_vkCmdCopyBuffer m_copy{};
+    PFN_vkCmdPipelineBarrier m_barrier{};
 };
-}
+} // namespace xray::render::vulkan

@@ -327,7 +327,6 @@ bool CInifile::Sect::line_exist(pcstr line, pcstr* value)
 
 CInifile::CInifile(IReader* F, pcstr path, allow_include_func_t allow_include_func)
 {
-    m_file_name[0] = 0;
     m_flags.zero();
     m_flags.set(eSaveAtEnd, false);
     m_flags.set(eReadOnly, true);
@@ -340,10 +339,9 @@ CInifile::CInifile(pcstr fileName, bool readOnly, bool loadAtStart, bool saveAtE
     if (fileName && strstr(fileName, "system"))
         Msg("-----loading %s", fileName);
 
-    m_file_name[0] = 0;
     m_flags.zero();
     if (fileName)
-        xr_strcpy(m_file_name, sizeof m_file_name, fileName);
+        m_file_name = fileName;
 
     m_flags.set(eSaveAtEnd, saveAtEnd);
     m_flags.set(eReadOnly, readOnly);
@@ -353,7 +351,7 @@ CInifile::CInifile(pcstr fileName, bool readOnly, bool loadAtStart, bool saveAtE
         IReader* R = FS.r_open(fileName);
         if (R)
         {
-            const xr_string path = EFS_Utils::ExtractFilePath(m_file_name);
+            const xr_string path = EFS_Utils::ExtractFilePath(fname());
             if (sect_count)
                 DATA.reserve(sect_count);
             Load(R, path.c_str(), allow_include_func);
@@ -367,7 +365,7 @@ CInifile::~CInifile()
     ZoneScoped;
 
     if (!m_flags.test(eReadOnly) && m_flags.test(eSaveAtEnd) && !save_as())
-        Log("!Can't save inifile:", m_file_name);
+        Log("!Can't save inifile:", fname());
 
     for (auto* val : DATA)
     {
@@ -697,11 +695,11 @@ bool CInifile::save_as(pcstr new_fname)
 {
     // save if needed
     if (new_fname && new_fname[0])
-        xr_strcpy(m_file_name, sizeof m_file_name, new_fname);
+        m_file_name = new_fname;
 
-    R_ASSERT(m_file_name[0]);
-    convert_path_separators(m_file_name);
-    IWriter* F = FS.w_open_ex(m_file_name);
+    R_ASSERT(!m_file_name.empty());
+    convert_path_separators(m_file_name.data());
+    IWriter* F = FS.w_open_ex(fname());
     if (!F)
         return false;
 

@@ -1082,8 +1082,10 @@ void CLocatorAPI::_initialize(u32 flags, pcstr target_folder, pcstr fs_name)
             lp_def = cnt >= 5 ? def : 0;
             lp_capt = cnt >= 6 ? capt : 0;
 
-#if defined(XR_PLATFORM_ANDROID)
+#if defined(XR_PLATFORM_ANDROID) || defined(XR_PLATFORM_WINDOWS)
             const bool is_game_data = 0 == xr_strcmp(id, "$game_data$");
+#endif
+#if defined(XR_PLATFORM_ANDROID)
             const bool is_app_data = 0 == xr_strcmp(id, "$app_data_root$");
 #endif
 
@@ -1110,21 +1112,35 @@ void CLocatorAPI::_initialize(u32 flags, pcstr target_folder, pcstr fs_name)
                     Msg("* Android engine data overlay: %s", overlay_root.c_str());
                 }
             }
+#elif defined(XR_PLATFORM_WINDOWS)
+            if (is_game_data)
+            {
+                string_path packaged_data;
+                strconcat(sizeof(packaged_data), packaged_data, Core.ApplicationPath, "gamedata\\");
+                const DWORD attributes = GetFileAttributesA(packaged_data);
+                if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) &&
+                    xr_stricmp(packaged_data, P->m_Path) != 0)
+                    P->_set_overlay(packaged_data);
+            }
+#endif
+#if defined(XR_PLATFORM_ANDROID) || defined(XR_PLATFORM_WINDOWS)
             else if (p_it != m_paths.end() && p_it->second->m_Overlay)
             {
                 P->_set_overlay(p_it->second->m_Overlay, lp_add);
             }
 #endif
             bNoRecurse = !(fl & FS_Path::flRecurse);
-#if defined(XR_PLATFORM_ANDROID)
+#if defined(XR_PLATFORM_ANDROID) || defined(XR_PLATFORM_WINDOWS)
             if (P->m_Overlay)
             {
                 // Register the engine fallback first.  Register() replaces an
                 // existing entry, so scanning the game/mod directory second
                 // gives user resources the same precedence they have on PC.
                 Recurse(P->m_Overlay);
+#if defined(XR_PLATFORM_ANDROID)
                 if (0 == xr_strcmp(id, "$game_shaders$"))
                     Msg("* Android shader fallback indexed: %s", P->m_Overlay);
+#endif
             }
 #endif
             Recurse(P->m_Path);
@@ -1209,13 +1225,13 @@ const CLocatorAPI::file* CLocatorAPI::GetFileDesc(pcstr path)
 
 FileStatus CLocatorAPI::exist(pcstr fn, FSType fsType /*= FSType::Virtual*/)
 {
-    if ((fsType | FSType::Virtual) == FSType::Virtual)
+    if ((fsType & FSType::Virtual) == FSType::Virtual)
     {
         auto it = file_find_it(fn);
         if (it != m_files.end())
             return FileStatus(true, false);
     }
-    if ((fsType | FSType::External) == FSType::External)
+    if ((fsType & FSType::External) == FSType::External)
     {
         struct stat buffer{};
         string_path nativeName;
@@ -1229,14 +1245,17 @@ FileStatus CLocatorAPI::exist(pcstr fn, FSType fsType /*= FSType::Virtual*/)
 FileStatus CLocatorAPI::exist(pcstr path, pcstr name, FSType fsType /*= FSType::Virtual*/)
 {
     string_path temp;
-    update_path(temp, path, name);
-    return exist(temp, fsType);
+    return exist(temp, path, name, fsType);
 }
 
 FileStatus CLocatorAPI::exist(string_path& fn, pcstr path, pcstr name, FSType fsType /*= FSType::Virtual*/)
 {
-    update_path(fn, path, name);
-    return exist(fn, fsType);
+    const FS_Path* root = get_path(path);
+#if defined(XR_PLATFORM_ANDROID)
+    if (0 == xr_strcmp(path, "$game_saves$"))
+        return ResolveFSPath(*root, fn, xray::text::filename_to_utf8(name).c_str(), fsType);
+#endif
+    return ResolveFSPath(*root, fn, name, fsType);
 }
 
 FileStatus CLocatorAPI::exist(
@@ -1244,8 +1263,7 @@ FileStatus CLocatorAPI::exist(
 {
     string_path nm;
     strconcat(sizeof nm, nm, name, ext);
-    update_path(fn, path, nm);
-    return exist(fn, fsType);
+    return exist(fn, path, nm, fsType);
 }
 
 xr_vector<pstr>* CLocatorAPI::file_list_open(pcstr initial, pcstr folder, u32 flags)
@@ -1359,12 +1377,26 @@ size_t CLocatorAPI::file_list(FS_FileSet& dest, pcstr path, u32 flags /*= FS_Lis
 #endif
     const bool b_mask = !masks.empty();
 
-    size_t base_len = xr_strlen(N);
-    for (++I; I != m_files.end(); ++I)
+    const size_t base_len = xr_strlen(N);
+    ++I;
+    // A single mask with a literal prefix spans a contiguous range in the file index.
+    // Folder listings ignore the file mask and must still visit the entire directory.
+    xr_string prefix(N);
+    if (!(flags & FS_ListFolders) && masks.size() == 1)
+    {
+        const auto& pattern = masks.front();
+        prefix.append(pattern, 0, pattern.find_first_of("*?"));
+        if (prefix.size() > base_len)
+        {
+            desc.name = prefix.c_str();
+            I = m_files.lower_bound(desc);
+        }
+    }
+    for (; I != m_files.end(); ++I)
     {
         const file& entry = *I;
-        if (0 != strncmp(entry.name, N, base_len))
-            break; // end of list
+        if (strncmp(entry.name, prefix.c_str(), prefix.size()) != 0)
+            break;
         pcstr end_symbol = entry.name + xr_strlen(entry.name) - 1;
         if (*end_symbol != _DELIMITER)
         {
@@ -1522,23 +1554,28 @@ void CLocatorAPI::file_from_archive(IReader*& R, pcstr fname, const file& desc)
 {
     // Archived one
     archive& A = m_archives[desc.vfs];
-    size_t start = desc.ptr / dwAllocGranularity * dwAllocGranularity;
-    size_t end = (desc.ptr + desc.size_compressed) / dwAllocGranularity;
-    if ((desc.ptr + desc.size_compressed) % dwAllocGranularity)
-        end += 1;
-    end *= dwAllocGranularity;
-    if (end > A.size)
-        end = A.size;
-    const size_t sz = end - start;
+    if (!desc.size_compressed)
+    {
+        R = desc.size_real ? nullptr : xr_new<CTempReader>(nullptr, 0, 0);
+        return;
+    }
+
+    const size_t ptr_offs = desc.ptr % dwAllocGranularity;
+    const size_t start = desc.ptr - ptr_offs;
+    const size_t sz = ptr_offs + desc.size_compressed;
 #if defined(XR_PLATFORM_WINDOWS)
-    u8* ptr = (u8*)MapViewOfFile(A.hSrcMap, FILE_MAP_READ, 0, start, sz);
-    VERIFY3(ptr, "cannot create file mapping on file", fname);
+    auto* ptr = static_cast<u8*>(MapViewOfFile(A.hSrcMap, FILE_MAP_READ, 0, start, sz));
+    if (!ptr)
 #elif defined(XR_PLATFORM_POSIX)
-    u8* ptr = (u8*)::mmap(NULL, sz, PROT_READ, MAP_SHARED, A.hSrcFile, start);
-    VERIFY3(ptr && ptr != MAP_FAILED, "cannot create file mapping on file", fname);
+    auto* ptr = static_cast<u8*>(::mmap(nullptr, sz, PROT_READ, MAP_SHARED, A.hSrcFile, start));
+    if (ptr == MAP_FAILED)
 #else
 #   error Select or add implementation for your platform
 #endif
+    {
+        R = nullptr;
+        return;
+    }
 
 #ifdef FS_DEBUG
     string1024 temp;
@@ -1546,17 +1583,19 @@ void CLocatorAPI::file_from_archive(IReader*& R, pcstr fname, const file& desc)
     register_file_mapping(ptr, sz, temp);
 #endif // DEBUG
 
-    size_t ptr_offs = desc.ptr - start;
     if (desc.size_real == desc.size_compressed)
     {
-        R = xr_new<CPackReader>(ptr, ptr + ptr_offs, desc.size_real);
+        R = xr_new<CPackReader>(ptr, sz, ptr + ptr_offs, desc.size_real);
         return;
     }
 
     // Compressed
     u8* dest = xr_alloc<u8>(desc.size_real);
-    rtc_decompress(dest, desc.size_real, ptr + ptr_offs, desc.size_compressed);
-    R = xr_new<CTempReader>(dest, desc.size_real, 0);
+    if (dest)
+    {
+        rtc_decompress(dest, desc.size_real, ptr + ptr_offs, desc.size_compressed);
+        R = xr_new<CTempReader>(dest, desc.size_real, 0);
+    }
 #if defined(XR_PLATFORM_WINDOWS)
     UnmapViewOfFile(ptr);
 #elif defined(XR_PLATFORM_POSIX)
@@ -1575,6 +1614,9 @@ void CLocatorAPI::file_from_archive(CStreamReader*& R, pcstr fname, const file& 
     archive& A = m_archives[desc.vfs];
     R_ASSERT2(desc.size_compressed == desc.size_real,
         make_string("cannot use stream reading for compressed data %s, do not compress data to be streamed", fname));
+
+    if (!desc.size_real)
+        return;
 
     R = xr_new<CStreamReader>();
 #if defined(XR_PLATFORM_WINDOWS)
@@ -1717,14 +1759,19 @@ T* CLocatorAPI::r_open_impl(pcstr path, pcstr _fname)
     if (VFS_STANDARD_FILE == desc->vfs)
         file_from_cache(R, fname, sizeof fname, *desc, source_name);
     else
+    {
+        const size_t size = m_archives[desc->vfs].size;
+        if (desc->ptr > size || desc->size_compressed > size - desc->ptr)
+            return nullptr;
         file_from_archive(R, fname, *desc);
+    }
 
 #ifdef DEBUG
     if (R && m_Flags.is(flBuildCopy | flReady))
         copy_file_to_build(R, source_name);
 #endif // DEBUG
 
-    if (m_Flags.test(flDumpFileActivity))
+    if (R && m_Flags.test(flDumpFileActivity))
         _register_open_file(R, fname);
 
     return (R);
@@ -1773,10 +1820,8 @@ IWriter* CLocatorAPI::w_open_ex(pcstr path, pcstr _fname)
     if (path && path[0])
         update_path(fname, path, fname);
     CFileWriter* W = xr_new<CFileWriter>(fname, true);
-#ifdef _EDITOR
     if (!W->valid())
         xr_delete(W);
-#endif
     return W;
 }
 

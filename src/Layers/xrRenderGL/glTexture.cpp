@@ -3,6 +3,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "../xrRender/TextureLod.h"
 
 #include <gli/gli.hpp>
 #include "glTextureView.h"
@@ -22,29 +23,6 @@ void fix_texture_name(pstr fn)
             0 == xr_stricmp(_ext, ".bmp") ||
             0 == xr_stricmp(_ext, ".ogm")))
         *_ext = 0;
-}
-
-int get_texture_load_lod(LPCSTR fn)
-{
-    CInifile::Sect& sect = pSettings->r_section("reduce_lod_texture_list");
-
-    for (const auto& item : sect.Data)
-    {
-        if (strstr(fn, item.first.c_str()))
-        {
-            if (psTextureLOD < 1)
-                return 0;
-            if (psTextureLOD < 3)
-                return 1;
-            return 2;
-        }
-    }
-
-    if (psTextureLOD < 2)
-        return 0;
-    if (psTextureLOD < 4)
-        return 1;
-    return 2;
 }
 
 u32 calc_texture_size(int lod, u32 mip_cnt, size_t orig_size)
@@ -561,7 +539,8 @@ GLuint CRender::texture_load(LPCSTR fRName, u32& ret_msize, GLenum& ret_desc,
     const u32 sourceMipCount = static_cast<u32>(texture.levels());
     const auto sourceExtent = texture.extent();
     const bool cubeTexture = is_target_cube(texture.target());
-    const int configuredLod = cubeTexture ? 0 : get_texture_load_lod(fn);
+    const int configuredLod = cubeTexture ? 0 :
+        xray::render::GetTextureMipSkip(psTextureLOD, fn, pSettings->r_section("reduce_lod_texture_list").Data);
     int appliedLod = configuredLod;
     bool softwareDecode = false;
     u32 decodeDownscale = 0;

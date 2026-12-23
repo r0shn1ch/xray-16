@@ -1,9 +1,9 @@
 #pragma once
 
+#include "xrCommon/xr_vector.h"
 #include <cstddef>
 #include <cstdint>
-#include <string>
-#include <vector>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -21,12 +21,19 @@ enum class ShaderResourceKind : uint8_t
 
 enum class ShaderImageDimension : uint8_t
 {
-    Unknown, OneD, TwoD, ThreeD, Cube, Rect, Buffer, Subpass
+    Unknown,
+    OneD,
+    TwoD,
+    ThreeD,
+    Cube,
+    Rect,
+    Buffer,
+    Subpass
 };
 
 struct ShaderImageShape
 {
-    ShaderImageDimension dimension{ShaderImageDimension::Unknown};
+    ShaderImageDimension dimension{ ShaderImageDimension::Unknown };
     bool arrayed{};
     bool multisampled{};
 };
@@ -35,12 +42,12 @@ struct ShaderDescriptor
 {
     uint32_t set{};
     uint32_t binding{};
-    ShaderResourceKind kind{ShaderResourceKind::Unknown};
+    ShaderResourceKind kind{ ShaderResourceKind::Unknown };
     // Zero denotes a runtime or unresolved descriptor array length. For fixed
     // arrays, count reflects the module defaults; resolve it again when a
     // pipeline supplies specialization values.
-    uint32_t count{1};
-    std::vector<uint32_t> array_length_ids;
+    uint32_t count{ 1 };
+    xr_vector<uint32_t> array_length_ids;
     bool runtime_sized{};
     ShaderImageShape image{};
 };
@@ -48,12 +55,12 @@ struct ShaderDescriptor
 struct ShaderConstantExpression
 {
     uint32_t result_id{};
-    uint32_t specialization_id{~0u};
+    uint32_t specialization_id{ ~0u };
     uint32_t operation{}; // Zero is a literal; otherwise a SPIR-V opcode.
     uint32_t bit_width{};
     uint32_t signedness{};
     uint64_t default_value{};
-    std::vector<uint32_t> operands;
+    xr_vector<uint32_t> operands;
 };
 
 struct ShaderSpecializationValue
@@ -77,10 +84,10 @@ struct ShaderInterfaceVariable
 struct ShaderReflection
 {
     uint32_t stage{};
-    std::vector<ShaderDescriptor> descriptors;
-    std::vector<ShaderConstantExpression> constants;
-    std::vector<ShaderInterfaceVariable> inputs, outputs;
-    bool interface_complete{true};
+    xr_vector<ShaderDescriptor> descriptors;
+    xr_vector<ShaderConstantExpression> constants;
+    xr_vector<ShaderInterfaceVariable> inputs, outputs;
+    bool interface_complete{ true };
     bool push_constants{};
     bool push_constant_extent_known{};
     uint32_t push_constant_bytes{};
@@ -92,14 +99,11 @@ struct ShaderReflection
 // retain their SPIR-V constant expressions and can be resolved with pipeline
 // specialization values. Unsupported interface types remain explicitly
 // incomplete and fail stage-link validation.
-bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage,
-    const char* entry, ShaderReflection& result, std::string& error);
+bool reflect_spirv_resources(const void* bytes, size_t size, uint32_t stage, pcstr entry, ShaderReflection& result, xr_string& error);
 // Resolves fixed descriptor-array extents using Vulkan specialization IDs.
 // Runtime descriptor arrays resolve to zero. Values must match the scalar
 // widths declared by their specialization constants.
-bool resolve_shader_descriptor_counts(const ShaderReflection& reflection,
-    const std::vector<ShaderSpecializationValue>& values,
-    std::vector<uint32_t>& counts, std::string& error);
-bool validate_shader_stage_link(const ShaderReflection& producer,
-    const ShaderReflection& consumer, std::string& error);
-}
+bool resolve_shader_descriptor_counts(const ShaderReflection& reflection, const xr_vector<ShaderSpecializationValue>& values, xr_vector<uint32_t>& counts,
+    xr_string& error);
+bool validate_shader_stage_link(const ShaderReflection& producer, const ShaderReflection& consumer, xr_string& error);
+} // namespace xray::render::vulkan

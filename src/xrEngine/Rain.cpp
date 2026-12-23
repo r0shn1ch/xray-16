@@ -11,6 +11,7 @@
 #include "IGame_Level.h"
 #include "xrCDB/xr_area.h"
 #include "xr_object.h"
+#include "xrMaterialSystem/GameMtlLib.h"
 #endif
 
 // Warning: duplicated in dxRainRender
@@ -79,11 +80,12 @@ void CEffect_Rain::Born(Item& dest, float radius, const Fvector& axis)
     dest.fSpeed = ::Random.randF(drop_speed_min, drop_speed_max);
 
     float height = max_distance;
-    const bool hit = RayPick(dest.P, dest.D, height, collide::rqtBoth);
+    dest.hit_water = false;
+    const bool hit = RayPick(dest.P, dest.D, height, collide::rqtBoth, &dest.hit_water);
     RenewItem(dest, height, hit);
 }
 
-bool CEffect_Rain::RayPick(const Fvector& s, const Fvector& d, float& range, collide::rq_target tgt)
+bool CEffect_Rain::RayPick(const Fvector& s, const Fvector& d, float& range, collide::rq_target tgt, bool* water)
 {
     ZoneScoped;
 
@@ -95,7 +97,14 @@ bool CEffect_Rain::RayPick(const Fvector& s, const Fvector& d, float& range, col
     IGameObject* E = g_pGameLevel->CurrentViewEntity();
     bRes = g_pGameLevel->ObjectSpace.RayPick(s, d, range, tgt, RQ, E);
     if (bRes)
+    {
         range = RQ.range;
+        if (water && !RQ.O && RQ.element >= 0 && GEnv.Render->WantsWaterContacts())
+        {
+            const auto material = g_pGameLevel->ObjectSpace.GetStaticTris()[RQ.element].material;
+            *water = material < GMLib.CountMaterial() && GMLib.GetMaterialByIdx(material)->Flags.test(SGameMtl::flLiquid);
+        }
+    }
 #endif
     return bRes;
 }

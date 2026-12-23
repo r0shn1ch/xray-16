@@ -1,28 +1,31 @@
 #include "RuntimeSlangCompiler.h"
+#include "xrCommon/xr_string.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <mutex>
-#include <sstream>
+#include "xrCommon/xr_sstream.h"
 
 #if defined(XRAY_HAS_SLANG)
-#include <slang-com-ptr.h>
-#include <slang.h>
+#    include <slang-com-ptr.h>
+#    include <slang.h>
 #endif
 
 namespace xray::render::vulkan
 {
 namespace
 {
-bool normalize_shader_path(const std::string &path, std::string &normalized)
+bool normalize_shader_path(const xr_string& path, xr_string& normalized)
 {
     normalized.clear();
-    if (path.empty() || path.find('\0') != std::string::npos || path.find(':') != std::string::npos)
+    if (path.empty() || path.find('\0') != xr_string::npos || path.find(':') != xr_string::npos)
         return false;
 
-    std::vector<std::string> components;
-    std::string component;
+    xr_vector<xr_string> components;
+    xr_string component;
     for (char ch : path)
     {
         if (ch == '/' || ch == '\\')
@@ -56,7 +59,7 @@ bool normalize_shader_path(const std::string &path, std::string &normalized)
         else
             components.push_back(std::move(component));
     }
-    for (const auto &part : components)
+    for (const auto& part : components)
     {
         if (part.empty())
             continue;
@@ -70,20 +73,16 @@ bool normalize_shader_path(const std::string &path, std::string &normalized)
 #if defined(XRAY_HAS_SLANG)
 class GameShaderFileSystem final : public ISlangFileSystem
 {
-  public:
-    GameShaderFileSystem(GameShaderResources::Source source, std::string parent)
-        : source_(std::move(source)), parent_(std::move(parent))
-    {
-    }
+public:
+    GameShaderFileSystem(GameShaderResources::Source source, xr_string parent) : m_source(std::move(source)), m_parent(std::move(parent)) {}
 
-    SLANG_NO_THROW SlangResult SLANG_MCALL queryInterface(SlangUUID const &uuid, void **outObject) override
+    SLANG_NO_THROW SlangResult SLANG_MCALL queryInterface(SlangUUID const& uuid, void** outObject) override
     {
         if (!outObject)
             return SLANG_E_INVALID_ARG;
-        if (uuid == ISlangFileSystem::getTypeGuid() || uuid == ISlangCastable::getTypeGuid() ||
-            uuid == ISlangUnknown::getTypeGuid())
+        if (uuid == ISlangFileSystem::getTypeGuid() || uuid == ISlangCastable::getTypeGuid() || uuid == ISlangUnknown::getTypeGuid())
         {
-            *outObject = static_cast<ISlangFileSystem *>(this);
+            *outObject = static_cast<ISlangFileSystem*>(this);
             addRef();
             return SLANG_OK;
         }
@@ -93,47 +92,44 @@ class GameShaderFileSystem final : public ISlangFileSystem
 
     SLANG_NO_THROW uint32_t SLANG_MCALL addRef() override
     {
-        return ++references_;
+        return ++m_references;
     }
 
     SLANG_NO_THROW uint32_t SLANG_MCALL release() override
     {
-        const uint32_t count = --references_;
+        const uint32_t count = --m_references;
         if (!count)
-            delete this;
+            xr_custom_deleter<GameShaderFileSystem>{}(this);
         return count;
     }
 
-    SLANG_NO_THROW void *SLANG_MCALL castAs(SlangUUID const &uuid) override
+    SLANG_NO_THROW void* SLANG_MCALL castAs(SlangUUID const& uuid) override
     {
-        return uuid == ISlangFileSystem::getTypeGuid() || uuid == ISlangCastable::getTypeGuid() ||
-                uuid == ISlangUnknown::getTypeGuid()
-            ? static_cast<ISlangFileSystem *>(this)
-            : nullptr;
+        return uuid == ISlangFileSystem::getTypeGuid() || uuid == ISlangCastable::getTypeGuid() || uuid == ISlangUnknown::getTypeGuid() ?
+            static_cast<ISlangFileSystem*>(this) :
+            nullptr;
     }
 
-    SLANG_NO_THROW SlangResult SLANG_MCALL loadFile(const char *path, ISlangBlob **outBlob) override
+    SLANG_NO_THROW SlangResult SLANG_MCALL loadFile(pcstr path, ISlangBlob** outBlob) override
     {
         if (!path || !outBlob)
             return SLANG_E_INVALID_ARG;
         *outBlob = nullptr;
 
-        std::string requested;
+        xr_string requested;
         if (!normalize_shader_path(path, requested))
             return SLANG_E_NOT_FOUND;
 
-        std::vector<uint8_t> bytes;
-        std::string reason;
-        const bool already_parented = !parent_.empty() &&
-            (requested == parent_ || requested.compare(0, parent_.size() + 1, parent_ + "/") == 0);
+        xr_vector<uint8_t> bytes;
+        xr_string reason;
+        const bool already_parented = !m_parent.empty() && (requested == m_parent || requested.compare(0, m_parent.size() + 1, m_parent + "/") == 0);
         bool loaded = false;
-        if (!already_parented && !parent_.empty())
+        if (!already_parented && !m_parent.empty())
         {
-            std::string relative_to_shader;
-            if (normalize_shader_path(parent_ + "/" + requested, relative_to_shader) &&
-                relative_to_shader != requested)
+            xr_string relative_to_shader;
+            if (normalize_shader_path(m_parent + "/" + requested, relative_to_shader) && relative_to_shader != requested)
             {
-                loaded = source_(relative_to_shader, bytes, reason);
+                loaded = m_source(relative_to_shader, bytes, reason);
             }
         }
         // Quoted HLSL includes resolve beside the including shader before the
@@ -142,7 +138,7 @@ class GameShaderFileSystem final : public ISlangFileSystem
         if (!loaded)
         {
             bytes.clear();
-            loaded = source_(requested, bytes, reason);
+            loaded = m_source(requested, bytes, reason);
         }
         if (!loaded)
             return SLANG_E_NOT_FOUND;
@@ -151,23 +147,24 @@ class GameShaderFileSystem final : public ISlangFileSystem
         return *outBlob ? SLANG_OK : SLANG_E_OUT_OF_MEMORY;
     }
 
-  private:
     ~GameShaderFileSystem() = default;
-    std::atomic<uint32_t> references_{1};
-    GameShaderResources::Source source_;
-    std::string parent_;
+
+private:
+    std::atomic<uint32_t> m_references{ 1 };
+    GameShaderResources::Source m_source;
+    xr_string m_parent;
 };
 
 SlangStage slang_stage(GameShaderStage stage)
 {
     switch (stage)
     {
-    case GameShaderStage::Vertex: return SLANG_STAGE_VERTEX;
-    case GameShaderStage::Hull: return SLANG_STAGE_HULL;
-    case GameShaderStage::Domain: return SLANG_STAGE_DOMAIN;
+    case GameShaderStage::Vertex:   return SLANG_STAGE_VERTEX;
+    case GameShaderStage::Hull:     return SLANG_STAGE_HULL;
+    case GameShaderStage::Domain:   return SLANG_STAGE_DOMAIN;
     case GameShaderStage::Geometry: return SLANG_STAGE_GEOMETRY;
-    case GameShaderStage::Pixel: return SLANG_STAGE_FRAGMENT;
-    case GameShaderStage::Compute: return SLANG_STAGE_COMPUTE;
+    case GameShaderStage::Pixel:    return SLANG_STAGE_FRAGMENT;
+    case GameShaderStage::Compute:  return SLANG_STAGE_COMPUTE;
     }
     return SLANG_STAGE_NONE;
 }
@@ -182,11 +179,11 @@ slang::CompilerOptionEntry int_option(slang::CompilerOptionName name, int32_t va
     return result;
 }
 
-void append_diagnostics(slang::IBlob *diagnostics, std::string &error)
+void append_diagnostics(slang::IBlob* diagnostics, xr_string& error)
 {
     if (!diagnostics || !diagnostics->getBufferPointer() || !diagnostics->getBufferSize())
         return;
-    const auto *text = static_cast<const char *>(diagnostics->getBufferPointer());
+    const auto* text = static_cast<pcstr>(diagnostics->getBufferPointer());
     if (!error.empty())
         error += ": ";
     error.append(text, diagnostics->getBufferSize());
@@ -204,15 +201,14 @@ struct RuntimeSlangCompiler::Impl
 #endif
 };
 
-RuntimeSlangCompiler::RuntimeSlangCompiler() : impl_(std::make_unique<Impl>())
-{
-}
+RuntimeSlangCompiler::RuntimeSlangCompiler(uint32_t api_version)
+    : m_impl(xr_make_unique<Impl>()), m_profile(api_version < VK_API_VERSION_1_1 ? "spirv_1_0" : "spirv_1_3")
+{}
 
 RuntimeSlangCompiler::~RuntimeSlangCompiler() = default;
 
-bool RuntimeSlangCompiler::compile(const std::string &path, GameShaderStage stage, const char *entry, uint32_t flags,
-    const GameShaderResources::Source &source, const uint8_t *source_override, size_t source_override_size,
-    const std::vector<std::string> &defines, std::vector<uint8_t> &spirv, std::string &error)
+bool RuntimeSlangCompiler::compile(const xr_string& path, GameShaderStage stage, pcstr entry, uint32_t flags, const GameShaderResources::Source& source,
+    const uint8_t* source_override, size_t source_override_size, const xr_vector<xr_string>& defines, xr_vector<uint8_t>& spirv, xr_string& error)
 {
     spirv.clear();
 #if !defined(XRAY_HAS_SLANG)
@@ -238,13 +234,13 @@ bool RuntimeSlangCompiler::compile(const std::string &path, GameShaderStage stag
         return false;
     }
 
-    std::string normalized_path;
+    xr_string normalized_path;
     if (!normalize_shader_path(path, normalized_path))
     {
         error = "invalid game shader source path: " + path;
         return false;
     }
-    std::vector<uint8_t> source_bytes;
+    xr_vector<uint8_t> source_bytes;
     if (source_override && source_override_size)
         source_bytes.assign(source_override, source_override + source_override_size);
     else if (!source(normalized_path, source_bytes, error))
@@ -259,23 +255,23 @@ bool RuntimeSlangCompiler::compile(const std::string &path, GameShaderStage stag
             error = "game shader source is empty: " + normalized_path;
         return false;
     }
-    if (std::find(source_bytes.begin(), source_bytes.end(), uint8_t{0}) != source_bytes.end())
+    if (std::find(source_bytes.begin(), source_bytes.end(), uint8_t{ 0 }) != source_bytes.end())
     {
         error = "game shader source contains an embedded NUL: " + normalized_path;
         return false;
     }
-    std::string source_text(source_bytes.begin(), source_bytes.end());
+    xr_string source_text(source_bytes.begin(), source_bytes.end());
 
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    if (!impl_->global_session && SLANG_FAILED(slang::createGlobalSession(impl_->global_session.writeRef())))
+    std::lock_guard<std::mutex> lock(m_impl->mutex);
+    if (!m_impl->global_session && SLANG_FAILED(slang::createGlobalSession(m_impl->global_session.writeRef())))
     {
         error = "Slang could not create its global session";
         return false;
     }
 
     const auto slash = normalized_path.find_last_of('/');
-    const std::string parent = slash == std::string::npos ? std::string() : normalized_path.substr(0, slash);
-    Slang::ComPtr<ISlangFileSystem> file_system(Slang::INIT_ATTACH, new GameShaderFileSystem(source, parent));
+    const xr_string parent = slash == xr_string::npos ? xr_string() : normalized_path.substr(0, slash);
+    Slang::ComPtr<ISlangFileSystem> file_system(Slang::INIT_ATTACH, xr_new<GameShaderFileSystem>(source, parent));
 
     constexpr uint32_t debug_flag = 1u << 0;
     constexpr uint32_t skip_optimization_flag = 1u << 2;
@@ -283,11 +279,11 @@ bool RuntimeSlangCompiler::compile(const std::string &path, GameShaderStage stag
     constexpr uint32_t column_major_flag = 1u << 4;
     constexpr uint32_t backwards_compatibility_flag = 1u << 12;
     constexpr uint32_t optimization_mask = 0x0000c000u;
-    constexpr uint32_t known_d3d_flags = debug_flag | skip_optimization_flag |
-        row_major_flag | column_major_flag | backwards_compatibility_flag | optimization_mask;
+    constexpr uint32_t known_d3d_flags =
+        debug_flag | skip_optimization_flag | row_major_flag | column_major_flag | backwards_compatibility_flag | optimization_mask;
     if (flags & ~known_d3d_flags)
     {
-        std::ostringstream message;
+        xr_ostringstream message;
         message << "unsupported legacy shader compile flags 0x" << std::hex << (flags & ~known_d3d_flags);
         error = message.str();
         return false;
@@ -298,36 +294,33 @@ bool RuntimeSlangCompiler::compile(const std::string &path, GameShaderStage stag
         return false;
     }
 
-    std::vector<slang::CompilerOptionEntry> session_options;
+    xr_vector<slang::CompilerOptionEntry> session_options;
     session_options.reserve(3 + defines.size());
     const uint32_t optimization_flag = flags & optimization_mask;
-    const int32_t optimization_level = (flags & skip_optimization_flag) || optimization_flag == 0x00004000u
-        ? SLANG_OPTIMIZATION_LEVEL_NONE
-        : (optimization_flag == 0x00008000u || optimization_flag == 0x0000c000u)
-            ? SLANG_OPTIMIZATION_LEVEL_HIGH : SLANG_OPTIMIZATION_LEVEL_DEFAULT;
+    const int32_t optimization_level = (flags & skip_optimization_flag) || optimization_flag == 0x00004000u ? SLANG_OPTIMIZATION_LEVEL_NONE :
+        (optimization_flag == 0x00008000u || optimization_flag == 0x0000c000u)                              ? SLANG_OPTIMIZATION_LEVEL_HIGH :
+                                                                                                              SLANG_OPTIMIZATION_LEVEL_DEFAULT;
     session_options.push_back(int_option(slang::CompilerOptionName::Optimization, optimization_level));
     if (flags & debug_flag)
-        session_options.push_back(int_option(slang::CompilerOptionName::DebugInformation,
-            SLANG_DEBUG_INFO_LEVEL_STANDARD));
+        session_options.push_back(int_option(slang::CompilerOptionName::DebugInformation, SLANG_DEBUG_INFO_LEVEL_STANDARD));
     if (flags & backwards_compatibility_flag)
-        session_options.push_back(int_option(
-            slang::CompilerOptionName::EnableExtendedHLSLBackwardsCompatibility, 1));
+        session_options.push_back(int_option(slang::CompilerOptionName::EnableExtendedHLSLBackwardsCompatibility, 1));
 
-    std::vector<std::string> macro_names;
-    std::vector<std::string> macro_values;
+    xr_vector<xr_string> macro_names;
+    xr_vector<xr_string> macro_values;
     macro_names.reserve(defines.size());
     macro_values.reserve(defines.size());
     for (const auto& define : defines)
     {
         const size_t separator = define.find('=');
-        const std::string name = define.substr(0, separator);
+        const xr_string name = define.substr(0, separator);
         if (name.empty())
         {
             error = "runtime HLSL variant contains an empty preprocessor define";
             return false;
         }
         macro_names.push_back(name);
-        macro_values.push_back(separator == std::string::npos ? "1" : define.substr(separator + 1));
+        macro_values.push_back(separator == xr_string::npos ? "1" : define.substr(separator + 1));
     }
     for (size_t i = 0; i < macro_names.size(); ++i)
     {
@@ -348,35 +341,39 @@ bool RuntimeSlangCompiler::compile(const std::string &path, GameShaderStage stag
     };
     slang::TargetDesc target{};
     target.format = SLANG_SPIRV;
-    target.profile = impl_->global_session->findProfile("spirv_1_3");
+    target.profile = m_impl->global_session->findProfile(m_profile);
+    if (target.profile == SLANG_PROFILE_UNKNOWN)
+    {
+        error = xr_string("Unsupported Slang profile: ") + m_profile;
+        return false;
+    }
     target.compilerOptionEntries = target_options;
     target.compilerOptionEntryCount = static_cast<uint32_t>(sizeof(target_options) / sizeof(target_options[0]));
 
     slang::SessionDesc description{};
     description.targets = &target;
     description.targetCount = 1;
-    description.defaultMatrixLayoutMode = (flags & column_major_flag) ?
-        SLANG_MATRIX_LAYOUT_COLUMN_MAJOR : SLANG_MATRIX_LAYOUT_ROW_MAJOR;
+    description.defaultMatrixLayoutMode = (flags & column_major_flag) ? SLANG_MATRIX_LAYOUT_COLUMN_MAJOR : SLANG_MATRIX_LAYOUT_ROW_MAJOR;
     description.fileSystem = file_system;
     description.compilerOptionEntries = session_options.data();
     description.compilerOptionEntryCount = static_cast<uint32_t>(session_options.size());
     Slang::ComPtr<slang::ISession> session;
-    if (SLANG_FAILED(impl_->global_session->createSession(description, session.writeRef())))
+    if (SLANG_FAILED(m_impl->global_session->createSession(description, session.writeRef())))
     {
         error = "Slang could not create a SPIR-V compilation session";
         return false;
     }
 
     uint64_t module_hash = shader_bytes_fingerprint(source_bytes.data(), source_bytes.size());
-    module_hash ^= shader_bytes_fingerprint(reinterpret_cast<const uint8_t *>(normalized_path.data()), normalized_path.size());
-    std::string variant_identity;
+    module_hash ^= shader_bytes_fingerprint(reinterpret_cast<const uint8_t*>(normalized_path.data()), normalized_path.size());
+    xr_string variant_identity;
     for (const auto& define : defines)
     {
         variant_identity.push_back('\0');
         variant_identity += define;
     }
-    module_hash ^= shader_bytes_fingerprint(reinterpret_cast<const uint8_t *>(variant_identity.data()), variant_identity.size());
-    std::ostringstream module_name;
+    module_hash ^= shader_bytes_fingerprint(reinterpret_cast<const uint8_t*>(variant_identity.data()), variant_identity.size());
+    xr_ostringstream module_name;
     module_name << "xray_shader_" << std::hex << module_hash;
     Slang::ComPtr<slang::IBlob> diagnostics;
     Slang::ComPtr<slang::IModule> module(Slang::INIT_ATTACH,
@@ -393,18 +390,18 @@ bool RuntimeSlangCompiler::compile(const std::string &path, GameShaderStage stag
     const SlangResult entry_result = module->findAndCheckEntryPoint(entry, slang_stage(stage), entry_point.writeRef(), diagnostics.writeRef());
     if (SLANG_FAILED(entry_result) || !entry_point)
     {
-        error = "Slang could not find entry point '" + std::string(entry) + "' in '" + normalized_path + "'";
+        error = "Slang could not find entry point '" + xr_string(entry) + "' in '" + normalized_path + "'";
         append_diagnostics(diagnostics, error);
         return false;
     }
 
-    slang::IComponentType *components[] = {module, entry_point};
+    slang::IComponentType* components[] = { module, entry_point };
     Slang::ComPtr<slang::IComponentType> program;
     diagnostics.setNull();
     const SlangResult link_result = session->createCompositeComponentType(components, 2, program.writeRef(), diagnostics.writeRef());
     if (SLANG_FAILED(link_result) || !program)
     {
-        error = "Slang failed to link entry point '" + std::string(entry) + "' in '" + normalized_path + "'";
+        error = "Slang failed to link entry point '" + xr_string(entry) + "' in '" + normalized_path + "'";
         append_diagnostics(diagnostics, error);
         return false;
     }
@@ -419,7 +416,7 @@ bool RuntimeSlangCompiler::compile(const std::string &path, GameShaderStage stag
         return false;
     }
 
-    const auto *begin = static_cast<const uint8_t *>(output->getBufferPointer());
+    const auto* begin = static_cast<const uint8_t*>(output->getBufferPointer());
     spirv.assign(begin, begin + output->getBufferSize());
     error.clear();
     return true;

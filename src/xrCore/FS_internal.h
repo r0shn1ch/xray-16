@@ -5,6 +5,7 @@
 #include "lzhuf.h"
 #if defined(XR_PLATFORM_WINDOWS)
 #include <io.h>
+#include <share.h>
 #endif
 #include <fcntl.h>
 #if defined(XR_PLATFORM_WINDOWS)
@@ -16,6 +17,7 @@
 #define _sys_errlist sys_errlist
 #endif
 
+FileStatus ResolveFSPath(const FS_Path& path, string_path& dest, pcstr src, FSType type);
 void* FileDownload(pcstr fn, size_t* pdwSize = nullptr);
 void FileCompress(pcstr fn, pcstr sign, void* data, size_t size);
 void* FileDecompress(pcstr fn, pcstr sign, size_t* size = nullptr);
@@ -35,16 +37,22 @@ public:
         convert_path_separators(conv_fn);
         if (exclusive)
         {
-            const int handle = _sopen(conv_fn, _O_WRONLY | _O_TRUNC | _O_CREAT | _O_BINARY, SH_DENYWR);
+#if defined(XR_PLATFORM_WINDOWS)
+            hf = _fsopen(conv_fn, "wb", _SH_DENYWR);
+#else
+            const int handle = ::open(conv_fn, O_WRONLY | O_TRUNC | O_CREAT, S_IRUSR | S_IWUSR);
+            hf = handle == -1 ? nullptr : fdopen(handle, "wb");
+            if (!hf && handle != -1)
+                ::close(handle);
+#endif
 #ifndef MASTER_GOLD
-            if (handle == -1)
+            if (!hf)
             {
                 string1024 error;
                 xr_strerror(errno, error, sizeof(error));
                 Msg("! Can't create file: '%s'. Error: '%s'.", conv_fn, error);
             }
 #endif
-            hf = _fdopen(handle, "wb");
         }
         else
         {
@@ -125,9 +133,11 @@ public:
 class CPackReader final : public IReader
 {
     void* base_address;
+    size_t mapping_size;
 
 public:
-    CPackReader(void* _base, void* _data, size_t _size) : IReader(_data, _size), base_address(_base) {}
+    CPackReader(void* base, size_t mapped, void* payload, size_t length)
+        : IReader(payload, length), base_address(base), mapping_size(mapped) {}
     ~CPackReader() override;
 };
 class XRCORE_API CFileReader final : public IReader

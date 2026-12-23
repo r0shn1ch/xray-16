@@ -1,8 +1,7 @@
 #include "stdafx.h"
 #pragma hdrstop // huh?
 #include "Threading/Lock.hpp"
-
-using namespace std;
+#include <limits>
 
 XRCORE_API smem_container* g_pSharedMemoryContainer = nullptr;
 
@@ -23,68 +22,48 @@ smem_value* smem_container::dock(u32 dwCRC, u32 dwLength, void* ptr)
     VERIFY(dwCRC && dwLength && ptr);
 
     ScopeLock scope(&lock);
-    smem_value* result = nullptr;
+    const u64 key = (u64(dwLength) << std::numeric_limits<u32>::digits) | dwCRC;
+    const auto range = container.equal_range(key);
+    for (auto it = range.first; it != range.second; ++it)
+        if (memcmp(it->second->value, ptr, dwLength) == 0)
+            return it->second;
 
-    // search a place to insert
-    u8 storage[sizeof(smem_value)];
-    smem_value* value = (smem_value*)storage;
-    value->dwReference = 0;
-    value->dwCRC = dwCRC;
-    value->dwLength = dwLength;
-    auto it = std::lower_bound(container.begin(), container.end(), value, smem_search);
-    const auto saved_place = it;
-    if (container.end() != it)
-    {
-        // supposedly found
-        for (;; ++it)
-        {
-            if (it == container.end())
-                break;
-            if ((*it)->dwCRC != dwCRC)
-                break;
-            if ((*it)->dwLength != dwLength)
-                break;
-            if (0 == memcmp((*it)->value, ptr, dwLength))
-            {
-                // really found
-                result = *it;
-                break;
-            }
-        }
-    }
-
-    // if not found - create new entry
-    if (nullptr == result)
-    {
-        result = (smem_value*)xr_malloc(sizeof(smem_value) + dwLength);
-        result->dwReference = 0;
-        result->dwCRC = dwCRC;
-        result->dwLength = dwLength;
-        CopyMemory(result->value, ptr, dwLength);
-        container.insert(saved_place, result);
-    }
-
-    // exit
+    // CRC and size identify candidates, while the bytes decide sharing.
+    auto* result = static_cast<smem_value*>(xr_malloc(sizeof(smem_value) + dwLength));
+    result->dwReference = 0;
+    result->dwCRC = dwCRC;
+    result->dwLength = dwLength;
+    CopyMemory(result->value, ptr, dwLength);
+    container.emplace(key, result);
     return result;
 }
 
 void smem_container::clean()
 {
     ScopeLock scope(&lock);
-    for (auto& v : container)
-        if (0 == v->dwReference)
-            xr_free(v);
-    container.erase(remove(container.begin(), container.end(), (smem_value*)nullptr), container.end());
+    for (auto it = container.begin(); it != container.end();)
+    {
+        if (it->second->dwReference == 0)
+        {
+            xr_free(it->second);
+            it = container.erase(it);
+        }
+        else
+            ++it;
+    }
     if (container.empty())
-        container.clear();
+        container.rehash(0);
 }
 
 void smem_container::dump()
 {
     ScopeLock scope(&lock);
     FILE* F = fopen("x:\\$smem_dump$.txt", "w");
-    for (auto& v : container)
+    for (const auto& entry : container)
+    {
+        const auto* v = entry.second;
         fprintf(F, "%4u : crc[%6x], %u bytes\n", v->dwReference, v->dwCRC, v->dwLength);
+    }
     fclose(F);
 }
 
@@ -94,15 +73,18 @@ size_t smem_container::stat_economy() const
     {
         ScopeLock scope(&lock);
         counter -= sizeof(*this);
-        counter -= sizeof(cdb::allocator_type);
-        constexpr ptrdiff_t node_size = 20; // XXX: refactor
-        for (auto& v : container)
+        counter -= ptrdiff_t(container.bucket_count() * sizeof(void*));
+        // Account for the key, block pointer and node link. Allocator
+        // overhead is implementation dependent.
+        constexpr ptrdiff_t node_size = sizeof(BlockIndex::value_type) + sizeof(void*);
+        for (const auto& entry : container)
         {
-            counter -= 16;
+            const auto* v = entry.second;
+            counter -= sizeof(smem_value);
             counter -= node_size;
             counter += ptrdiff_t((ptrdiff_t(v->dwReference) - 1) * ptrdiff_t(v->dwLength));
         }
     }
 
-    return size_t(counter / ptrdiff_t(1024));
+    return counter > 0 ? size_t(counter / ptrdiff_t(1024)) : 0;
 }

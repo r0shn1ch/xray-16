@@ -1,4 +1,5 @@
 #include "VsmClipmap.h"
+#include "xrCommon/xr_string.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -29,7 +30,7 @@ bool stabilize_vsm_direction(const float (&direction)[3], float (&stable)[3])
 
 bool build_vsm_clipmap(const float (&inverse_view_projection)[16], const float (&light_view)[16],
     const float (&camera_world)[3], uint32_t axis, uint32_t levels, float first_width,
-    float near_depth, float far_depth, VsmClipmap& result, std::string& error)
+    float near_depth, float far_depth, VsmClipmap& result, xr_string& error)
 {
     if (!axis || axis > 32768 || (axis & (axis - 1)) || !levels || levels > 6 ||
         uint64_t(axis) * axis * levels > UINT32_MAX ||

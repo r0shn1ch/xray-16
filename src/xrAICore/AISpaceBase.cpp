@@ -18,7 +18,15 @@ void AISpaceBase::Load(const char* levelName)
 {
     ZoneScoped;
     const CGameGraph::SLevel& currentLevel = game_graph().header().level(levelName);
-    m_level_graph = xr_new<CLevelGraph>();
+    // A quickload on the same level only invalidates the dynamic access mask.
+    if (m_level_graph && m_level_graph->level_id() == currentLevel.id() &&
+        m_level_graph->header().guid() == currentLevel.guid())
+        m_level_graph->reset_access_mask();
+    else
+    {
+        xr_delete(m_level_graph);
+        m_level_graph = xr_new<CLevelGraph>();
+    }
     game_graph().set_current_level(currentLevel.id());
     auto& crossHeader = cross_table().header();
     auto& levelHeader = level_graph().header();
@@ -38,8 +46,11 @@ void AISpaceBase::Unload(bool reload)
     if (GEnv.isDedicatedServer)
         return;
     xr_delete(m_graph_engine);
+    if (reload)
+        return;
+
     xr_delete(m_level_graph);
-    if (!reload && m_game_graph)
+    if (m_game_graph)
         m_graph_engine = xr_new<CGraphEngine>(game_graph().header().vertex_count());
 }
 

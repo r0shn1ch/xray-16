@@ -31,7 +31,9 @@ std::array<RendererModule*, 3> s_render_modules =
     xray::render::render_r4::GetRendererModule(),
 #endif
     xray::render::render_gl::GetRendererModule(),
+#if defined(XRAY_HAS_VULKAN_RENDERER)
     xray::render::vulkan::GetRendererModule(),
+#endif
 };
 
 struct tracy_raii

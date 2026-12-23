@@ -8,6 +8,7 @@
 #include "stdafx.h"
 
 #include "x_ray.h"
+#include "Include/xrRender/QualityPresets.hpp"
 
 #include "embedded_resources_management.h"
 
@@ -19,6 +20,7 @@
 #if defined(XR_PLATFORM_ANDROID)
 #include <glad/gl.h>
 #include <SDL_system.h>
+#include <jni.h>
 #include "Common/d3d9compat.hpp"
 #define RENDER_NAMESPACE render_gl
 #include "Layers/xrRenderGL/glHW.h"
@@ -32,6 +34,7 @@
 #include "IGame_Persistent.h"
 #include "LightAnimLibrary.h"
 #include "XR_IOConsole.h"
+#include "xr_level_controller.h"
 
 #if defined(XR_PLATFORM_WINDOWS)
 #include "AccessibilityShortcuts.hpp"
@@ -222,6 +225,7 @@ void execUserScript()
     ZoneScoped;
     Console->Execute("default_controls");
     Console->ExecuteScript(Console->ConfigFile);
+    RestoreLegacyContextBindings();
 }
 
 constexpr pcstr FRAME_MARK_APPLICATION_STARTUP = "Application startup";
@@ -891,6 +895,9 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const std::array
 #if defined(XR_PLATFORM_ANDROID)
     android_install_crash_handler();
     android_engine_log_early("[android] CApplication entered");
+    // XRayActivity owns FLAG_KEEP_SCREEN_ON. SDL otherwise forces it on
+    // during video initialization, overriding the launcher preference.
+    SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
 #endif
     {
         ZoneScopedN("SDL_Init");
@@ -947,7 +954,7 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const std::array
         m_renderer_smoke_state = state;
         if (m_renderer_vulkan_smoke)
         {
-            std::string reason;
+            xr_string reason;
             if (commandLine && strstr(commandLine, "-vk_validation"))
                 SDL_setenv("XRAY_VK_VALIDATION", "1", 1);
             state->vulkan_probe = true;
@@ -1059,9 +1066,7 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const std::array
 
             if (!Console->GetCommand("r_vk_aa"))
             {
-                if (0 == xr_stricmp(preset, "Minimum") || 0 == xr_stricmp(preset, "Low") ||
-                    0 == xr_stricmp(preset, "Default") || 0 == xr_stricmp(preset, "High") ||
-                    0 == xr_stricmp(preset, "Extreme"))
+                if (get_token_id(xray::render::QualityPresets, preset) >= 0)
                 {
                     if (const char* internal = SDL_AndroidGetInternalStoragePath())
                     {
@@ -1085,23 +1090,21 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const std::array
         using namespace xray::render::vulkan;
         if (android_render_size_is_auto(Core.Params) && android_render_scale_percent(Core.Params))
             Console->Execute("r_vk_render_scale Auto");
-        mobile_vulkan_quality = parse_mobile_vulkan_quality(Core.Params);
+        g_mobile_vulkan_quality = parse_mobile_vulkan_quality(Core.Params);
         Msg("[android] Vulkan quality sun-shadows=%d point-shadows=%d spot-shadows=%d grass-radius=%d "
             "particle-draw-percent=%d ao-strength=%.2f volumetric=%d local-lights=%d",
-            int(sun_shadow_draws_enabled(Core.Params)), effective_local_shadow_budget(point_shadow_budget),
-            effective_local_shadow_budget(spot_shadow_budget), effective_detail_radius(),
-            mobile_vulkan_quality.particle_draw_percent, effective_ao_strength(), effective_volumetric_lights(),
+            int(sun_shadow_draws_enabled(Core.Params)), effective_local_shadow_budget(g_point_shadow_budget),
+            effective_local_shadow_budget(g_spot_shadow_budget), effective_detail_radius(),
+            g_mobile_vulkan_quality.particle_draw_percent, effective_ao_strength(), effective_volumetric_lights(),
             int(effective_local_lights()));
-        Msg("[android] Vulkan performance direct-composite=%d lean-composite=%d indirect-batch=%d "
-            "bindless=%d paired-hiz=%d skinned-lod=%d",
-            int(effective_direct_composite()), int(effective_lean_composite()),
-            int(effective_level_indirect_batch()), level_bindless_materials, hiz_pair_reduction, skinned_lod);
     }
     if (strstr(Core.Params, "-android-show-fps"))
     {
         Msg("[android] enabling engine FPS overlay from launcher setting");
         Console->Execute("rs_fps on");
     }
+    else if (strstr(Core.Params, "-android-hide-fps"))
+        Console->Execute("rs_fps off");
 #endif
     InitializeDiscord();
 
@@ -1454,6 +1457,28 @@ void CApplication::SplashProc()
 
 void CApplication::HideSplash()
 {
+#if defined(XR_PLATFORM_ANDROID)
+    if (xray::render::android_renderer_needs_vulkan_probe(Core.Params))
+    {
+        if (auto* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv()))
+        {
+            jobject activity = static_cast<jobject>(SDL_AndroidGetActivity());
+            jclass type = activity ? env->GetObjectClass(activity) : nullptr;
+            jmethodID dismiss = type ? env->GetMethodID(type, "dismissStartupLogo", "()V") : nullptr;
+            if (dismiss)
+                env->CallVoidMethod(activity, dismiss);
+            if (env->ExceptionCheck())
+            {
+                env->ExceptionClear();
+                Msg("! [android] Could not dismiss startup logo");
+            }
+            if (type)
+                env->DeleteLocalRef(type);
+            if (activity)
+                env->DeleteLocalRef(activity);
+        }
+    }
+#endif
     if (!m_window)
         return;
 

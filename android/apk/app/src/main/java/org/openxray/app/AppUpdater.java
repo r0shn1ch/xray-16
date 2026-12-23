@@ -20,9 +20,8 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
 
 final class AppUpdater {
-    private static final String RELEASES_API =
-            "https://api.github.com/repos/r0shn1ch/xray-16/releases?per_page=20";
-    private static final String MANIFEST_ASSET = "android-update.json";
+    private static final String NIGHTLY_API =
+            "https://api.github.com/repos/r0shn1ch/xray-16/releases/tags/latest-nightly";
     private static final int MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
     private static final long MAX_APK_BYTES = 512L * 1024L * 1024L;
 
@@ -49,56 +48,48 @@ final class AppUpdater {
 
     private AppUpdater() { }
 
-    static Update checkForUpdate(int installedVersionCode) throws IOException {
+    static Update checkForUpdate(Context context, int installedVersionCode, String arch) throws IOException {
         try {
-            JSONArray releases = new JSONArray(new String(readUrl(RELEASES_API, MAX_RESPONSE_BYTES),
+            JSONObject release = new JSONObject(new String(readUrl(context, NIGHTLY_API, MAX_RESPONSE_BYTES),
                     StandardCharsets.UTF_8));
-            for (int index = 0; index < releases.length(); ++index) {
-                JSONObject release = releases.getJSONObject(index);
-                if (release.optBoolean("draft") || release.optBoolean("prerelease"))
-                    continue;
+            if (release.optBoolean("draft") || !"latest-nightly".equals(release.getString("tag_name")))
+                throw new IOException(context.getString(R.string.update_invalid_manifest));
+            String manifestName = "android-update-" + arch + ".json";
+            JSONObject manifestAsset = findAsset(release.optJSONArray("assets"), manifestName);
+            if (manifestAsset == null)
+                throw new IOException(context.getString(R.string.nightly_unavailable));
 
-                JSONObject manifestAsset = findAsset(release.optJSONArray("assets"), MANIFEST_ASSET);
-                if (manifestAsset == null)
-                    continue;
-
-                JSONObject manifest = new JSONObject(new String(readUrl(
-                        requireHttpsUrl(manifestAsset.getString("browser_download_url")), MAX_RESPONSE_BYTES),
-                        StandardCharsets.UTF_8));
-                if (manifest.optInt("schema_version") != 1
-                        || !"org.openxray.stalker".equals(manifest.getString("application_id")))
-                    continue;
-                if (manifest.getInt("min_sdk") > Build.VERSION.SDK_INT)
-                    throw new IOException("Эта версия обновления требует более новую версию Android.");
-
-                int versionCode = manifest.getInt("version_code");
-                if (versionCode <= installedVersionCode)
-                    return null;
-
-                String versionName = manifest.getString("version_name");
-                String apkName = manifest.getString("apk_file");
-                String digest = manifest.getString("apk_sha256").toLowerCase(Locale.ROOT);
-                long apkSize = manifest.getLong("apk_size_bytes");
-                if (!versionName.matches("\\d+\\.\\d+\\.\\d+")
-                        || !isSafeAssetName(apkName)
-                        || !digest.matches("[0-9a-f]{64}")
-                        || apkSize <= 0 || apkSize > MAX_APK_BYTES) {
-                    throw new IOException("Релиз содержит некорректные данные обновления.");
-                }
-
-                JSONObject apkAsset = findAsset(release.optJSONArray("assets"), apkName);
-                if (apkAsset == null)
-                    throw new IOException("В релизе отсутствует APK " + apkName + ".");
-
-                String notes = release.optString("body", "").trim();
-                if (notes.length() > 1200)
-                    notes = notes.substring(0, 1200) + "…";
-                return new Update(versionName, versionCode, notes,
-                        requireHttpsUrl(apkAsset.getString("browser_download_url")), apkName, digest, apkSize);
+            JSONObject manifest = new JSONObject(new String(readUrl(context,
+                    requireHttpsUrl(context, manifestAsset.getString("browser_download_url")), MAX_RESPONSE_BYTES),
+                    StandardCharsets.UTF_8));
+            if (manifest.optInt("schema_version") != 1
+                    || !"org.openxray.stalker".equals(manifest.getString("application_id")))
+                throw new IOException(context.getString(R.string.update_invalid_manifest));
+            if (manifest.getInt("min_sdk") > Build.VERSION.SDK_INT)
+                throw new IOException(context.getString(R.string.update_newer_android));
+            int versionCode = manifest.getInt("version_code");
+            if (versionCode <= installedVersionCode)
+                return null;
+            String versionName = manifest.getString("version_name");
+            String apkName = manifest.getString("apk_file");
+            String digest = manifest.getString("apk_sha256").toLowerCase(Locale.ROOT);
+            long apkSize = manifest.getLong("apk_size_bytes");
+            if (!versionName.matches("\\d+\\.\\d+\\.\\d+")
+                    || !("OpenXRay-Android-" + arch + ".apk").equals(apkName)
+                    || !digest.matches("[0-9a-f]{64}")
+                    || apkSize <= 0 || apkSize > MAX_APK_BYTES) {
+                throw new IOException(context.getString(R.string.update_invalid_manifest));
             }
-            return null;
+            JSONObject apkAsset = findAsset(release.optJSONArray("assets"), apkName);
+            if (apkAsset == null || apkAsset.getLong("size") != apkSize)
+                throw new IOException(context.getString(R.string.update_missing_apk) + apkName + ".");
+            String notes = release.optString("body", "").trim();
+            if (notes.length() > 1200)
+                notes = notes.substring(0, 1200) + "…";
+            return new Update(versionName, versionCode, notes,
+                    requireHttpsUrl(context, apkAsset.getString("browser_download_url")), apkName, digest, apkSize);
         } catch (JSONException error) {
-            throw new IOException("Не удалось прочитать сведения о релизе.", error);
+            throw new IOException(context.getString(R.string.update_read_release_failed), error);
         }
     }
 
@@ -107,19 +98,19 @@ final class AppUpdater {
         try {
             digest = MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException error) {
-            throw new IOException("SHA-256 недоступен на этом устройстве.", error);
+            throw new IOException(context.getString(R.string.update_no_sha), error);
         }
         File partial = File.createTempFile("openxray-update-", ".part", context.getCacheDir());
         File apk = new File(context.getCacheDir(), "openxray-update-" + update.versionName + ".apk");
 
         try {
-            HttpURLConnection connection = openConnection(update.apkUrl);
+            HttpURLConnection connection = openConnection(context, update.apkUrl);
             try {
                 int responseCode = connection.getResponseCode();
                 if (responseCode < 200 || responseCode >= 300)
-                    throw new IOException("Сервер вернул HTTP " + responseCode + ".");
+                    throw new IOException(context.getString(R.string.update_http) + responseCode + ".");
                 if (!"https".equalsIgnoreCase(connection.getURL().getProtocol()))
-                    throw new IOException("Загрузка обновления перенаправлена на незащищённый адрес.");
+                    throw new IOException(context.getString(R.string.update_download_redirect));
 
                 long received = 0;
                 try (InputStream input = connection.getInputStream();
@@ -129,25 +120,25 @@ final class AppUpdater {
                     while ((count = input.read(buffer)) != -1) {
                         received += count;
                         if (received > MAX_APK_BYTES || received > update.apkSize)
-                            throw new IOException("Размер APK не совпадает с манифестом обновления.");
+                            throw new IOException(context.getString(R.string.update_size_mismatch));
                         digest.update(buffer, 0, count);
                         output.write(buffer, 0, count);
                     }
                 }
                 if (received != update.apkSize)
-                    throw new IOException("Загрузка APK завершилась не полностью.");
+                    throw new IOException(context.getString(R.string.update_incomplete));
             } finally {
                 connection.disconnect();
             }
 
             String actualDigest = toHex(digest.digest());
             if (!actualDigest.equals(update.sha256))
-                throw new IOException("Контрольная сумма APK не совпала; установка отменена.");
+                throw new IOException(context.getString(R.string.update_bad_digest));
 
             if (apk.exists() && !apk.delete())
-                throw new IOException("Не удалось заменить временный APK.");
+                throw new IOException(context.getString(R.string.update_replace_failed));
             if (!partial.renameTo(apk))
-                throw new IOException("Не удалось подготовить APK к установке.");
+                throw new IOException(context.getString(R.string.update_prepare_failed));
             return apk;
         } catch (IOException error) {
             partial.delete();
@@ -166,26 +157,21 @@ final class AppUpdater {
         return null;
     }
 
-    private static boolean isSafeAssetName(String name) {
-        return name != null && name.endsWith(".apk") && name.equals(new File(name).getName())
-                && !name.contains("\\");
-    }
-
-    private static byte[] readUrl(String url, int maximumBytes) throws IOException {
-        HttpURLConnection connection = openConnection(url);
+    private static byte[] readUrl(Context context, String url, int maximumBytes) throws IOException {
+        HttpURLConnection connection = openConnection(context, url);
         try {
             int responseCode = connection.getResponseCode();
             if (responseCode < 200 || responseCode >= 300)
-                throw new IOException("GitHub вернул HTTP " + responseCode + ".");
+                throw new IOException(context.getString(R.string.update_github_http) + responseCode + ".");
             if (!"https".equalsIgnoreCase(connection.getURL().getProtocol()))
-                throw new IOException("Ответ перенаправлен на незащищённый адрес.");
+                throw new IOException(context.getString(R.string.update_response_redirect));
             try (InputStream input = connection.getInputStream();
                     ByteArrayOutputStream output = new ByteArrayOutputStream()) {
                 byte[] buffer = new byte[8192];
                 int count;
                 while ((count = input.read(buffer)) != -1) {
                     if (output.size() + count > maximumBytes)
-                        throw new IOException("Ответ GitHub превышает допустимый размер.");
+                        throw new IOException(context.getString(R.string.update_response_too_large));
                     output.write(buffer, 0, count);
                 }
                 return output.toByteArray();
@@ -195,26 +181,28 @@ final class AppUpdater {
         }
     }
 
-    private static HttpURLConnection openConnection(String url) throws IOException {
-        URL parsed = new URL(requireHttpsUrl(url));
+    private static HttpURLConnection openConnection(Context context, String url) throws IOException {
+        URL parsed = new URL(requireHttpsUrl(context, url));
         HttpURLConnection connection = (HttpURLConnection) parsed.openConnection();
         connection.setConnectTimeout(15000);
         connection.setReadTimeout(30000);
         connection.setInstanceFollowRedirects(true);
+        connection.setUseCaches(false);
+        connection.setRequestProperty("Cache-Control", "no-cache");
         connection.setRequestProperty("User-Agent", "OpenXRay-Android/" + BuildConfig.VERSION_NAME);
         if (parsed.getHost().equals("api.github.com"))
             connection.setRequestProperty("Accept", "application/vnd.github+json");
         return connection;
     }
 
-    private static String requireHttpsUrl(String value) throws IOException {
+    private static String requireHttpsUrl(Context context, String value) throws IOException {
         try {
             URL url = new URL(value);
             if (!"https".equalsIgnoreCase(url.getProtocol()) || url.getUserInfo() != null)
-                throw new IOException("Ссылка на обновление должна использовать HTTPS.");
+                throw new IOException(context.getString(R.string.update_https_required));
             return value;
         } catch (RuntimeException error) {
-            throw new IOException("Некорректная ссылка на обновление.", error);
+            throw new IOException(context.getString(R.string.update_bad_url), error);
         }
     }
 

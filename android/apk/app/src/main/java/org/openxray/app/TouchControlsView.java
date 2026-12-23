@@ -4,10 +4,10 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.RectF;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 
 /**
  * Resource-independent Android input overlay.
@@ -22,10 +22,13 @@ final class TouchControlsView extends View {
     static final int CONTROL_LEFT = 2;
     static final int CONTROL_RIGHT = 3;
     static final int CONTROL_INVENTORY = 4;
-    static final int CONTROL_USE = 5;
     static final int CONTROL_FIRE = 6;
-    static final int CONTROL_ESCAPE = 7;
-    static final int CONTROL_TORCH = 8;
+    private static final int CONTROL_USE = 5;
+    private static final int CONTROL_AIM = 9;
+    private static final int CONTROL_CROUCH = 12;
+    private static final int CONTROL_MAP = 25;
+    private static final int CONTROL_ESCAPE = 7;
+    static final int CONTROL_SPRINT = 13;
 
     private static final int NO_POINTER = -1;
 
@@ -33,26 +36,59 @@ final class TouchControlsView extends View {
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float density;
+    private final TouchInput input = new TouchInput();
+    private final int lookSensitivity, aimSensitivity;
 
-    private int joystickPointer = NO_POINTER;
-    private int firePointer = NO_POINTER;
-    private int usePointer = NO_POINTER;
-    private int inventoryPointer = NO_POINTER;
-    private int escapePointer = NO_POINTER;
-    private int torchPointer = NO_POINTER;
+    // Indices 0..3 are the directions of the same stick. Other indices match TouchUpdate.
+    static final int STICK = CONTROL_RIGHT;
+    private static final float[][] DEFAULTS = {
+        {}, {}, {}, {15, 73, 15}, {27, 10, 7}, {76, 61, 7}, {14, 29, 10},
+        {19, 10, 5}, {35, 10, 5}, {89, 49, 9}, {72, 79, 6}, {94, 74, 6},
+        {81, 76, 6}, {15, 47, 6}, {42, 10, 5}, {31, 91, 5}, {38, 91, 6},
+        {45, 91, 6}, {52, 91, 6}, {59, 91, 5}, {66, 91, 5}, {70, 10, 5},
+        {77, 10, 5}, {84, 10, 5}, {91, 10, 5}, {49, 10, 5}, {56, 10, 5},
+        {63, 74, 5}, {57, 74, 5}, {71, 37, 5}, {79, 37, 5}, {5, 39, 5}, {24, 47, 6}
+    };
+    private static final int COUNT = DEFAULTS.length;
+    static final int COLLAPSE = COUNT - 2;
+    private static final int MORE = COUNT - 1;
+    private boolean expanded;
+    private final boolean[] primary = new boolean[COUNT];
+    private boolean collapsed;
+    boolean allowAutoRun;
+    private final int[] pointers = new int[COUNT];
+    private final float[][] layout = new float[COUNT][4];
+    private final String[] labels;
+    private final String autoRunLabel;
+    private final android.content.SharedPreferences prefs;
     private int mousePointer = NO_POINTER;
-    private float joystickX;
-    private float joystickY;
-    private float mouseX;
-    private float mouseY;
-    private float mouseDownX;
-    private float mouseDownY;
+    private float joystickX, joystickY, mouseX, mouseY, mouseDownX, mouseDownY, aimX, aimY;
+    private final int touchSlop;
+    private boolean tapCandidate;
     private long mouseDownTime;
     private int activeMask;
+    int selected = CONTROL_FIRE;
+    Runnable onSelection;
+    private float dragX, dragY;
 
     TouchControlsView(Context context) {
         super(context);
+        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         density = getResources().getDisplayMetrics().density;
+        Context localized = LauncherActivity.localizedContext(context);
+        labels = localized.getResources().getStringArray(R.array.control_names);
+        autoRunLabel = localized.getString(R.string.touch_auto_run);
+        prefs = context.getSharedPreferences(TouchInput.PREFERENCES, Context.MODE_PRIVATE);
+        lookSensitivity = prefs.getInt(TouchInput.LOOK, TouchInput.DEFAULT_SENSITIVITY);
+        aimSensitivity = prefs.getInt(TouchInput.AIM, TouchInput.DEFAULT_SENSITIVITY);
+        java.util.Arrays.fill(pointers, NO_POINTER);
+        resetLayout();
+        allowAutoRun = prefs.getBoolean("allow_auto_run", allowAutoRun);
+        for (int i = STICK; i < COUNT; i++)
+            for (int k = 0; k < 4; k++)
+                layout[i][k] = prefs.getFloat(i + "_" + k, layout[i][k]);
+        for (int i = STICK; i < COLLAPSE; i++)
+            primary[i] = prefs.getBoolean("primary_" + i, primary[i]);
         setBackgroundColor(Color.TRANSPARENT);
         setFocusable(false);
         setClickable(true);
@@ -63,97 +99,248 @@ final class TouchControlsView extends View {
         strokePaint.setColor(Color.argb(185, 235, 239, 245));
         textPaint.setColor(Color.WHITE);
         textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setTextSize(dp(13));
         textPaint.setFakeBoldText(true);
+    }
+
+    void resetLayout() {
+        allowAutoRun = true;
+        for (int i = STICK; i < COUNT; i++) {
+            System.arraycopy(DEFAULTS[i], 0, layout[i], 0, 3);
+            layout[i][3] = 65;
+            // Keep movement, inventory, use, fire, menu and aiming through sprint in reach.
+            primary[i] = i <= CONTROL_ESCAPE || (i >= 9 && i <= 13);
+        }
+        expanded = false;
+        if (selected < COLLAPSE && !primary[selected]) {
+            selected = CONTROL_FIRE;
+        }
+        invalidate();
+    }
+
+    void saveLayout() {
+        android.content.SharedPreferences.Editor editor = prefs.edit();
+        editor.putBoolean("allow_auto_run", allowAutoRun);
+        for (int i = STICK; i < COUNT; i++)
+            for (int k = 0; k < 4; k++)
+                editor.putFloat(i + "_" + k, layout[i][k]);
+        for (int i = STICK; i < COLLAPSE; i++)
+            editor.putBoolean("primary_" + i, primary[i]);
+        editor.apply();
+    }
+
+    float property(int index) {
+        return layout[selected][index];
+    }
+
+    void setProperty(int index, float value) {
+        layout[selected][index] = value;
+        invalidate();
+    }
+
+    private float radius(int i) {
+        return getHeight() * layout[i][2] / 100;
+    }
+
+    private float center(int i, int axis) {
+        float length = axis == 0 ? getWidth() : getHeight();
+        return Math.max(radius(i), Math.min(length - radius(i), layout[i][axis] * length / 100));
+    }
+
+    boolean pinned() {
+        return primary[selected];
+    }
+
+    void pin(boolean value) {
+        primary[selected] = value;
+        expanded = !value;
+        invalidate();
+    }
+
+    void select(int id) {
+        selected = id;
+        expanded = id < COLLAPSE && !primary[id];
+        onSelection.run();
+        invalidate();
+    }
+
+    private boolean visible(int id) {
+        if (id == COLLAPSE)
+            return true;
+        if (onSelection == null && layout[id][3] == 0)
+            return false;
+        if (collapsed)
+            return id == CONTROL_ESCAPE;
+        return id == MORE || expanded || primary[id];
+    }
+
+    private int hit(float x, float y) {
+        int result = NO_POINTER;
+        float best = Float.MAX_VALUE;
+        for (int i = STICK; i < COUNT; i++) {
+            if (!visible(i))
+                continue;
+            float distance = (float)Math.hypot(x - center(i, 0), y - center(i, 1));
+            if (distance <= radius(i) && distance < best) {
+                best = distance;
+                result = i;
+            }
+        }
+        return result;
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
-        super.onDraw(canvas);
+        float lock = input.lockProgress(SystemClock.uptimeMillis(), ViewConfiguration.getLongPressTimeout());
+        for (int i = STICK; i < COUNT; i++) {
+            if (!visible(i))
+                continue;
+            float x = center(i, 0), y = center(i, 1), r = radius(i);
+            float alpha = layout[i][3] / 100;
+            if (onSelection != null)
+                alpha = Math.max(.35f, alpha);
 
-        final float joyRadius = joystickRadius();
-        final float joyCx = joystickCenterX();
-        final float joyCy = joystickCenterY();
-        drawCircle(canvas, joyCx, joyCy, joyRadius, "");
-
-        float knobX = joyCx;
-        float knobY = joyCy;
-        if (joystickPointer != NO_POINTER) {
-            float dx = joystickX - joyCx;
-            float dy = joystickY - joyCy;
-            float length = (float)Math.hypot(dx, dy);
-            if (length > joyRadius && length > 0) {
-                dx *= joyRadius / length;
-                dy *= joyRadius / length;
+            boolean highlight = pointers[i] != NO_POINTER || (onSelection != null && selected == i)
+                || (i == CONTROL_SPRINT && (input.sprint || input.sprintQueued))
+                || (i == STICK && input.autoRun);
+            strokePaint.setColor(highlight ? 0xffffc45c : Color.WHITE);
+            strokePaint.setAlpha((int)(220 * alpha));
+            fillPaint.setAlpha((int)((highlight ? 185 : 95) * alpha));
+            textPaint.setAlpha((int)(255 * alpha));
+            canvas.drawCircle(x, y, r, fillPaint);
+            canvas.drawCircle(x, y, r, strokePaint);
+            if (i == STICK && lock < 0 && !input.autoRun) {
+                float dx = highlight && onSelection == null ? joystickX - x : 0;
+                float dy = highlight && onSelection == null ? joystickY - y : 0;
+                float scale = Math.max(1, (float)Math.hypot(dx, dy) / (.65f * r));
+                canvas.drawCircle(x + dx / scale, y + dy / scale, r * .34f, strokePaint);
+            } else {
+                String label = i == COLLAPSE && collapsed ? "+" :
+                    i == MORE && expanded ? "−" : labels[i - STICK];
+                if (i == STICK) {
+                    // The thumb covers Sprint, so confirm the lock on the exposed stick.
+                    label = autoRunLabel;
+                    if (lock >= 0) {
+                        textPaint.setAlpha((int)(255 * alpha * lock));
+                        strokePaint.setStrokeWidth(dp(4));
+                        strokePaint.setAlpha((int)(255 * alpha));
+                        canvas.drawArc(x - r, y - r, x + r, y + r, -90, 360 * lock, false, strokePaint);
+                        strokePaint.setStrokeWidth(dp(2));
+                        if (lock < 1)
+                            postInvalidateOnAnimation();
+                    }
+                } else if (i == CONTROL_SPRINT && (input.autoRun || lock >= 1))
+                    label = autoRunLabel;
+                textPaint.setTextSize(r * .7f);
+                if (textPaint.measureText(label) > r * 1.7f)
+                    textPaint.setTextSize(textPaint.getTextSize() * r * 1.7f / textPaint.measureText(label));
+                canvas.drawText(label, x, y - (textPaint.ascent() + textPaint.descent()) / 2, textPaint);
             }
-            knobX += dx;
-            knobY += dy;
         }
-        drawCircle(canvas, knobX, knobY, dp(27), "");
+    }
 
-        RectF fire = fireBounds();
-        drawCircle(canvas, fire.centerX(), fire.centerY(), fire.width() / 2, "ОГОНЬ");
-        RectF use = useBounds();
-        drawCircle(canvas, use.centerX(), use.centerY(), use.width() / 2, "ВЗЯТЬ");
-        RectF inventory = inventoryBounds();
-        drawCircle(canvas, inventory.centerX(), inventory.centerY(), inventory.width() / 2, "ИНВ");
-        RectF torch = torchBounds();
-        drawCircle(canvas, torch.centerX(), torch.centerY(), torch.width() / 2, "ФОНАРЬ");
-        RectF escape = escapeBounds();
-        drawCircle(canvas, escape.centerX(), escape.centerY(), escape.width() / 2, "ESC");
+    private void edit(MotionEvent event) {
+        float x = event.getX(), y = event.getY();
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            int id = hit(x, y);
+            if (id == NO_POINTER)
+                return;
+            selected = id;
+            pointers[id] = event.getPointerId(0);
+            dragX = x - center(id, 0);
+            dragY = y - center(id, 1);
+            onSelection.run();
+        } else if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+            if (pointers[selected] != event.getPointerId(0))
+                return;
+            layout[selected][0] = 100 * (x - dragX) / getWidth();
+            layout[selected][1] = 100 * (y - dragY) / getHeight();
+            layout[selected][0] = 100 * center(selected, 0) / getWidth();
+            layout[selected][1] = 100 * center(selected, 1) / getHeight();
+        } else {
+            pointers[selected] = NO_POINTER;
+        }
+        invalidate();
     }
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (onSelection != null) {
+            edit(event);
+            return true;
+        }
         final int action = event.getActionMasked();
         final int index = event.getActionIndex();
 
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
-            capturePointer(event.getPointerId(index), event.getX(index), event.getY(index));
+            capturePointer(event.getPointerId(index), event.getX(index), event.getY(index), event.getEventTime());
         } else if (action == MotionEvent.ACTION_MOVE) {
             updatePointers(event);
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
-            releasePointer(event.getPointerId(index), event.getX(index), event.getY(index), false);
+            releasePointer(event.getPointerId(index), event.getX(index), event.getY(index), event.getEventTime());
         } else if (action == MotionEvent.ACTION_CANCEL) {
             releaseAllControls();
         }
 
-        invalidate();
         return true;
     }
 
     void releaseAllControls() {
-        for (int control = CONTROL_FORWARD; control <= CONTROL_TORCH; ++control)
+        for (int control = CONTROL_FORWARD; control < COLLAPSE; ++control)
             setControl(control, false);
         if (mousePointer != NO_POINTER)
             XRayActivity.clickTouchMouse(false);
-        joystickPointer = firePointer = usePointer = inventoryPointer = escapePointer = torchPointer = mousePointer = NO_POINTER;
+        java.util.Arrays.fill(pointers, NO_POINTER);
+        mousePointer = NO_POINTER;
+        input.resetMotion();
+        input.stop();
         invalidate();
     }
 
-    private void capturePointer(int pointerId, float x, float y) {
-        if (escapePointer == NO_POINTER && escapeBounds().contains(x, y)) {
-            escapePointer = pointerId;
-            setControl(CONTROL_ESCAPE, true);
-        } else if (torchPointer == NO_POINTER && torchBounds().contains(x, y)) {
-            torchPointer = pointerId;
-            setControl(CONTROL_TORCH, true);
-        } else if (firePointer == NO_POINTER && fireBounds().contains(x, y)) {
-            firePointer = pointerId;
-            setControl(CONTROL_FIRE, true);
-        } else if (usePointer == NO_POINTER && useBounds().contains(x, y)) {
-            usePointer = pointerId;
-            setControl(CONTROL_USE, true);
-        } else if (inventoryPointer == NO_POINTER && inventoryBounds().contains(x, y)) {
-            inventoryPointer = pointerId;
-            setControl(CONTROL_INVENTORY, true);
-        } else if (joystickPointer == NO_POINTER && isInsideJoystick(x, y)) {
-            joystickPointer = pointerId;
-            updateJoystick(x, y);
+    private void capturePointer(int pointerId, float x, float y, long time) {
+        int id = hit(x, y);
+        if (id != NO_POINTER)
+            invalidate();
+        if (id == MORE) {
+            expanded = !expanded;
+            return;
+        }
+        if (id == COLLAPSE) {
+            releaseAllControls();
+            collapsed = !collapsed;
+            return;
+        }
+        if (id != NO_POINTER) {
+            if (pointers[id] != NO_POINTER)
+                return;
+            pointers[id] = pointerId;
+            if (id == STICK) {
+                updateStick(x, y, time);
+                return;
+            }
+            if (id == CONTROL_AIM) {
+                aimX = x;
+                aimY = y;
+            }
+            if (id == CONTROL_AIM || id == CONTROL_FIRE)
+                tapCandidate = false;
+            if (id == CONTROL_SPRINT) {
+                input.pressSprint(pointers[STICK] != NO_POINTER);
+                updateMovement();
+            } else {
+                if (id == CONTROL_INVENTORY || id == CONTROL_ESCAPE || id == CONTROL_MAP || id == CONTROL_USE
+                    || id == CONTROL_AIM || id == CONTROL_FIRE || id == CONTROL_CROUCH) {
+                    input.cancelSprint();
+                    updateMovement();
+                }
+                setControl(id, true);
+            }
+            if (!primary[id])
+                expanded = false;
         } else if (mousePointer == NO_POINTER) {
             mousePointer = pointerId;
             mouseX = mouseDownX = x;
             mouseY = mouseDownY = y;
+            tapCandidate = pointers[CONTROL_AIM] == NO_POINTER && pointers[CONTROL_FIRE] == NO_POINTER;
             mouseDownTime = SystemClock.uptimeMillis();
         }
     }
@@ -163,77 +350,86 @@ final class TouchControlsView extends View {
             int pointerId = event.getPointerId(index);
             float x = event.getX(index);
             float y = event.getY(index);
-            if (pointerId == joystickPointer) {
-                updateJoystick(x, y);
+            if (pointerId == pointers[STICK]) {
+                if (joystickX != x || joystickY != y) {
+                    updateStick(x, y, event.getEventTime());
+                    invalidate();
+                }
             } else if (pointerId == mousePointer) {
-                XRayActivity.moveTouchMouse(x - mouseX, y - mouseY);
+                if (tapCandidate && Math.hypot(x - mouseDownX, y - mouseDownY) > touchSlop)
+                    tapCandidate = false;
+                moveCamera(x - mouseX, y - mouseY);
                 mouseX = x;
                 mouseY = y;
+            } else if (pointerId == pointers[CONTROL_AIM]) {
+                // Dragging the aim button adjusts the view. When another
+                // finger already controls the camera, let that finger aim.
+                if (mousePointer == NO_POINTER)
+                    moveCamera(x - aimX, y - aimY);
+                aimX = x;
+                aimY = y;
             }
         }
     }
 
-    private void releasePointer(int pointerId, float x, float y, boolean cancelled) {
-        if (pointerId == joystickPointer) {
-            joystickPointer = NO_POINTER;
-            setControl(CONTROL_FORWARD, false);
-            setControl(CONTROL_BACK, false);
-            setControl(CONTROL_LEFT, false);
-            setControl(CONTROL_RIGHT, false);
-        } else if (pointerId == firePointer) {
-            firePointer = NO_POINTER;
-            setControl(CONTROL_FIRE, false);
-        } else if (pointerId == usePointer) {
-            usePointer = NO_POINTER;
-            setControl(CONTROL_USE, false);
-        } else if (pointerId == inventoryPointer) {
-            inventoryPointer = NO_POINTER;
-            setControl(CONTROL_INVENTORY, false);
-        } else if (pointerId == escapePointer) {
-            escapePointer = NO_POINTER;
-            setControl(CONTROL_ESCAPE, false);
-        } else if (pointerId == torchPointer) {
-            torchPointer = NO_POINTER;
-            setControl(CONTROL_TORCH, false);
-        } else if (pointerId == mousePointer) {
+    private void releasePointer(int pointerId, float x, float y, long time) {
+        if (pointerId != mousePointer)
+            invalidate();
+        if (pointerId == pointers[STICK]) {
+            if (joystickX != x || joystickY != y)
+                updateStick(x, y, time);
+            pointers[STICK] = NO_POINTER;
+            input.releaseStick(time, ViewConfiguration.getLongPressTimeout());
+            updateMovement();
+        } else if (pointerId != mousePointer) {
+            for (int id = CONTROL_INVENTORY; id < COLLAPSE; id++) {
+                if (pointers[id] == pointerId) {
+                    if (id == CONTROL_AIM && mousePointer == NO_POINTER)
+                        moveCamera(x - aimX, y - aimY);
+                    pointers[id] = NO_POINTER;
+                    if (id != CONTROL_SPRINT)
+                        setControl(id, false);
+                    break;
+                }
+            }
+        } else {
+            moveCamera(x - mouseX, y - mouseY);
             mousePointer = NO_POINTER;
             float travel = (float)Math.hypot(x - mouseDownX, y - mouseDownY);
             long duration = SystemClock.uptimeMillis() - mouseDownTime;
-            if (!cancelled && travel <= dp(14) && duration <= 350) {
+            if (tapCandidate && travel <= touchSlop && duration < ViewConfiguration.getLongPressTimeout()) {
                 XRayActivity.clickTouchMouseAt(x, y, getWidth(), getHeight());
             }
         }
     }
 
-    private void updateJoystick(float x, float y) {
+    private void moveCamera(float dx, float dy) {
+        input.move(dx, dy, pointers[CONTROL_AIM] != NO_POINTER ? aimSensitivity : lookSensitivity);
+        if (input.deltaX != 0 || input.deltaY != 0)
+            XRayActivity.moveTouchMouse(input.deltaX, input.deltaY);
+    }
+
+    private void updateStick(float x, float y, long time) {
         joystickX = x;
         joystickY = y;
-        float dx = x - joystickCenterX();
-        float dy = y - joystickCenterY();
-        float deadZone = dp(16);
-        setControl(CONTROL_LEFT, dx < -deadZone);
-        setControl(CONTROL_RIGHT, dx > deadZone);
-        setControl(CONTROL_FORWARD, dy < -deadZone);
-        setControl(CONTROL_BACK, dy > deadZone);
+        float dx = x - center(STICK, 0), dy = y - center(STICK, 1);
+        float sx = x - center(CONTROL_SPRINT, 0), sy = y - center(CONTROL_SPRINT, 1);
+        float r = radius(CONTROL_SPRINT);
+        boolean overSprint = visible(CONTROL_SPRINT) && Math.hypot(dx, dy) > radius(STICK)
+            && sx * sx + sy * sy <= r * r && pointers[CONTROL_SPRINT] == NO_POINTER
+            && pointers[CONTROL_AIM] == NO_POINTER && pointers[CONTROL_FIRE] == NO_POINTER;
+        input.steer(dx, dy, radius(STICK) * .25f, overSprint);
+        if (overSprint && allowAutoRun)
+            input.trackLock(sx, sy, r, touchSlop, time);
+        updateMovement();
     }
 
-    private float joystickCenterX() {
-        return dp(78);
-    }
-
-    private float joystickCenterY() {
-        return getHeight() - dp(88);
-    }
-
-    private float joystickRadius() {
-        return dp(64);
-    }
-
-    private boolean isInsideJoystick(float x, float y) {
-        float dx = x - joystickCenterX();
-        float dy = y - joystickCenterY();
-        float radius = joystickRadius();
-        return dx * dx + dy * dy <= radius * radius;
+    private void updateMovement() {
+        setControl(CONTROL_LEFT, input.left);
+        setControl(CONTROL_RIGHT, input.right);
+        setControl(CONTROL_FORWARD, input.forward);
+        setControl(CONTROL_BACK, input.back);
+        setControl(CONTROL_SPRINT, input.sprint);
     }
 
     private void setControl(int control, boolean pressed) {
@@ -246,40 +442,6 @@ final class TouchControlsView extends View {
         else
             activeMask &= ~bit;
         XRayActivity.setTouchControl(control, pressed);
-    }
-
-    private RectF fireBounds() {
-        return circleBounds(getWidth() - dp(89), getHeight() - dp(92), dp(55));
-    }
-
-    private RectF useBounds() {
-        return circleBounds(getWidth() - dp(202), getHeight() - dp(151), dp(39));
-    }
-
-    private RectF inventoryBounds() {
-        return circleBounds(getWidth() - dp(207), getHeight() - dp(55), dp(39));
-    }
-
-    private RectF torchBounds() {
-        return circleBounds(getWidth() - dp(66), dp(151), dp(34));
-    }
-
-    private RectF escapeBounds() {
-        return circleBounds(getWidth() - dp(66), dp(66), dp(34));
-    }
-
-    private RectF circleBounds(float x, float y, float radius) {
-        return new RectF(x - radius, y - radius, x + radius, y + radius);
-    }
-
-    private void drawCircle(Canvas canvas, float x, float y, float radius, String label) {
-        canvas.drawCircle(x, y, radius, fillPaint);
-        canvas.drawCircle(x, y, radius, strokePaint);
-        if (!label.isEmpty()) {
-            Paint.FontMetrics metrics = textPaint.getFontMetrics();
-            float baseline = y - (metrics.ascent + metrics.descent) / 2;
-            canvas.drawText(label, x, baseline, textPaint);
-        }
     }
 
     private float dp(float value) {

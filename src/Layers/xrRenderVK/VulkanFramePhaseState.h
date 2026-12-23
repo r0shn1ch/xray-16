@@ -9,38 +9,38 @@ class VulkanFramePhaseState
 public:
     bool begin()
     {
-        if (active_) return false;
-        active_ = true;
-        calculated_ = false;
-        rendered_ = false;
-        menu_rendered_ = false;
+        if (m_active) return false;
+        m_active = true;
+        m_calculated = false;
+        m_rendered = false;
+        m_menu_rendered = false;
         return true;
     }
 
     bool calculate()
     {
-        if (!active_ || calculated_ || rendered_ || menu_rendered_) return false;
-        calculated_ = true;
+        if (!m_active || m_calculated || m_rendered || m_menu_rendered) return false;
+        m_calculated = true;
         return true;
     }
 
     bool render()
     {
-        if (!active_ || !calculated_ || rendered_) return false;
-        rendered_ = true;
+        if (!m_active || !m_calculated || m_rendered) return false;
+        m_rendered = true;
         return true;
     }
 
     bool render_menu()
     {
-        if (!active_ || menu_rendered_ || (calculated_ && !rendered_)) return false;
-        menu_rendered_ = true;
+        if (!m_active || m_menu_rendered || (m_calculated && !m_rendered)) return false;
+        m_menu_rendered = true;
         return true;
     }
 
     bool can_end() const
     {
-        return active_ && (!calculated_ || rendered_);
+        return m_active && (!m_calculated || m_rendered);
     }
 
     bool end()
@@ -52,20 +52,20 @@ public:
 
     void reset()
     {
-        active_ = false;
-        calculated_ = false;
-        rendered_ = false;
-        menu_rendered_ = false;
+        m_active = false;
+        m_calculated = false;
+        m_rendered = false;
+        m_menu_rendered = false;
     }
 
-    bool active() const { return active_; }
-    bool world_calculated() const { return calculated_; }
-    bool world_rendered() const { return rendered_; }
+    bool active() const { return m_active; }
+    bool world_calculated() const { return m_calculated; }
+    bool world_rendered() const { return m_rendered; }
 
 private:
-    bool active_{};
-    bool calculated_{};
-    bool rendered_{};
-    bool menu_rendered_{};
+    bool m_active{};
+    bool m_calculated{};
+    bool m_rendered{};
+    bool m_menu_rendered{};
 };
 }

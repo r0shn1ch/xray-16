@@ -1,15 +1,30 @@
 <?xml version="1.0" encoding="windows-1251" ?>
 <string_table>
-	<string id="st_vk_hdr10"><text>Вывод HDR10</text></string>
-	<string id="st_vk_hdr_white"><text>Белый HDR (нит)</text></string>
-	<string id="st_vk_hdr_peak"><text>Пик HDR (нит)</text></string>
-	<string id="st_vk_hdr_black"><text>Чёрный HDR (нит)</text></string>
-	<string id="st_vk_hdr_pattern"><text>Тест HDR</text></string>
-	<string id="st_vk_upscaling"><text>Масштабирование</text></string>	<string id="st_vk_render_scale"><text>Разрешение 3D</text></string>	<string id="st_vk_bloom"><text>Свечение</text></string>	<string id="st_vk_frame_generation"><text>Генерация кадров (FSR 3.1)</text></string>
-	<string id="st_vk_msaa"><text>MSAA</text></string>
-	<string id="st_vk_texture_mip_bias"><text>Смещение mip-уровня</text></string>
-	<string id="st_vk_dof_focus"><text>Дистанция фокуса ГРИП</text></string>
-	<string id="st_vk_motion_blur"><text>Размытие в движении</text></string>
+<string id="st_vk_sun_light"><text>Солнечный свет</text></string>
+<string id="on"><text>Включено</text></string>
+<string id="off"><text>Отключено</text></string>
+<string id="Bilinear"><text>Билинейное</text></string>
+<string id="Cubic"><text>Кубическое</text></string>
+<string id="Temporal"><text>Временное</text></string>
+<string id="Auto"><text>Авто</text></string>
+<string id="renderer_vulkan"><text>Vulkan</text></string>
+<string id="st_vk_upscaler"><text>Масштабирование</text></string>
+<string id="st_vk_render_scale"><text>Разрешение 3D</text></string>
+<string id="st_vk_forward_plus"><text>Forward+</text></string>
+<string id="st_vk_frame_generation"><text>Кадры FSR 3.1</text></string>
+<string id="st_vk_aa"><text>FXAA / TAA</text></string>
+<string id="st_vk_hdr10"><text>HDR10</text></string>
+<string id="st_vk_sun_shadows"><text>Тени от солнца</text></string>
+<string id="st_vk_point_shadows"><text>Тени от ламп</text></string>
+<string id="st_vk_spot_shadows"><text>Тени от фонарей</text></string>
+<string id="st_vk_detail_shadow_radius"><text>Тени травы</text></string>
+<string id="st_vk_water_waves"><text>Рябь на воде</text></string>
+<string id="st_vk_bloom_intensity"><text>Свечение</text></string>
+<string id="st_vk_motion_blur"><text>Размытие движения</text></string>
+<string id="st_vk_ray_shadows"><text>Тени солнца RT</text></string>
+<string id="st_vk_rtgi"><text>Непрямой свет RT</text></string>
+<string id="st_vk_rtgi_strength"><text>Яркость RTGI</text></string>
+
 	<string id="st_unload_magazine_after_pickup">
 		<text>Разряжать ор. при поднятии</text>
 	</string>
@@ -142,12 +157,4 @@
 	<string id="ukr">
 		<text>Украинский (Ukrainian)</text>
 	</string>
-	<string id="st_vk_direct_composite"><text>Прямой вывод</text></string>
-	<string id="st_vk_lean_composite"><text>Лёгкий композит</text></string>
-	<string id="st_vk_indirect_batch"><text>Indirect-группы</text></string>
-	<string id="st_vk_lua_scan"><text>LuaJIT userdata</text></string>
-	<string id="st_vk_bindless"><text>Bindless</text></string>
-	<string id="st_vk_paired_hiz"><text>Парный Hi-Z</text></string>
-	<string id="st_vk_model_lod"><text>LOD моделей</text></string>
-	<string id="st_vk_vsm_async"><text>Поток теней VSM</text></string>
 </string_table>

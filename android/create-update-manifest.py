@@ -34,7 +34,7 @@ def main():
         "application_id": "org.openxray.stalker",
         "version_name": version_lines[0],
         "version_code": version_code,
-        "min_sdk": 26,
+        "min_sdk": 24,
         "apk_file": args.apk.name,
         "apk_size_bytes": args.apk.stat().st_size,
         "apk_sha256": digest.hexdigest(),

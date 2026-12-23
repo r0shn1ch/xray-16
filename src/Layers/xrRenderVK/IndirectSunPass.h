@@ -1,4 +1,6 @@
 #pragma once
+#include "FrameKernel.h"
+#include "xrCommon/xr_string.h"
 #include "RaySurface.h"
 
 namespace xray::render::vulkan
@@ -7,33 +9,24 @@ namespace xray::render::vulkan
 class IndirectSunPass
 {
 public:
-    ~IndirectSunPass() { destroy(); }
+    ~IndirectSunPass()
+    {
+        destroy();
+    }
+
     IndirectSunPass() = default;
     IndirectSunPass(const IndirectSunPass&) = delete;
     IndirectSunPass& operator=(const IndirectSunPass&) = delete;
-    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t slots,
-        VkDeviceSize max_storage_range, VkPipelineCache cache, std::string& error);
-    bool record(VkCommandBuffer command, uint32_t slot, const BufferResource& surfaces,
-        const BufferResource& rays, uint32_t count, const float* direction_distance,
-        std::string& error) const;
+    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, uint32_t slots, VkDeviceSize max_storage_range, VkPipelineCache cache, xr_string& error,
+        nvrhi::IDevice* rhi = nullptr);
+    bool record(VkCommandBuffer command, uint32_t slot, const BufferResource& surfaces, const BufferResource& rays, uint32_t count,
+        const float* direction_distance, xr_string& error) const;
     void destroy();
+
 private:
-    VkDevice device_{};
-    VkDeviceSize max_storage_range_{};
-    VkDescriptorSetLayout set_layout_{};
-    VkDescriptorPool pool_{};
-    VkPipelineLayout layout_{};
-    VkPipeline pipeline_{};
-    std::vector<VkDescriptorSet> sets_;
-    PFN_vkDestroyDescriptorSetLayout destroy_set_layout_{};
-    PFN_vkDestroyDescriptorPool destroy_pool_{};
-    PFN_vkDestroyPipelineLayout destroy_layout_{};
-    PFN_vkDestroyPipeline destroy_pipeline_{};
-    PFN_vkUpdateDescriptorSets update_sets_{};
-    PFN_vkCmdBindPipeline bind_pipeline_{};
-    PFN_vkCmdBindDescriptorSets bind_sets_{};
-    PFN_vkCmdPushConstants push_constants_{};
-    PFN_vkCmdDispatch dispatch_{};
-    PFN_vkCmdPipelineBarrier barrier_{};
+    VkDeviceSize m_max_storage_range{};
+    FrameKernel m_kernel;
+    StreamingBindings m_sets;
+    PFN_vkCmdPipelineBarrier m_barrier{};
 };
-}
+} // namespace xray::render::vulkan

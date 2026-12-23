@@ -1,20 +1,23 @@
 #include "src/Layers/xrRenderVK/VisualCatalog.h"
+#include "xrCommon/xr_string.h"
+#include "xrCommon/xr_vector.h"
 
 #include <cassert>
 #include <cstring>
 
 using namespace xray::render::vulkan;
-using Bytes = std::vector<uint8_t>;
+using Bytes = xr_vector<uint8_t>;
 
-static void u32(Bytes& data, uint32_t value)
+static void writeU32(Bytes& data, uint32_t value)
 {
-    for (unsigned i = 0; i < 4; ++i) data.push_back(uint8_t(value >> (8 * i)));
+    for (unsigned i = 0; i < 4; ++i)
+        data.push_back(uint8_t(value >> (8 * i)));
 }
 
 static void chunk(Bytes& data, uint32_t id, const Bytes& body)
 {
-    u32(data, id);
-    u32(data, static_cast<uint32_t>(body.size()));
+    writeU32(data, id);
+    writeU32(data, static_cast<uint32_t>(body.size()));
     data.insert(data.end(), body.begin(), body.end());
 }
 
@@ -44,8 +47,8 @@ int main()
         if (type == 1)
         {
             Bytes links;
-            u32(links, 1);
-            u32(links, 0);
+            writeU32(links, 1);
+            writeU32(links, 0);
             chunk(record, 10, links);
         }
         if (type == 3)
@@ -56,9 +59,12 @@ int main()
         }
         chunk(table, type, record);
     }
-    auto bytes = [](const Bytes& data) { return LevelBytes{data.data(), data.size()}; };
-    std::vector<VisualRecord> records;
-    std::string error;
+    auto bytes = [](const Bytes& data)
+    {
+        return LevelBytes{ data.data(), data.size() };
+    };
+    xr_vector<VisualRecord> records;
+    xr_string error;
     assert(parse_level_visuals(bytes(table), records, error));
     assert(error.empty() && records.size() == 13);
     assert(records[1].linked_children.size() == 1 && records[1].linked_children[0] == 0);
@@ -67,7 +73,7 @@ int main()
 
     // OGF_S_LODS is written with IWriter::w_string and read with
     // IReader::r_string, so its path is CR/LF terminated rather than a Z-string.
-    const std::string lodName = "dynamics\\devices\\dev_detector_1\\dev_detector_1_lod.ogf";
+    const xr_string lodName = "dynamics\\devices\\dev_detector_1\\dev_detector_1_lod.ogf";
     Bytes skinned = visual(10);
     Bytes lodChunk(lodName.begin(), lodName.end());
     lodChunk.push_back('\r');
@@ -78,6 +84,10 @@ int main()
     VisualRecord skinnedRecord;
     assert(parse_ogf_visual(bytes(skinned), skinnedRecord, error));
     assert(skinnedRecord.type == 10 && skinnedRecord.skeleton_lod == lodName);
+    Bytes owned = skinned;
+    VisualRecord ownedRecord;
+    assert(parse_owned_ogf_visual(std::move(owned), ownedRecord, error));
+    assert(ownedRecord.skeleton_lod == lodName && ownedRecord.source == skinned);
 
     // Retail OGF files can put CR/LF and NUL padding before the optional
     // skeleton LOD path. Keep it from becoming a bogus visual name at load.
@@ -96,7 +106,8 @@ int main()
     assert(skinnedRecord.type == 10 && skinnedRecord.skeleton_lod.empty());
 
     Bytes cyclic = visual(1), links;
-    u32(links, 1); u32(links, 0);
+    writeU32(links, 1);
+    writeU32(links, 0);
     chunk(cyclic, 10, links);
     Bytes bad_table;
     chunk(bad_table, 0, cyclic);

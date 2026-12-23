@@ -1,16 +1,18 @@
 #include "src/Layers/xrRenderVK/PipelineCache.h"
 #include "src/Layers/xrRenderVK/EmbeddedShaderFingerprint.h"
+#include "xrCommon/xr_vector.h"
 #include <cassert>
-#include <string>
+#include "xrCommon/xr_string.h"
 using namespace xray::render::vulkan;
+
 namespace
 {
-std::vector<uint8_t> driver;
+xr_vector<uint8_t> driver;
 size_t seed_size;
 bool reject_seed;
 unsigned destroyed;
-VKAPI_ATTR VkResult VKAPI_CALL create(VkDevice, const VkPipelineCacheCreateInfo *info,
-                                      const VkAllocationCallbacks *, VkPipelineCache *out)
+
+VKAPI_ATTR VkResult VKAPI_CALL create(VkDevice, const VkPipelineCacheCreateInfo* info, const VkAllocationCallbacks*, VkPipelineCache* out)
 {
     seed_size = info->initialDataSize;
     if (reject_seed && seed_size)
@@ -18,28 +20,32 @@ VKAPI_ATTR VkResult VKAPI_CALL create(VkDevice, const VkPipelineCacheCreateInfo 
     *out = (VkPipelineCache)uintptr_t(2);
     return VK_SUCCESS;
 }
-VKAPI_ATTR void VKAPI_CALL destroy(VkDevice, VkPipelineCache, const VkAllocationCallbacks *)
+
+VKAPI_ATTR void VKAPI_CALL destroy(VkDevice, VkPipelineCache, const VkAllocationCallbacks*)
 {
     ++destroyed;
 }
-VKAPI_ATTR VkResult VKAPI_CALL data(VkDevice, VkPipelineCache, size_t *size, void *out)
+
+VKAPI_ATTR VkResult VKAPI_CALL data(VkDevice, VkPipelineCache, size_t* size, void* out)
 {
     if (out)
         std::memcpy(out, driver.data(), driver.size());
     *size = driver.size();
     return VK_SUCCESS;
 }
-VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL get(VkDevice, const char *name)
+
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL get(VkDevice, const char* name)
 {
-    if (std::string(name) == "vkCreatePipelineCache")
+    if (xr_string(name) == "vkCreatePipelineCache")
         return reinterpret_cast<PFN_vkVoidFunction>(create);
-    if (std::string(name) == "vkDestroyPipelineCache")
+    if (xr_string(name) == "vkDestroyPipelineCache")
         return reinterpret_cast<PFN_vkVoidFunction>(destroy);
-    if (std::string(name) == "vkGetPipelineCacheData")
+    if (xr_string(name) == "vkGetPipelineCacheData")
         return reinterpret_cast<PFN_vkVoidFunction>(data);
     return nullptr;
 }
 } // namespace
+
 int main()
 {
     VkPhysicalDeviceProperties p{};
@@ -49,7 +55,7 @@ int main()
     p.driverVersion = 78;
     p.pipelineCacheUUID[0] = 56;
     driver.resize(40, 0);
-    const uint32_t header[]{32, 1, 12, 34};
+    const uint32_t header[]{ 32, 1, 12, 34 };
     std::memcpy(driver.data(), header, 16);
     driver[16] = 56;
     PipelineCacheFingerprint assets("build-a");
@@ -66,8 +72,10 @@ int main()
     PipelineCacheFingerprint changed_build("build-b");
     changed_build.append("vk\\level.vs.spv", "shader-a", 8);
     PipelineCacheFingerprint removed_shader("build-a");
-    assert(changed_bytes.value() != shader_fingerprint && changed_name.value() != shader_fingerprint &&
-           changed_build.value() != shader_fingerprint && removed_shader.value() != shader_fingerprint);
+    assert(changed_bytes.value() != shader_fingerprint &&
+        changed_name.value() != shader_fingerprint &&
+        changed_build.value() != shader_fingerprint &&
+        removed_shader.value() != shader_fingerprint);
     PipelineCache cache;
     assert(cache.initialize((VkDevice)uintptr_t(1), get, p, {}, shader_fingerprint));
     assert(seed_size == 0);

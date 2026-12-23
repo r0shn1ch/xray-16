@@ -16,6 +16,7 @@
 #include "Include/xrRender/Kinematics.h"
 #include "xrEngine/profiler.h"
 #include "sound_collection_storage.h"
+#include "sound_collection_files.h"
 #include "Common/object_broker.h"
 
 CSoundPlayer::CSoundPlayer(IGameObject* object)
@@ -174,6 +175,11 @@ void CSoundPlayer::play(
         return;
     }
 
+    // With -nosound a collection can contain an empty ref_sound.
+    const ref_sound& source = (*I).second.second->random(id);
+    if (!source._handle())
+        return;
+
     remove_inappropriate_sounds(sound.m_synchro_mask);
 
     CSoundSingle sound_single;
@@ -182,23 +188,7 @@ void CSoundPlayer::play(
     R_ASSERT(sound_single.m_bone_id != BI_NONE);
 
     sound_single.m_sound = xr_new<ref_sound>();
-    /**
-    sound_single.m_sound->clone	(
-        *(*I).second.second->m_sounds[
-            id == u32(-1)
-            ?
-            (*I).second.second->random(
-                (*I).second.second->m_sounds.size()
-            )
-            :
-            id
-        ],
-        st_Effect,
-        sg_SourceType
-    );
-    **/
-    sound_single.m_sound->clone((*I).second.second->random(id), st_Effect, sg_SourceType);
-
+    sound_single.m_sound->clone(source, st_Effect, sg_SourceType);
     sound_single.m_sound->_get()->g_object = m_object;
     sound_single.m_sound->_get()->g_userdata = (*I).second.first.m_data;
     VERIFY(sound_single.m_sound->_handle());
@@ -234,33 +224,65 @@ IC Fvector CSoundPlayer::compute_sound_point(const CSoundSingle& sound)
     return (l_tMatrix.c);
 }
 
+namespace
+{
+bool collect_sound_files(pcstr prefix, u32 maxCount, xr_set<u32>& variants)
+{
+    const FS_Path* sounds = FS.get_path("$game_sounds$");
+    const auto collect = [&](pcstr path)
+    {
+        const pcstr slash = strrchr(path, _DELIMITER);
+        const pcstr stem = slash ? slash + 1 : path;
+        const xr_string mask = xr_string(stem) + "*.ogg";
+        FS_FileSet files;
+        for (pcstr root : { sounds->m_Path, sounds->m_Overlay })
+        {
+            if (!root)
+                continue;
+            xr_string folder(root);
+            folder.append(path, stem - path);
+            FS.file_list(files, folder.c_str(), FS_ListFiles | FS_RootOnly, mask.c_str());
+        }
+        return xray::sound::collect_variants(files, stem, maxCount, variants);
+    };
+
+    // Match the virtual filesystem's original spelling and lowercase fallback.
+    const bool plain = collect(prefix);
+    string_path lower;
+    xr_strcpy(lower, prefix);
+    xr_strlwr(lower);
+    if (xr_strcmp(lower, prefix) != 0)
+        return collect(lower) || plain;
+    return plain;
+}
+}
+
 CSoundPlayer::CSoundCollection::CSoundCollection(const CSoundCollectionParams& params)
     : m_last_sound_id(u32(-1))
 {
     seed(u32(CPU::QPC() & 0xffffffff));
-    m_sounds.clear();
+    const auto addSound = [&](pcstr name)
+    {
+        if (ref_sound* sound = add(params.m_type, name))
+            m_sounds.push_back(sound);
+    };
     for (int j = 0, N = _GetItemCount(params.m_sound_prefix.c_str()); j < N; ++j)
     {
-        string_path fn, s, temp;
-        pstr S = (pstr)&s;
-        _GetItem(params.m_sound_prefix.c_str(), j, temp);
-        strconcat(sizeof(s), S, params.m_sound_player_prefix.c_str(), temp);
-        if (FS.exist(fn, "$game_sounds$", S, ".ogg"))
+        string_path prefix, item;
+        _GetItem(params.m_sound_prefix.c_str(), j, item);
+        strconcat(sizeof(prefix), prefix, params.m_sound_player_prefix.c_str(), item);
+        restore_path_separators(prefix);
+        xr_fs_strlwr(prefix);
+
+        // Voice packs can have gaps in the numbering of archived and loose files.
+        xr_set<u32> variants;
+        if (collect_sound_files(prefix, params.m_max_count, variants))
+            addSound(prefix);
+        for (const u32 index : variants)
         {
-            ref_sound* temp = add(params.m_type, S);
-            if (temp)
-                m_sounds.push_back(temp);
-        }
-        for (u32 i = 0; i < params.m_max_count; ++i)
-        {
-            string256 name;
-            xr_sprintf(name, "%s%d", S, i);
-            if (FS.exist(fn, "$game_sounds$", name, ".ogg"))
-            {
-                ref_sound* temp = add(params.m_type, name);
-                if (temp)
-                    m_sounds.push_back(temp);
-            }
+            string_path name;
+            xr_sprintf(name, "%s%u", prefix, index);
+            addSound(name);
         }
     }
 #ifdef DEBUG

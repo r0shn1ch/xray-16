@@ -51,6 +51,8 @@ protected:
     pcstr GetOptTokenValue() const;
     const xr_token* GetOptToken() const;
 
+    friend class CUIOptionsManager;
+    shared_str m_presetValue;
     shared_str m_entry;
     ESystemDepends m_dep;
 

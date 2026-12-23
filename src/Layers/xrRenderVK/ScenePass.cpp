@@ -1,26 +1,141 @@
 #include "ScenePass.h"
+#include "xrCommon/xr_to_string.h"
+#include "NvrhiCommands.h"
+#include "NvrhiDeferred.h"
+#include "SceneShaders.h"
+#include "xrCommon/xr_allocator.h"
 
 #include <algorithm>
+#include <cstring>
 
 namespace xray::render::vulkan
 {
+struct BuiltinShaders
+{
+    nvrhi::GraphicsPipelineDesc scene, ui;
+
+    bool initialize(nvrhi::IDevice& device, VkDescriptorSetLayout textures)
+    {
+        const auto shader = [&](const auto& code, nvrhi::ShaderType type)
+        {
+            nvrhi::ShaderDesc desc;
+            desc.shaderType = type;
+            return device.createShader(desc, code, sizeof(code));
+        };
+        scene.VS = shader(scene_shaders::SceneVertex, nvrhi::ShaderType::Vertex);
+        scene.PS = shader(scene_shaders::SceneFragment, nvrhi::ShaderType::Pixel);
+        ui.VS = shader(scene_shaders::UiVertex, nvrhi::ShaderType::Vertex);
+        ui.PS = shader(scene_shaders::UiFragment, nvrhi::ShaderType::Pixel);
+        if (!scene.VS || !scene.PS || !ui.VS || !ui.PS)
+            return false;
+
+        nvrhi::BindingLayoutDesc constants;
+        constants.visibility = nvrhi::ShaderType::Vertex | nvrhi::ShaderType::Pixel;
+        constants.addItem(nvrhi::BindingLayoutItem::PushConstants(0, sizeof(SceneConstants)));
+        auto sceneLayout = device.createBindingLayout(constants);
+        auto textureLayout = rhi_commands::importLayout(device, textures, sizeof(float) * 4);
+        auto distortionLayout = rhi_commands::importLayout(device, textures, 0);
+        if (!sceneLayout || !textureLayout || !distortionLayout)
+            return false;
+        scene.bindingLayouts.push_back(sceneLayout);
+        ui.bindingLayouts.push_back(textureLayout);
+        ui.bindingLayouts.push_back(distortionLayout);
+        return true;
+    }
+
+    bool create(nvrhi::IDevice& device, const VkGraphicsPipelineCreateInfo& info, bool is_ui, VkFormat color, VkFormat depth, ScenePipeline& result)
+    {
+        auto& desc = is_ui ? ui : scene;
+        if (!desc.inputLayout)
+        {
+            const auto& input = *info.pVertexInputState;
+            nvrhi::VertexAttributeDesc attributes[4];
+            for (uint32_t i = 0; i < input.vertexAttributeDescriptionCount; ++i)
+            {
+                const auto& attribute = input.pVertexAttributeDescriptions[i];
+                auto& dest = attributes[i];
+                dest.offset = attribute.offset;
+                dest.elementStride = input.pVertexBindingDescriptions[0].stride;
+                switch (attribute.format)
+                {
+                case VK_FORMAT_R32G32_SFLOAT:       dest.format = nvrhi::Format::RG32_FLOAT; break;
+                case VK_FORMAT_R32G32B32_SFLOAT:    dest.format = nvrhi::Format::RGB32_FLOAT; break;
+                case VK_FORMAT_R32G32B32A32_SFLOAT: dest.format = nvrhi::Format::RGBA32_FLOAT; break;
+                case VK_FORMAT_R8G8B8A8_UNORM:      dest.format = nvrhi::Format::RGBA8_UNORM; break;
+                default:                            return false;
+                }
+            }
+            desc.inputLayout = device.createInputLayout(attributes, input.vertexAttributeDescriptionCount, desc.VS);
+            if (!desc.inputLayout)
+                return false;
+        }
+        auto& state = desc.renderState;
+        state.rasterState.cullMode = nvrhi::RasterCullMode::None;
+        state.rasterState.frontCounterClockwise = true;
+        state.rasterState.depthClipEnable = true;
+        const auto* ds = info.pDepthStencilState;
+        state.depthStencilState.depthTestEnable = ds && ds->depthTestEnable;
+        state.depthStencilState.depthWriteEnable = ds && ds->depthWriteEnable;
+        state.depthStencilState.depthFunc =
+            ds && ds->depthCompareOp == VK_COMPARE_OP_LESS_OR_EQUAL ? nvrhi::ComparisonFunc::LessOrEqual : nvrhi::ComparisonFunc::Less;
+        const auto factor = [](VkBlendFactor f)
+        {
+            using B = nvrhi::BlendFactor;
+            switch (f)
+            {
+            case VK_BLEND_FACTOR_ONE:                 return B::One;
+            case VK_BLEND_FACTOR_SRC_COLOR:           return B::SrcColor;
+            case VK_BLEND_FACTOR_DST_COLOR:           return B::DstColor;
+            case VK_BLEND_FACTOR_SRC_ALPHA:           return B::SrcAlpha;
+            case VK_BLEND_FACTOR_DST_ALPHA:           return B::DstAlpha;
+            case VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA: return B::InvSrcAlpha;
+            default:                                  return B::Zero;
+            }
+        };
+        const auto& src = info.pColorBlendState->pAttachments[0];
+        auto& blend = state.blendState.targets[0];
+        blend.blendEnable = src.blendEnable != 0;
+        blend.srcBlend = factor(src.srcColorBlendFactor);
+        blend.destBlend = factor(src.dstColorBlendFactor);
+        blend.srcBlendAlpha = factor(src.srcAlphaBlendFactor);
+        blend.destBlendAlpha = factor(src.dstAlphaBlendFactor);
+        result.owned = rhi_commands::createSubpass(device, info.renderPass, desc, color, depth, info.pMultisampleState->rasterizationSamples);
+        if (!result.owned)
+            return false;
+        const auto object = result.owned->getNativeObject(nvrhi::ObjectTypes::VK_Pipeline);
+        std::memcpy(&result.handle, &object.integer, sizeof(result.handle));
+        return result.handle != VK_NULL_HANDLE;
+    }
+};
+
 namespace
 {
 bool complete(const ScenePassDispatch& vk)
 {
-    return vk.create_pipeline_layout && vk.destroy_pipeline_layout && vk.create_graphics_pipelines &&
-        vk.destroy_pipeline && vk.cmd_bind_pipeline && vk.cmd_set_viewport && vk.cmd_set_scissor &&
-        vk.cmd_bind_vertex_buffers && vk.cmd_bind_index_buffer && vk.cmd_push_constants && vk.cmd_draw_indexed &&
-        vk.create_descriptor_set_layout && vk.destroy_descriptor_set_layout && vk.create_descriptor_pool &&
-        vk.destroy_descriptor_pool && vk.allocate_descriptor_sets && vk.free_descriptor_sets &&
+    return vk.create_pipeline_layout &&
+        vk.destroy_pipeline_layout &&
+        vk.create_graphics_pipelines &&
+        vk.destroy_pipeline &&
+        vk.cmd_bind_pipeline &&
+        vk.cmd_set_viewport &&
+        vk.cmd_set_scissor &&
+        vk.cmd_bind_vertex_buffers &&
+        vk.cmd_bind_index_buffer &&
+        vk.cmd_push_constants &&
+        vk.cmd_draw_indexed &&
+        vk.create_descriptor_set_layout &&
+        vk.destroy_descriptor_set_layout &&
+        vk.create_descriptor_pool &&
+        vk.destroy_descriptor_pool &&
+        vk.allocate_descriptor_sets &&
+        vk.free_descriptor_sets &&
         vk.update_descriptor_sets &&
         vk.cmd_bind_descriptor_sets;
 }
 
-bool make_pipeline(VkDevice device, VkRenderPass render_pass, VkPipelineLayout layout,
-    VkShaderModule vertex, VkShaderModule fragment, bool ui, bool use_depth, const ScenePassDispatch& vk,
-    int ui_mode, VkPipeline& result, bool world_ui = false,
-    VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT)
+bool make_pipeline(VkDevice device, VkRenderPass render_pass, VkPipelineLayout layout, VkShaderModule vertex, VkShaderModule fragment, bool ui, bool use_depth,
+    const ScenePassDispatch& vk, int ui_mode, ScenePipeline& result, BuiltinShaders* builtin, bool world_ui = false,
+    VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT, bool presentation = false)
 {
     VkPipelineShaderStageCreateInfo stages[2]{};
     stages[0].sType = stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -31,47 +146,48 @@ bool make_pipeline(VkDevice device, VkRenderPass render_pass, VkPipelineLayout l
     stages[1].module = fragment;
     stages[1].pName = "main";
 
-    const VkVertexInputBindingDescription binding{0,
-        static_cast<uint32_t>(ui ? sizeof(UiVertex) : sizeof(SceneVertex)), VK_VERTEX_INPUT_RATE_VERTEX};
+    const VkVertexInputBindingDescription binding{ 0, static_cast<uint32_t>(ui ? sizeof(UiVertex) : sizeof(SceneVertex)), VK_VERTEX_INPUT_RATE_VERTEX };
     const VkVertexInputAttributeDescription scene_attributes[] = {
-        {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(SceneVertex, position)},
-        {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(SceneVertex, normal)},
-        {2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(SceneVertex, color)}
+        { 0, 0,    VK_FORMAT_R32G32B32_SFLOAT, offsetof(SceneVertex, position) },
+        { 1, 0,    VK_FORMAT_R32G32B32_SFLOAT, offsetof(SceneVertex,   normal) },
+        { 2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(SceneVertex,    color) }
     };
     const VkVertexInputAttributeDescription ui_attributes[] = {
-        {0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(UiVertex, position)},
-        {1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(UiVertex, uv)},
-        {2, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(UiVertex, color)},
-        {3, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(UiVertex, depth)}
+        { 0, 0,  VK_FORMAT_R32G32_SFLOAT, offsetof(UiVertex, position) },
+        { 1, 0,  VK_FORMAT_R32G32_SFLOAT, offsetof(UiVertex,       uv) },
+        { 2, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(UiVertex,    color) },
+        { 3, 0,  VK_FORMAT_R32G32_SFLOAT, offsetof(UiVertex,    depth) }
     };
-    VkPipelineVertexInputStateCreateInfo vertex_input{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    VkPipelineVertexInputStateCreateInfo vertex_input{ VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
     vertex_input.vertexBindingDescriptionCount = 1;
     vertex_input.pVertexBindingDescriptions = &binding;
     vertex_input.vertexAttributeDescriptionCount = ui ? 4 : 3;
     vertex_input.pVertexAttributeDescriptions = ui ? ui_attributes : scene_attributes;
-    VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+    VkPipelineInputAssemblyStateCreateInfo assembly{ VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
     assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    VkPipelineViewportStateCreateInfo viewport{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+    VkPipelineViewportStateCreateInfo viewport{ VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO };
     viewport.viewportCount = viewport.scissorCount = 1;
-    VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+    VkPipelineRasterizationStateCreateInfo raster{ VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO };
     raster.polygonMode = VK_POLYGON_MODE_FILL;
     raster.cullMode = VK_CULL_MODE_NONE;
     raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
     raster.lineWidth = 1.0f;
-    VkPipelineMultisampleStateCreateInfo multisample{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+    VkPipelineMultisampleStateCreateInfo multisample{ VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO };
     multisample.rasterizationSamples = samples;
-    VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+    VkPipelineDepthStencilStateCreateInfo depth{ VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
     depth.depthTestEnable = use_depth && (!ui || world_ui) ? VK_TRUE : VK_FALSE;
     depth.depthWriteEnable = use_depth && !ui ? VK_TRUE : VK_FALSE;
     depth.depthCompareOp = world_ui ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_LESS;
     VkPipelineColorBlendAttachmentState attachment{};
-    attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-        VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     attachment.blendEnable = ui && ui_mode != 0 && ui_mode != 7 ? VK_TRUE : VK_FALSE;
     attachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
     attachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
     if (ui && ui_mode == 2)
-    { attachment.srcColorBlendFactor = VK_BLEND_FACTOR_ONE; attachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE; }
+    {
+        attachment.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        attachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+    }
     if (ui && (ui_mode == 3 || ui_mode == 4 || ui_mode == 6))
     {
         attachment.srcColorBlendFactor = VK_BLEND_FACTOR_DST_COLOR;
@@ -83,19 +199,17 @@ bool make_pipeline(VkDevice device, VkRenderPass render_pass, VkPipelineLayout l
     // S_SET uses the same D3D source/destination factors for color and alpha.
     // DST_COLOR/SRC_COLOR are the corresponding destination/source alpha
     // factors when Vulkan blends the alpha component.
-    attachment.srcAlphaBlendFactor = attachment.srcColorBlendFactor == VK_BLEND_FACTOR_DST_COLOR ?
-        VK_BLEND_FACTOR_DST_ALPHA : attachment.srcColorBlendFactor;
-    attachment.dstAlphaBlendFactor = attachment.dstColorBlendFactor == VK_BLEND_FACTOR_SRC_COLOR ?
-        VK_BLEND_FACTOR_SRC_ALPHA : attachment.dstColorBlendFactor;
+    attachment.srcAlphaBlendFactor = attachment.srcColorBlendFactor == VK_BLEND_FACTOR_DST_COLOR ? VK_BLEND_FACTOR_DST_ALPHA : attachment.srcColorBlendFactor;
+    attachment.dstAlphaBlendFactor = attachment.dstColorBlendFactor == VK_BLEND_FACTOR_SRC_COLOR ? VK_BLEND_FACTOR_SRC_ALPHA : attachment.dstColorBlendFactor;
     attachment.alphaBlendOp = VK_BLEND_OP_ADD;
-    VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+    VkPipelineColorBlendStateCreateInfo blend{ VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
     blend.attachmentCount = 1;
     blend.pAttachments = &attachment;
-    const VkDynamicState states[]{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
-    VkPipelineDynamicStateCreateInfo dynamics{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+    const VkDynamicState states[]{ VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
+    VkPipelineDynamicStateCreateInfo dynamics{ VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO };
     dynamics.dynamicStateCount = 2;
     dynamics.pDynamicStates = states;
-    VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+    VkGraphicsPipelineCreateInfo info{ VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO };
     info.stageCount = 2;
     info.pStages = stages;
     info.pVertexInputState = &vertex_input;
@@ -108,12 +222,14 @@ bool make_pipeline(VkDevice device, VkRenderPass render_pass, VkPipelineLayout l
     info.pDynamicState = &dynamics;
     info.layout = layout;
     info.renderPass = render_pass;
-    return vk.create_graphics_pipelines(device, vk.pipeline_cache, 1, &info, nullptr, &result) == VK_SUCCESS;
+    if (builtin)
+        return builtin->create(*vk.scene_device, info, ui, presentation ? vk.presentation_color : vk.scene_color,
+            use_depth ? vk.scene_depth : VK_FORMAT_UNDEFINED, result);
+    return vk.create_graphics_pipelines(device, vk.pipeline_cache, 1, &info, nullptr, &result.handle) == VK_SUCCESS;
 }
-}
+} // namespace
 
-bool load_scene_pass_dispatch(VkDevice device, PFN_vkGetDeviceProcAddr get_proc,
-    ScenePassDispatch& dispatch, std::string& error)
+bool load_scene_pass_dispatch(VkDevice device, PFN_vkGetDeviceProcAddr get_proc, ScenePassDispatch& dispatch, xr_string& error)
 {
     dispatch = {};
     if (!device || !get_proc)
@@ -154,14 +270,11 @@ bool load_scene_pass_dispatch(VkDevice device, PFN_vkGetDeviceProcAddr get_proc,
     return true;
 }
 
-bool ScenePass::initialize(VkDevice device, VkRenderPass render_pass,
-    VkShaderModule scene_vertex, VkShaderModule scene_fragment,
-    VkShaderModule ui_vertex, VkShaderModule ui_fragment,
-    const ScenePassDispatch& dispatch, std::string& error, bool use_depth, VkRenderPass presentation_pass)
+bool ScenePass::initialize(VkDevice device, VkRenderPass render_pass, VkShaderModule scene_vertex, VkShaderModule scene_fragment, VkShaderModule ui_vertex,
+    VkShaderModule ui_fragment, const ScenePassDispatch& dispatch, xr_string& error, bool use_depth, VkRenderPass presentation_pass)
 {
     destroy();
-    if (!device || !render_pass || !scene_vertex || !scene_fragment || !ui_vertex || !ui_fragment ||
-        !complete(dispatch))
+    if (!device || !render_pass || (!dispatch.scene_device && (!scene_vertex || !scene_fragment || !ui_vertex || !ui_fragment)) || !complete(dispatch))
     {
         error = "Vulkan scene pass requires shaders, render pass and procedures";
         return false;
@@ -170,65 +283,76 @@ bool ScenePass::initialize(VkDevice device, VkRenderPass render_pass,
     m_render_pass = render_pass;
     m_presentation_pass = presentation_pass;
     m_vk = dispatch;
-    const VkDescriptorSetLayoutBinding binding{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-        1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-    VkDescriptorSetLayoutCreateInfo descriptor_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    const VkDescriptorSetLayoutBinding binding{ 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr };
+    VkDescriptorSetLayoutCreateInfo descriptor_info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
     descriptor_info.bindingCount = 1;
     descriptor_info.pBindings = &binding;
-    if (m_vk.create_descriptor_set_layout(device, &descriptor_info, nullptr,
-            &m_ui_descriptor_layout) != VK_SUCCESS)
+    // Keep UI slots separate from the deferred material arena. UI and scene
+    // passes can be rebuilt independently when presentation changes.
+    m_vk.deferred_pipelines = dispatch.scene_device ? rhi_commands::makeDeferredPipelines(*dispatch.scene_device) : nullptr;
+    if (rhi_commands::createSetLayout(m_vk, device, descriptor_info, &m_ui_descriptor_layout) != VK_SUCCESS)
     {
         error = "could not create Vulkan UI texture layout";
         destroy();
         return false;
     }
-    const VkDescriptorPoolSize pool_size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 128};
-    VkDescriptorPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    const VkDescriptorPoolSize pool_size{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 128 };
+    VkDescriptorPoolCreateInfo pool_info{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
     pool_info.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
     pool_info.maxSets = 128;
     pool_info.poolSizeCount = 1;
     pool_info.pPoolSizes = &pool_size;
-    if (m_vk.create_descriptor_pool(device, &pool_info, nullptr, &m_ui_descriptor_pool) != VK_SUCCESS)
+    if (!m_vk.deferred_pipelines && m_vk.create_descriptor_pool(device, &pool_info, nullptr, &m_ui_descriptor_pool) != VK_SUCCESS)
     {
         error = "could not create Vulkan UI texture pool";
         destroy();
         return false;
     }
-    const VkPushConstantRange scene_range{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-        0, sizeof(SceneConstants)};
-    const VkPushConstantRange ui_range{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-        0, sizeof(float) * 4};
-    VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    layout.pushConstantRangeCount = 1;
-    layout.pPushConstantRanges = &scene_range;
-    if (m_vk.create_pipeline_layout(device, &layout, nullptr, &m_scene_layout) != VK_SUCCESS)
+    if (dispatch.scene_device)
     {
-        error = "could not create Vulkan scene pipeline layout";
-        destroy();
-        return false;
+        m_builtin = std::allocate_shared<BuiltinShaders>(xr_allocator<BuiltinShaders>{});
+        if (!m_builtin->initialize(*dispatch.scene_device, m_ui_descriptor_layout))
+        {
+            error = "NVRHI scene shader initialization failed";
+            destroy();
+            return false;
+        }
     }
-    layout.pPushConstantRanges = &ui_range;
-    const VkDescriptorSetLayout ui_layouts[]{m_ui_descriptor_layout, m_ui_descriptor_layout};
-    layout.setLayoutCount = 2;
-    layout.pSetLayouts = ui_layouts;
-    if (m_vk.create_pipeline_layout(device, &layout, nullptr, &m_ui_layout) != VK_SUCCESS)
+    else
     {
-        error = "could not create Vulkan UI pipeline layout";
-        destroy();
-        return false;
+        const VkPushConstantRange scene_range{ VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(SceneConstants) };
+        const VkPushConstantRange ui_range{ VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(float) * 4 };
+        VkPipelineLayoutCreateInfo layout{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+        layout.pushConstantRangeCount = 1;
+        layout.pPushConstantRanges = &scene_range;
+        if (m_vk.create_pipeline_layout(device, &layout, nullptr, &m_scene_layout) != VK_SUCCESS)
+        {
+            error = "could not create Vulkan scene pipeline layout";
+            destroy();
+            return false;
+        }
+        layout.pPushConstantRanges = &ui_range;
+        const VkDescriptorSetLayout ui_layouts[]{ m_ui_descriptor_layout, m_ui_descriptor_layout };
+        layout.setLayoutCount = 2;
+        layout.pSetLayouts = ui_layouts;
+        if (m_vk.create_pipeline_layout(device, &layout, nullptr, &m_ui_layout) != VK_SUCCESS)
+        {
+            error = "could not create Vulkan UI pipeline layout";
+            destroy();
+            return false;
+        }
     }
-    if (!rebuild_scene_pipelines(render_pass, scene_vertex, scene_fragment, ui_vertex, ui_fragment,
-            dispatch.gbuffer_samples, use_depth, error))
+    if (!rebuild_scene_pipelines(render_pass, scene_vertex, scene_fragment, ui_vertex, ui_fragment, dispatch.gbuffer_samples, use_depth, error))
     {
         destroy();
         return false;
     }
     if (presentation_pass)
         for (int mode = 0; mode < 11; ++mode)
-            if (!make_pipeline(device, presentation_pass, m_ui_layout, ui_vertex, ui_fragment,
-                    true, false, m_vk, mode, m_presentation_ui_pipelines[mode]))
+            if (!make_pipeline(device, presentation_pass, m_ui_layout, ui_vertex, ui_fragment, true, false, m_vk, mode, m_presentation_ui_pipelines[mode],
+                    m_builtin.get(), false, VK_SAMPLE_COUNT_1_BIT, true))
             {
-                error = "could not create presentation UI pipeline mode=" + std::to_string(mode);
+                error = "could not create presentation UI pipeline mode=" + xr_to_string(mode);
                 destroy();
                 return false;
             }
@@ -236,45 +360,56 @@ bool ScenePass::initialize(VkDevice device, VkRenderPass render_pass,
     return true;
 }
 
-bool ScenePass::rebuild_scene_pipelines(VkRenderPass render_pass, VkShaderModule scene_vertex,
-    VkShaderModule scene_fragment, VkShaderModule ui_vertex, VkShaderModule ui_fragment,
-    VkSampleCountFlagBits samples, bool use_depth, std::string& error)
+bool ScenePass::rebuild_scene_pipelines(VkRenderPass render_pass, VkShaderModule scene_vertex, VkShaderModule scene_fragment, VkShaderModule ui_vertex,
+    VkShaderModule ui_fragment, VkSampleCountFlagBits samples, bool use_depth, xr_string& error)
 {
-    if (!m_device || !m_scene_layout || !m_ui_layout || !render_pass ||
-        !scene_vertex || !scene_fragment || !ui_vertex || !ui_fragment)
+    if (!m_device || !render_pass || (!m_builtin && (!m_scene_layout || !m_ui_layout || !scene_vertex || !scene_fragment || !ui_vertex || !ui_fragment)))
     {
         error = "Vulkan scene pipeline rebuild requires layouts, shaders and a render pass";
         return false;
     }
-    VkPipeline scene{};
-    VkPipeline ui[11]{}, world_ui[11]{};
-    const auto release = [&](VkPipeline pipeline)
+    ScenePipeline scene{};
+    ScenePipeline ui[11]{}, world_ui[11]{};
+    const auto release = [&](const ScenePipeline& pipeline)
     {
-        if (pipeline)
+        if (pipeline && !pipeline.owned)
             m_vk.destroy_pipeline(m_device, pipeline, nullptr);
     };
-    bool built = make_pipeline(m_device, render_pass, m_scene_layout, scene_vertex, scene_fragment,
-        false, use_depth, m_vk, 0, scene, false, samples);
+    bool built =
+        make_pipeline(m_device, render_pass, m_scene_layout, scene_vertex, scene_fragment, false, use_depth, m_vk, 0, scene, m_builtin.get(), false, samples);
     for (int mode = 0; built && mode < 11; ++mode)
-        built = make_pipeline(m_device, render_pass, m_ui_layout, ui_vertex, ui_fragment,
-            true, use_depth, m_vk, mode, ui[mode], false, samples);
+        built = make_pipeline(m_device, render_pass, m_ui_layout, ui_vertex, ui_fragment, true, use_depth, m_vk, mode, ui[mode], m_builtin.get(), false, samples);
     for (int mode = 0; use_depth && built && mode < 11; ++mode)
-        built = make_pipeline(m_device, render_pass, m_ui_layout, ui_vertex, ui_fragment,
-            true, true, m_vk, mode, world_ui[mode], true, samples);
+        built = make_pipeline(m_device, render_pass, m_ui_layout, ui_vertex, ui_fragment, true, true, m_vk, mode, world_ui[mode], m_builtin.get(), true, samples);
     if (built)
     {
         std::swap(scene, m_scene_pipeline);
         std::swap(ui, m_ui_pipelines);
         std::swap(world_ui, m_world_ui_pipelines);
+        if (m_builtin)
+        {
+            // All UI variants use the same layouts and push constant ranges.
+            const auto layout = [](const ScenePipeline& pipeline)
+            {
+                VkPipelineLayout native{};
+                const auto object = pipeline.owned->getNativeObject(nvrhi::ObjectTypes::VK_PipelineLayout);
+                std::memcpy(&native, &object.integer, sizeof(native));
+                return native;
+            };
+            m_scene_layout = layout(m_scene_pipeline);
+            m_ui_layout = layout(m_ui_pipelines[0]);
+        }
         m_render_pass = render_pass;
         m_vk.gbuffer_samples = samples;
     }
     release(scene);
-    for (const auto pipeline : ui) release(pipeline);
-    for (const auto pipeline : world_ui) release(pipeline);
+    for (const auto& pipeline : ui)
+        release(pipeline);
+    for (const auto& pipeline : world_ui)
+        release(pipeline);
     if (!built)
     {
-        error = "could not build Vulkan scene and UI pipelines for " + std::to_string(samples) + " samples";
+        error = "could not build Vulkan scene and UI pipelines for " + xr_to_string(samples) + " samples";
         return false;
     }
     error.clear();
@@ -283,171 +418,200 @@ bool ScenePass::rebuild_scene_pipelines(VkRenderPass render_pass, VkShaderModule
 
 bool ScenePass::valid_frame(const FrameRecordingContext& frame) const
 {
-    return m_scene_pipeline && m_ui_pipelines[1] && frame.command_buffer &&
-        (frame.render_pass == m_render_pass || (m_overlay_pass && frame.render_pass == m_overlay_pass) ||
-            is_presentation_pass(frame.render_pass)) &&
-        frame.extent.width && frame.extent.height;
+    return m_scene_pipeline &&
+        m_ui_pipelines[1] &&
+        frame.command_buffer &&
+        (frame.render_pass == m_render_pass || (m_overlay_pass && frame.render_pass == m_overlay_pass) || is_presentation_pass(frame.render_pass)) &&
+        frame.extent.width &&
+        frame.extent.height;
 }
 
-bool ScenePass::record_geometry(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer indices,
-    VkIndexType index_type, uint32_t index_count, const SceneConstants& constants,
-    VkDeviceSize vertex_offset, VkDeviceSize index_offset) const
+bool ScenePass::record_geometry(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer indices, VkIndexType index_type, uint32_t index_count,
+    const SceneConstants& constants, VkDeviceSize vertex_offset, VkDeviceSize index_offset) const
 {
-    if (!valid_frame(frame) || is_presentation_pass(frame.render_pass) ||
-        !vertices || !indices || !index_count ||
+    if (!valid_frame(frame) ||
+        is_presentation_pass(frame.render_pass) ||
+        !vertices ||
+        !indices ||
+        !index_count ||
         (index_type != VK_INDEX_TYPE_UINT16 && index_type != VK_INDEX_TYPE_UINT32))
         return false;
-    const VkViewport viewport{0, 0, static_cast<float>(frame.extent.width),
-        static_cast<float>(frame.extent.height), 0, 1};
-    const VkRect2D scissor{{0, 0}, frame.extent};
-    m_vk.cmd_bind_pipeline(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_scene_pipeline);
-    m_vk.cmd_set_viewport(frame.command_buffer, 0, 1, &viewport);
-    m_vk.cmd_set_scissor(frame.command_buffer, 0, 1, &scissor);
-    m_vk.cmd_bind_vertex_buffers(frame.command_buffer, 0, 1, &vertices, &vertex_offset);
-    m_vk.cmd_bind_index_buffer(frame.command_buffer, indices, index_offset, index_type);
-    m_vk.cmd_push_constants(frame.command_buffer, m_scene_layout,
-        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(constants), &constants);
-    m_vk.cmd_draw_indexed(frame.command_buffer, index_count, 1, 0, 0, 0);
+    const VkViewport viewport{ 0, 0, static_cast<float>(frame.extent.width), static_cast<float>(frame.extent.height), 0, 1 };
+    const VkRect2D scissor{
+        { 0, 0 },
+        frame.extent
+    };
+    if (m_scene_pipeline.owned &&
+        rhi_commands::drawScene(frame.command_buffer, m_scene_pipeline.owned, viewport, scissor, vertices, vertex_offset, indices, index_offset, index_type,
+            index_count, &constants, sizeof(constants), VK_NULL_HANDLE, VK_NULL_HANDLE))
+        return true;
+    rhi_commands::pipeline(m_vk.cmd_bind_pipeline, frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_scene_pipeline);
+    rhi_commands::rasterRegion(m_vk.cmd_set_viewport, m_vk.cmd_set_scissor, frame.command_buffer, &viewport, &scissor);
+    rhi_commands::vertices(m_vk.cmd_bind_vertex_buffers, frame.command_buffer, 0, 1, &vertices, &vertex_offset);
+    rhi_commands::indices(m_vk.cmd_bind_index_buffer, frame.command_buffer, indices, index_offset, index_type);
+    rhi_commands::constantRange(m_vk.cmd_push_constants, frame.command_buffer, m_scene_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+        sizeof(constants), &constants);
+    rhi_commands::indexed(m_vk.cmd_draw_indexed, frame.command_buffer, index_count, 1, 0, 0, 0);
     return true;
 }
 
-bool ScenePass::record_ui(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer indices,
-    VkIndexType index_type, uint32_t index_count, VkDescriptorSet texture_set,
-    const VkRect2D* requested_scissor,
-    VkDeviceSize vertex_offset, VkDeviceSize index_offset, float alpha_ref,
+bool ScenePass::record_ui(const FrameRecordingContext& frame, VkBuffer vertices, VkBuffer indices, VkIndexType index_type, uint32_t index_count,
+    VkDescriptorSet texture_set, const VkRect2D* requested_scissor, VkDeviceSize vertex_offset, VkDeviceSize index_offset, float alpha_ref,
     VkExtent2D logical_extent, int blend_mode, VkDescriptorSet distortion_scene, bool world_depth) const
 {
     const bool presentation = is_presentation_pass(frame.render_pass);
     const auto* ui_pipelines = presentation ? m_presentation_ui_pipelines : m_ui_pipelines;
-    if ((world_depth && (!distortion_scene || presentation)) || !valid_frame(frame) || !vertices || !indices || !texture_set || !index_count ||
-        blend_mode < 0 || blend_mode >= 11 || !ui_pipelines[blend_mode] ||
+    if ((world_depth && (!distortion_scene || presentation)) ||
+        !valid_frame(frame) ||
+        !vertices ||
+        !indices ||
+        !texture_set ||
+        !index_count ||
+        blend_mode < 0 ||
+        blend_mode >= 11 ||
+        !ui_pipelines[blend_mode] ||
         (world_depth && !m_world_ui_pipelines[blend_mode]) ||
         (index_type != VK_INDEX_TYPE_UINT16 && index_type != VK_INDEX_TYPE_UINT32))
         return false;
     if (!logical_extent.width || !logical_extent.height)
         logical_extent = frame.extent;
-    VkRect2D scissor{{0, 0}, frame.extent};
+    VkRect2D scissor{
+        { 0, 0 },
+        frame.extent
+    };
     if (requested_scissor)
     {
-        const auto scale_x = [&](int64_t x) { return x * frame.extent.width / logical_extent.width; };
-        const auto scale_y = [&](int64_t y) { return y * frame.extent.height / logical_extent.height; };
+        const auto scale_x = [&](int64_t x)
+        {
+            return x * frame.extent.width / logical_extent.width;
+        };
+        const auto scale_y = [&](int64_t y)
+        {
+            return y * frame.extent.height / logical_extent.height;
+        };
         const int64_t left = std::clamp<int64_t>(scale_x(requested_scissor->offset.x), 0, frame.extent.width);
         const int64_t top = std::clamp<int64_t>(scale_y(requested_scissor->offset.y), 0, frame.extent.height);
-        const int64_t right = std::clamp<int64_t>(scale_x(
-            static_cast<int64_t>(requested_scissor->offset.x) + requested_scissor->extent.width),
-            left, frame.extent.width);
-        const int64_t bottom = std::clamp<int64_t>(scale_y(
-            static_cast<int64_t>(requested_scissor->offset.y) + requested_scissor->extent.height),
-            top, frame.extent.height);
-        scissor = {{static_cast<int32_t>(left), static_cast<int32_t>(top)},
-            {static_cast<uint32_t>(right - left), static_cast<uint32_t>(bottom - top)}};
+        const int64_t right =
+            std::clamp<int64_t>(scale_x(static_cast<int64_t>(requested_scissor->offset.x) + requested_scissor->extent.width), left, frame.extent.width);
+        const int64_t bottom =
+            std::clamp<int64_t>(scale_y(static_cast<int64_t>(requested_scissor->offset.y) + requested_scissor->extent.height), top, frame.extent.height);
+        scissor = {
+            {          static_cast<int32_t>(left),           static_cast<int32_t>(top) },
+            { static_cast<uint32_t>(right - left), static_cast<uint32_t>(bottom - top) }
+        };
         if (!scissor.extent.width || !scissor.extent.height)
             return true;
     }
-    const VkViewport viewport{0, 0, static_cast<float>(frame.extent.width),
-        static_cast<float>(frame.extent.height), 0, 1};
-    const float constants[]{static_cast<float>(logical_extent.width),
-        static_cast<float>(logical_extent.height), std::clamp(alpha_ref, 0.0f, 1.0f),
-        world_depth ? 16.f + blend_mode : distortion_scene ? -1.f : static_cast<float>(blend_mode)};
-    m_vk.cmd_bind_pipeline(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-        world_depth ? m_world_ui_pipelines[blend_mode] : ui_pipelines[blend_mode]);
-    m_vk.cmd_set_viewport(frame.command_buffer, 0, 1, &viewport);
-    m_vk.cmd_set_scissor(frame.command_buffer, 0, 1, &scissor);
-    m_vk.cmd_bind_vertex_buffers(frame.command_buffer, 0, 1, &vertices, &vertex_offset);
-    m_vk.cmd_bind_index_buffer(frame.command_buffer, indices, index_offset, index_type);
-    m_vk.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-        m_ui_layout, 0, 1, &texture_set, 0, nullptr);
+    const VkViewport viewport{ 0, 0, static_cast<float>(frame.extent.width), static_cast<float>(frame.extent.height), 0, 1 };
+    const float constants[]{ static_cast<float>(logical_extent.width), static_cast<float>(logical_extent.height), std::clamp(alpha_ref, 0.0f, 1.0f),
+        world_depth          ? 16.f + blend_mode :
+            distortion_scene ? -1.f :
+                               static_cast<float>(blend_mode) };
+    const auto& pipeline = world_depth ? m_world_ui_pipelines[blend_mode] : ui_pipelines[blend_mode];
     const VkDescriptorSet scene_set = distortion_scene ? distortion_scene : texture_set;
-    m_vk.cmd_bind_descriptor_sets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-        m_ui_layout, 1, 1, &scene_set, 0, nullptr);
-    m_vk.cmd_push_constants(frame.command_buffer, m_ui_layout,
-        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-        0, sizeof(constants), constants);
-    m_vk.cmd_draw_indexed(frame.command_buffer, index_count, 1, 0, 0, 0);
+    if (pipeline.owned &&
+        rhi_commands::drawScene(frame.command_buffer, pipeline.owned, viewport, scissor, vertices, vertex_offset, indices, index_offset, index_type,
+            index_count, constants, sizeof(constants), texture_set, scene_set, m_vk.deferred_pipelines.get()))
+        return true;
+    rhi_commands::pipeline(m_vk.cmd_bind_pipeline, frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    rhi_commands::rasterRegion(m_vk.cmd_set_viewport, m_vk.cmd_set_scissor, frame.command_buffer, &viewport, &scissor);
+    rhi_commands::vertices(m_vk.cmd_bind_vertex_buffers, frame.command_buffer, 0, 1, &vertices, &vertex_offset);
+    rhi_commands::indices(m_vk.cmd_bind_index_buffer, frame.command_buffer, indices, index_offset, index_type);
+    rhi_commands::sets(m_vk.cmd_bind_descriptor_sets, frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_ui_layout, 0, 1, &texture_set, 0, nullptr);
+    rhi_commands::sets(m_vk.cmd_bind_descriptor_sets, frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_ui_layout, 1, 1, &scene_set, 0, nullptr);
+    rhi_commands::constantRange(m_vk.cmd_push_constants, frame.command_buffer, m_ui_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+        sizeof(constants), constants);
+    rhi_commands::indexed(m_vk.cmd_draw_indexed, frame.command_buffer, index_count, 1, 0, 0, 0);
     return true;
 }
 
-bool ScenePass::create_ui_texture_set(VkImageView view, VkSampler sampler, VkDescriptorSet& result,
-    std::string& error, VkImageLayout image_layout)
+bool ScenePass::create_ui_texture_set(VkImageView view, VkSampler sampler, VkDescriptorSet& result, xr_string& error, VkImageLayout image_layout)
 {
     result = VK_NULL_HANDLE;
-    if (!m_device || !m_ui_descriptor_pool || !view || !sampler)
+    if (!m_device || (!m_vk.deferred_pipelines && !m_ui_descriptor_pool) || !view || !sampler)
     {
         error = "Vulkan UI texture requires a pass, image view and sampler";
         return false;
     }
-    VkDescriptorSetAllocateInfo allocate{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    VkDescriptorSetAllocateInfo allocate{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
     allocate.descriptorPool = m_ui_descriptor_pool;
     allocate.descriptorSetCount = 1;
     allocate.pSetLayouts = &m_ui_descriptor_layout;
-    if (m_vk.allocate_descriptor_sets(m_device, &allocate, &result) != VK_SUCCESS)
+    const bool allocated = m_vk.deferred_pipelines ? rhi_commands::allocateDeferredSet(*m_vk.deferred_pipelines, m_ui_descriptor_layout, result) :
+                                                     m_vk.allocate_descriptor_sets(m_device, &allocate, &result) == VK_SUCCESS;
+    if (!allocated)
     {
         error = "Vulkan UI texture descriptor pool is exhausted";
         return false;
     }
-    const VkDescriptorImageInfo image{sampler, view, image_layout};
-    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    write.dstSet = result;
-    write.dstBinding = 0;
-    write.descriptorCount = 1;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    write.pImageInfo = &image;
-    m_vk.update_descriptor_sets(m_device, 1, &write, 0, nullptr);
+    rhi_commands::writeDeferred(m_vk, m_device, result,
+        {
+            { 0, VkDescriptorImageInfo{ sampler, view, image_layout } }
+    });
     error.clear();
     return true;
 }
 
 void ScenePass::update_ui_texture_set(VkDescriptorSet set, VkImageView view, VkSampler sampler)
 {
-    const VkDescriptorImageInfo image{sampler, view, VK_IMAGE_LAYOUT_GENERAL};
-    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    write.dstSet = set;
-    write.descriptorCount = 1;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    write.pImageInfo = &image;
-    m_vk.update_descriptor_sets(m_device, 1, &write, 0, nullptr);
+    rhi_commands::writeDeferred(m_vk, m_device, set,
+        {
+            { 0, VkDescriptorImageInfo{ sampler, view, VK_IMAGE_LAYOUT_GENERAL } }
+    });
 }
 
 void ScenePass::release_ui_texture_set(VkDescriptorSet& set)
 {
-    if (m_device && m_ui_descriptor_pool && set && m_vk.free_descriptor_sets)
+    if (set && m_vk.deferred_pipelines)
+        rhi_commands::releaseDeferredSet(*m_vk.deferred_pipelines, set);
+    else if (m_device && m_ui_descriptor_pool && set && m_vk.free_descriptor_sets)
         m_vk.free_descriptor_sets(m_device, m_ui_descriptor_pool, 1, &set);
     set = VK_NULL_HANDLE;
 }
 
 void ScenePass::destroy()
 {
-    if (m_device && m_vk.destroy_pipeline)
+    if (!m_builtin && m_device && m_vk.destroy_pipeline)
     {
         for (auto& pipeline : m_ui_pipelines)
-            if (pipeline) m_vk.destroy_pipeline(m_device, pipeline, nullptr);
+            if (pipeline)
+                m_vk.destroy_pipeline(m_device, pipeline, nullptr);
         for (auto& pipeline : m_presentation_ui_pipelines)
-            if (pipeline) m_vk.destroy_pipeline(m_device, pipeline, nullptr);
+            if (pipeline)
+                m_vk.destroy_pipeline(m_device, pipeline, nullptr);
         for (auto& pipeline : m_world_ui_pipelines)
-            if (pipeline) m_vk.destroy_pipeline(m_device,pipeline,nullptr);
-        if (m_scene_pipeline) m_vk.destroy_pipeline(m_device, m_scene_pipeline, nullptr);
+            if (pipeline)
+                m_vk.destroy_pipeline(m_device, pipeline, nullptr);
+        if (m_scene_pipeline)
+            m_vk.destroy_pipeline(m_device, m_scene_pipeline, nullptr);
     }
-    if (m_device && m_vk.destroy_pipeline_layout)
+    if (!m_builtin && m_device && m_vk.destroy_pipeline_layout)
     {
-        if (m_ui_layout) m_vk.destroy_pipeline_layout(m_device, m_ui_layout, nullptr);
-        if (m_scene_layout) m_vk.destroy_pipeline_layout(m_device, m_scene_layout, nullptr);
+        if (m_ui_layout)
+            m_vk.destroy_pipeline_layout(m_device, m_ui_layout, nullptr);
+        if (m_scene_layout)
+            m_vk.destroy_pipeline_layout(m_device, m_scene_layout, nullptr);
     }
     if (m_device && m_ui_descriptor_pool && m_vk.destroy_descriptor_pool)
         m_vk.destroy_descriptor_pool(m_device, m_ui_descriptor_pool, nullptr);
     if (m_device && m_ui_descriptor_layout && m_vk.destroy_descriptor_set_layout)
-        m_vk.destroy_descriptor_set_layout(m_device, m_ui_descriptor_layout, nullptr);
+        rhi_commands::destroySetLayout(m_vk, m_device, m_ui_descriptor_layout);
     m_device = VK_NULL_HANDLE;
     m_render_pass = VK_NULL_HANDLE;
     m_overlay_pass = VK_NULL_HANDLE;
     m_presentation_pass = VK_NULL_HANDLE;
     m_composite_pass = VK_NULL_HANDLE;
     m_scene_layout = m_ui_layout = VK_NULL_HANDLE;
-    m_scene_pipeline = VK_NULL_HANDLE;
-    for (auto& pipeline : m_ui_pipelines) pipeline = VK_NULL_HANDLE;
-    for (auto& pipeline : m_presentation_ui_pipelines) pipeline = VK_NULL_HANDLE;
-    for (auto& pipeline : m_world_ui_pipelines) pipeline = VK_NULL_HANDLE;
+    m_scene_pipeline = {};
+    m_builtin.reset();
+    for (auto& pipeline : m_ui_pipelines)
+        pipeline = {};
+    for (auto& pipeline : m_presentation_ui_pipelines)
+        pipeline = {};
+    for (auto& pipeline : m_world_ui_pipelines)
+        pipeline = {};
     m_ui_descriptor_pool = VK_NULL_HANDLE;
     m_ui_descriptor_layout = VK_NULL_HANDLE;
     m_vk = {};
 }
-}
+} // namespace xray::render::vulkan

@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "VulkanDebugRender.h"
 
 #ifdef DEBUG
@@ -15,7 +16,7 @@ VulkanDebugRender::~VulkanDebugRender()
 
 void VulkanDebugRender::OnDeviceDestroy()
 {
-    for (unsigned i = 0; i < shaders_.size(); ++i)
+    for (unsigned i = 0; i < m_shaders.size(); ++i)
         DestroyDebugShader(static_cast<dbgShaderHandle>(i));
 }
 
@@ -23,63 +24,63 @@ void VulkanDebugRender::add_lines(const Fvector* vertices, const u32& count,
     const u16* pairs, const u32& pair_count, const u32& color)
 {
     if (!vertices || !pairs) return;
-    lines_.reserve(lines_.size() + pair_count);
+    m_lines.reserve(m_lines.size() + pair_count);
     for (u32 i = 0; i < pair_count; ++i)
     {
         if (pairs[2 * i] >= count || pairs[2 * i + 1] >= count) continue;
         Line line;
-        world_.transform_tiny(line.a, vertices[pairs[2 * i]]);
-        world_.transform_tiny(line.b, vertices[pairs[2 * i + 1]]);
+        m_world.transform_tiny(line.a, vertices[pairs[2 * i]]);
+        m_world.transform_tiny(line.b, vertices[pairs[2 * i + 1]]);
         line.color = color;
-        lines_.push_back(line);
+        m_lines.push_back(line);
     }
 }
 
 void VulkanDebugRender::Render()
 {
     if (GEnv.DU)
-        for (const Line& line : lines_) GEnv.DU->DrawLine(line.a, line.b, line.color);
-    lines_.clear();
+        for (const Line& line : m_lines) GEnv.DU->DrawLine(line.a, line.b, line.color);
+    m_lines.clear();
 }
 
 void VulkanDebugRender::NextSceneMode()
 {
-    scene_mode_ = (scene_mode_ + 1) % 3;
-    cull_ = scene_mode_ == 0 ? cmNONE : scene_mode_ == 1 ? cmCW : cmCCW;
+    m_scene_mode = (m_scene_mode + 1) % 3;
+    m_cull = m_scene_mode == 0 ? cmNONE : m_scene_mode == 1 ? cmCW : cmCCW;
 }
 
 void VulkanDebugRender::SetShader(const debug_shader& shader)
 {
     auto* vk_shader = dynamic_cast<VulkanUIShader*>(&*shader);
-    selected_ = vk_shader ? vk_shader->current_descriptor(Device.dwTimeContinual) : VK_NULL_HANDLE;
+    m_selected = vk_shader ? vk_shader->current_descriptor(Device.dwTimeContinual) : VK_NULL_HANDLE;
 }
 
 void VulkanDebugRender::SetDebugShader(dbgShaderHandle handle)
 {
     R_ASSERT2(handle < dbgShaderCount, "invalid debug shader handle");
-    if (!shaders_[handle])
+    if (!m_shaders[handle])
     {
-        std::string error;
-        if (!device_.textures().ui("ui\\ui_pop_up_active_back", device_.ui_pass(),
-                shaders_[handle], error))
+        xr_string error;
+        if (!m_device.textures().ui("ui\\ui_pop_up_active_back", m_device.ui_pass(),
+                m_shaders[handle], error))
             Msg("! [renderer-vulkan] debug texture: %s", error.c_str());
     }
-    selected_ = shaders_[handle];
+    m_selected = m_shaders[handle];
 }
 
 void VulkanDebugRender::DestroyDebugShader(dbgShaderHandle handle)
 {
     R_ASSERT2(handle < dbgShaderCount, "invalid debug shader handle");
-    if (selected_ == shaders_[handle]) selected_ = VK_NULL_HANDLE;
-    if (shaders_[handle])
-        device_.textures().release_ui(shaders_[handle], device_.ui_pass());
-    shaders_[handle] = VK_NULL_HANDLE;
+    if (m_selected == m_shaders[handle]) m_selected = VK_NULL_HANDLE;
+    if (m_shaders[handle])
+        m_device.textures().release_ui(m_shaders[handle], m_device.ui_pass());
+    m_shaders[handle] = VK_NULL_HANDLE;
 }
 
 void VulkanDebugRender::dbg_DrawTRI(Fmatrix& transform, Fvector& a,
     Fvector& b, Fvector& c, u32 color)
 {
-    if (!selected_)
+    if (!m_selected)
     {
         if (!GEnv.DU) return;
         Fvector points[3];
@@ -89,10 +90,10 @@ void VulkanDebugRender::dbg_DrawTRI(Fmatrix& transform, Fvector& a,
         GEnv.DU->DrawFace(points[0], points[1], points[2], color, color, TRUE, FALSE);
         return;
     }
-    auto& ui = device_.ui();
-    ui.SetTextureDescriptor(selected_);
+    auto& ui = m_device.ui();
+    ui.SetTextureDescriptor(m_selected);
     ui.CacheSetXformWorld(transform);
-    ui.CacheSetCullMode(static_cast<IUIRender::CullMode>(cull_));
+    ui.CacheSetCullMode(static_cast<IUIRender::CullMode>(m_cull));
     ui.StartPrimitive(3, IUIRender::ptTriList, IUIRender::pttLIT);
     ui.PushPoint(a.x, a.y, a.z, color, 0.f, 0.f);
     ui.PushPoint(b.x, b.y, b.z, color, 1.f, 0.f);
@@ -103,7 +104,7 @@ void VulkanDebugRender::dbg_DrawTRI(Fmatrix& transform, Fvector& a,
 void VulkanObjectSpaceRender::Copy(IObjectSpaceRender& source)
 {
     if (&source != this)
-        spheres_ = static_cast<VulkanObjectSpaceRender&>(source).spheres_;
+        m_spheres = static_cast<VulkanObjectSpaceRender&>(source).m_spheres;
 }
 void VulkanObjectSpaceRender::SetShader()
 {
@@ -112,13 +113,13 @@ void VulkanObjectSpaceRender::SetShader()
     R_ASSERT2(GEnv.DU, "Vulkan object-space debug drawing requires IDrawUtils");
 }
 void VulkanObjectSpaceRender::dbgAddSphere(const Fsphere& sphere, u32 color)
-{ spheres_.emplace_back(sphere, color); }
+{ m_spheres.emplace_back(sphere, color); }
 void VulkanObjectSpaceRender::dbgRender()
 {
     if (GEnv.DU)
-        for (const auto& [sphere, color] : spheres_)
+        for (const auto& [sphere, color] : m_spheres)
             GEnv.DU->DrawSphere(Fidentity, sphere, color, color, FALSE, TRUE);
-    spheres_.clear();
+    m_spheres.clear();
 }
 }
 #endif

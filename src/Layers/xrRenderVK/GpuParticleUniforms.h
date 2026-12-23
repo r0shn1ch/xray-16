@@ -1,6 +1,6 @@
 #pragma once
 #include "BufferResource.h"
-#include <string>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -10,12 +10,12 @@ class GpuParticleUniforms
 public:
     bool initialize(VkDevice device, const VkPhysicalDeviceLimits& limits,
         const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch,
-        uint32_t entries, std::string& error);
-    bool append(const void* data, size_t size, VkDescriptorBufferInfo& result, std::string& error);
-    void reset() { next_ = 0; }
+        uint32_t entries, xr_string& error);
+    bool append(const void* data, size_t size, VkDescriptorBufferInfo& result, xr_string& error);
+    void reset() { m_next = 0; }
     void destroy();
 private:
-    BufferResource buffer_;
-    VkDeviceSize stride_{}, next_{}, max_range_{};
+    BufferResource m_buffer;
+    VkDeviceSize m_stride{}, m_next{}, m_max_range{};
 };
 }

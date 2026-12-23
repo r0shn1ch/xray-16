@@ -101,6 +101,7 @@ jobs:
       run: misc/windows/xr_pack_build.cmd "${{ matrix.Configuration }}" "${{ matrix.Platform }}"
 
     - name: Upload OpenXRay artifact
+      if: matrix.Platform != 'x64' || matrix.Configuration != 'Release Master Gold'
       uses: actions/upload-artifact@main
       with:
         name: OpenXRay.${{ matrix.Configuration }} ${{ matrix.Platform }} (github-${{ github.run_number }}).zip
@@ -120,50 +121,30 @@ jobs:
 
   windows-vulkan-cmake:
     name: Windows CMake xrRenderVK (MSVC)
-    # Keep this generator paired with its VS 2022 installation. windows-latest
-    # moved to the VS 2026 image, where the requested VS 2022 generator fails.
     runs-on: windows-2022
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
     - uses: actions/checkout@main
       with:
         submodules: recursive
 
-    - name: Install vcpkg dependencies
-      shell: pwsh
-      run: |
-        $env:VCPKG_ROOT = Join-Path $env:RUNNER_TEMP "vcpkg"
-        git clone --depth 1 https://github.com/microsoft/vcpkg.git $env:VCPKG_ROOT
-        if ($LASTEXITCODE -ne 0) { throw "Could not clone vcpkg." }
-        & "$env:VCPKG_ROOT\bootstrap-vcpkg.bat" -disableMetrics
-        if ($LASTEXITCODE -ne 0) { throw "Could not bootstrap vcpkg." }
-        & "$env:VCPKG_ROOT\vcpkg.exe" install `
-          "sdl2[vulkan]:x64-windows" "openal-soft:x64-windows" `
-          "libogg:x64-windows" "libvorbis:x64-windows" "libtheora:x64-windows" `
-          "lzo:x64-windows" "libjpeg-turbo:x64-windows"
-        if ($LASTEXITCODE -ne 0) { throw "Could not install SDL2." }
-        "VCPKG_ROOT=$env:VCPKG_ROOT" >> $env:GITHUB_ENV
+    - name: Build Windows Vulkan release
+      run: python tools/build-release.py windows --jobs 4 --windows-tests
 
-    - name: Configure Windows CMake build
-      shell: pwsh
-      run: >-
-        $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe";
-        $vs = & $vswhere -latest -products * -property installationPath;
-        $clang = Join-Path $vs "VC\Tools\Llvm\x64\bin\clang.exe";
-        if (-not (Test-Path $clang)) { throw "Visual Studio's clang.exe architecture probe was not found." };
-        cmake -S . -B build/windows-vulkan -G "Visual Studio 17 2022" -A x64
-        -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
-        -DVCPKG_TARGET_TRIPLET=x64-windows
-        -DLUAJIT_ARCH_PROBE_COMPILER="$clang"
-        -DXRAY_BUILD_VULKAN_TESTS=ON
-        -DXRAY_ENABLE_LTO=OFF
+    - name: Package Windows x64 ReleaseMasterGold
+      run: python .github/scripts/nightly.py --windows build/windows build/OpenXRay.Release.Master.Gold.64-bit.zip
 
-    - name: Build Vulkan renderer layer
-      run: cmake --build build/windows-vulkan --config Release --target xrRenderVK --parallel 4
+    - uses: actions/upload-artifact@v4
+      with:
+        name: nightly-windows-x64
+        path: build/OpenXRay.Release.Master.Gold.64-bit.zip
+        if-no-files-found: error
+        compression-level: 0
+        overwrite: true
 
     - name: Build focused Vulkan model tests
       run: >-
-        cmake --build build/windows-vulkan --config Debug
+        cmake --build build/windows-cmake --config Debug
         --target vulkan_skeleton_bones_test vulkan_skeleton_motions_test vulkan_level_models_test
         vulkan_model_geometry_test vulkan_kinematics_test vulkan_slide_windows_test
         vulkan_asset_flow_test vulkan_ui_flow_test vulkan_renderer_module_test android_renderer_choice_test
@@ -171,7 +152,7 @@ jobs:
 
     - name: Run focused Vulkan model tests
       run: >-
-        ctest --test-dir build/windows-vulkan -C Debug --output-on-failure
+        ctest --test-dir build/windows-cmake -C Debug --output-on-failure --no-tests=error
         -R "^(vulkan_skeleton_bones_test|vulkan_skeleton_motions_test|vulkan_level_models|vulkan_model_geometry|vulkan_kinematics|vulkan_slide_windows_test|vulkan_asset_flow|vulkan_ui_flow|vulkan_renderer_module|android_renderer_choice)$"
 
 
@@ -189,6 +170,7 @@ jobs:
     steps:
     - uses: actions/checkout@v4
       with:
+        fetch-depth: 0
         submodules: recursive
         persist-credentials: false
     - uses: actions/setup-java@v4
@@ -198,45 +180,45 @@ jobs:
     - name: Install native build tools
       run: |
         sudo apt-get update
-        sudo apt-get install -y ninja-build gcc-multilib g++-multilib autoconf automake libtool pkg-config nasm
+        sudo apt-get install -y ninja-build gcc-multilib g++-multilib autoconf automake libtool pkg-config nasm glslang-tools qemu-user-static
         echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$(sed -n 's/^NDK = "\(.*\)"/\1/p' android/sdk-environment.py)" >> "$GITHUB_ENV"
     - uses: actions/cache@v4
       with:
         path: |
           ~/.cache/vcpkg/archives
-          build/slang-cache/install
+          build/slang/install
         key: android-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('android/sdk-environment.py', 'android/native-dependencies.py', 'android/build-slang.sh', 'cmake/Slang*') }}
     - name: Build and verify signed APK
       env:
-        XRAY_ANDROID_ARM64_ONLY: ${{ matrix.arch == 'arm64' && 'ON' || 'OFF' }}
-        XRAY_ANDROID_ARMV7_ONLY: ${{ matrix.arch == 'armv7' && 'ON' || 'OFF' }}
-        XRAY_ANDROID_GRADLE_VARIANT: release
-        XRAY_ANDROID_NATIVE_CONFIG: ReleaseMasterGold
         XRAY_SLANG_BUILD_JOBS: '2'
         CMAKE_BUILD_PARALLEL_LEVEL: '3'
         NIGHTLY_KEYSTORE: ${{ secrets.ANDROID_NIGHTLY_KEYSTORE_BASE64 }}
       run: |
         unset VCPKG_ROOT
+        # The same run number is used by both matrix entries and survives retries.
+        export XRAY_ANDROID_VERSION_CODE=$((1000000 + GITHUB_RUN_NUMBER))
         if [[ -n "$NIGHTLY_KEYSTORE" ]]; then
           export ANDROID_DEBUG_KEYSTORE="$RUNNER_TEMP/nightly.jks"
           printf '%s' "$NIGHTLY_KEYSTORE" | base64 -d > "$ANDROID_DEBUG_KEYSTORE"
         fi
         unset NIGHTLY_KEYSTORE
-        ./android/build-apk-dual.sh
+        python3 tools/build-release.py android --android-abi "${{ matrix.arch }}" --jobs 3
+        mkdir -p "$RUNNER_TEMP/nightly"
+        cp build/openxray-${{ matrix.arch }}-launcher-v*-release.apk build/android-apk-dual/android-update.json "$RUNNER_TEMP/nightly/"
     - uses: actions/upload-artifact@v4
       with:
         name: nightly-${{ matrix.arch }}
-        path: build/openxray-${{ matrix.arch }}-launcher-v*-release.apk
+        path: ${{ runner.temp }}/nightly/
         if-no-files-found: error
         overwrite: true
 
   nightly-release:
     name: Publish dev nightly
-    needs: [windows, cmake, android-nightly]
+    needs: [windows, windows-vulkan-cmake, cmake, android-nightly]
     if: >-
       !cancelled() && github.ref == 'refs/heads/dev' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-      needs.android-nightly.result == 'success'
+      needs.windows-vulkan-cmake.result == 'success' && needs.android-nightly.result == 'success'
     concurrency:
       group: publish-dev-nightly
       cancel-in-progress: false
@@ -271,7 +253,16 @@ jobs:
         else
           gh release create "$tag" --target "$GITHUB_SHA" --title "$title" --notes "$notes" --prerelease --latest=false release-assets/*
         fi
+        gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > "$RUNNER_TEMP/nightly.json"
+        python3 .github/scripts/nightly.py --replaced release-assets "$RUNNER_TEMP/nightly.json" > "$RUNNER_TEMP/replaced"
+        if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
+          echo "Superseded during upload"
+          exit 0
+        fi
         gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true
+        while read -r asset_id; do
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id"
+        done < "$RUNNER_TEMP/replaced"
 
 
   cmake:

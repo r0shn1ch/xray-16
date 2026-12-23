@@ -14,9 +14,12 @@ private:
     template <typename OldNodes>
     CLevelVertex* convert_nodes(IReader* stream, size_t vertex_count, xrAI_Versions version)
     {
+        R_ASSERT2(vertex_count <= stream->elapsed() / sizeof(OldNodes), "Truncated level graph");
+        R_ASSERT2(vertex_count < size_t(-1) / sizeof(NodeCompressed), "Level graph is too large");
         m_compatibility_mode = true;
 
         auto* nodes = xr_alloc<NodeCompressed>(vertex_count + 1); // additional one, so we don't trigger access violation
+        R_ASSERT2(nodes, "Cannot allocate converted level graph");
         const auto* oldNodes = static_cast<OldNodes*>(stream->pointer());
 
         for (size_t i = 0; i < vertex_count; ++i)
@@ -54,6 +57,7 @@ public:
         case XRAI_CURRENT_VERSION:
             static_assert(XRAI_CURRENT_VERSION == XRAI_VERSION_SKYLOADER,
                 "If you have changed the xrAI version, don't forget to add backward compatibility with older versions.");
+            R_ASSERT2(vertex_count <= stream->elapsed() / sizeof(CLevelVertex), "Truncated level graph");
             m_nodes = static_cast<CLevelVertex*>(stream->pointer());
             break;
 
@@ -88,6 +92,7 @@ public:
         }
     }
 
+    [[nodiscard]] bool owns_nodes() const { return m_compatibility_mode; }
     [[nodiscard]] CLevelVertex* begin() { return m_nodes; }
     [[nodiscard]] CLevelVertex* end() { return m_nodes + m_vertex_count; }
 };

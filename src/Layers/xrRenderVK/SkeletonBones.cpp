@@ -1,4 +1,10 @@
+#include "Common/Common.hpp"
+#include "xrCommon/xr_string.h"
+#include "xrCore/xrCore.h"
+#include "xrCore/FMesh.hpp"
+#include "xrCore/FS.h"
 #include "SkeletonBones.h"
+#include "xrCommon/xr_vector.h"
 
 #include <algorithm>
 #include <cctype>
@@ -10,24 +16,26 @@ namespace
 {
 uint32_t u32(const uint8_t* bytes)
 {
-    return uint32_t(bytes[0]) | (uint32_t(bytes[1]) << 8) |
-        (uint32_t(bytes[2]) << 16) | (uint32_t(bytes[3]) << 24);
+    return uint32_t(bytes[0]) | (uint32_t(bytes[1]) << 8) | (uint32_t(bytes[2]) << 16) | (uint32_t(bytes[3]) << 24);
 }
 
 bool chunk(LevelBytes ogf, uint32_t wanted, LevelBytes& result)
 {
-    if (!ogf.data) return false;
+    if (!ogf.data)
+        return false;
     size_t offset = 0;
     while (offset < ogf.size)
     {
-        if (ogf.size - offset < 8) return false;
+        if (ogf.size - offset < 8)
+            return false;
         const uint32_t id = u32(ogf.data + offset);
         const uint32_t length = u32(ogf.data + offset + 4);
         offset += 8;
-        if ((id & 0x80000000u) || length > ogf.size - offset) return false;
+        if ((id & CFS_CompressMark) || length > ogf.size - offset)
+            return false;
         if (id == wanted)
         {
-            result = {ogf.data + offset, length};
+            result = { ogf.data + offset, length };
             return true;
         }
         offset += length;
@@ -35,20 +43,25 @@ bool chunk(LevelBytes ogf, uint32_t wanted, LevelBytes& result)
     return false;
 }
 
-bool string(LevelBytes bytes, size_t& offset, std::string& value)
+bool string(LevelBytes bytes, size_t& offset, xr_string& value)
 {
     const size_t start = offset;
-    while (offset < bytes.size && bytes.data[offset]) ++offset;
-    if (offset == bytes.size || offset - start >= 256) return false;
-    value.assign(reinterpret_cast<const char*>(bytes.data + start), offset - start);
+    while (offset < bytes.size && bytes.data[offset])
+        ++offset;
+    if (offset == bytes.size || offset - start >= 256)
+        return false;
+    value.assign(reinterpret_cast<pcstr>(bytes.data + start), offset - start);
     ++offset;
-    std::transform(value.begin(), value.end(), value.begin(), [](unsigned char c)
-    { return static_cast<char>(std::tolower(c)); });
+    std::transform(value.begin(), value.end(), value.begin(),
+        [](unsigned char c)
+        {
+            return static_cast<char>(std::tolower(c));
+        });
     return true;
 }
-}
+} // namespace
 
-bool parse_skeleton_bones(LevelBytes ogf, SkeletonBones& result, std::string& error)
+bool parse_skeleton_bones(LevelBytes ogf, SkeletonBones& result, xr_string& error)
 {
     if (!ogf.data || ogf.size > 64 * 1024 * 1024)
     {
@@ -63,7 +76,7 @@ bool parse_skeleton_bones(LevelBytes ogf, SkeletonBones& result, std::string& er
             return false;
         }
         const uint32_t length = u32(ogf.data + cursor + 4);
-        if ((u32(ogf.data + cursor) & 0x80000000u) || length > ogf.size - cursor - 8)
+        if ((u32(ogf.data + cursor) & CFS_CompressMark) || length > ogf.size - cursor - 8)
         {
             error = "OGF skeleton has a truncated or compressed chunk";
             return false;
@@ -71,26 +84,25 @@ bool parse_skeleton_bones(LevelBytes ogf, SkeletonBones& result, std::string& er
         cursor += 8 + length;
     }
     LevelBytes names, ik, user_data;
-    if (!chunk(ogf, 13, names) || names.size < 4)
+    if (!chunk(ogf, OGF_S_BONE_NAMES, names) || names.size < 4)
     {
         error = "OGF skeleton has no valid bone-name chunk";
         return false;
     }
     const uint32_t count = u32(names.data);
-    if (!count || count > MaxVulkanSkeletonBones)
+    if (!count || count > MAX_VULKAN_SKELETON_BONES)
     {
         error = "OGF skeleton bone count is outside 1..256";
         return false;
     }
     SkeletonBones parsed;
     parsed.bones.resize(count);
-    std::vector<std::string> parents(count);
+    xr_vector<xr_string> parents(count);
     size_t offset = 4;
     for (uint32_t i = 0; i < count; ++i)
     {
         auto& bone = parsed.bones[i];
-        if (!string(names, offset, bone.name) || bone.name.empty() ||
-            !string(names, offset, parents[i]) || names.size - offset < bone.obb.size())
+        if (!string(names, offset, bone.name) || bone.name.empty() || !string(names, offset, parents[i]) || names.size - offset < bone.obb.size())
         {
             error = "OGF skeleton has a truncated bone name or OBB";
             return false;
@@ -121,8 +133,11 @@ bool parse_skeleton_bones(LevelBytes ogf, SkeletonBones& result, std::string& er
             parsed.root = static_cast<uint16_t>(i);
             continue;
         }
-        const auto parent = std::find_if(parsed.bones.begin(), parsed.bones.end(), [&](const auto& bone)
-        { return bone.name == parents[i]; });
+        const auto parent = std::find_if(parsed.bones.begin(), parsed.bones.end(),
+            [&](const auto& bone)
+            {
+                return bone.name == parents[i];
+            });
         if (parent == parsed.bones.end() || parent == parsed.bones.begin() + i)
         {
             error = "OGF skeleton has an invalid parent";
@@ -148,7 +163,7 @@ bool parse_skeleton_bones(LevelBytes ogf, SkeletonBones& result, std::string& er
         }
     }
 
-    if (chunk(ogf, 16, ik))
+    if (chunk(ogf, OGF_S_IKDATA, ik))
     {
         offset = 0;
         for (auto& bone : parsed.bones)
@@ -161,7 +176,7 @@ bool parse_skeleton_bones(LevelBytes ogf, SkeletonBones& result, std::string& er
             }
             const uint32_t version = u32(ik.data + offset);
             offset += 4;
-            std::string material;
+            xr_string material;
             if (version > 1 || !string(ik, offset, material))
             {
                 error = "OGF skeleton IK version or material is invalid";
@@ -184,10 +199,10 @@ bool parse_skeleton_bones(LevelBytes ogf, SkeletonBones& result, std::string& er
             return false;
         }
     }
-    if (chunk(ogf, 17, user_data))
+    if (chunk(ogf, OGF_S_USERDATA, user_data))
         parsed.user_data.assign(user_data.data, user_data.data + user_data.size);
     result = std::move(parsed);
     error.clear();
     return true;
 }
-}
+} // namespace xray::render::vulkan

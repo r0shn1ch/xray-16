@@ -11,18 +11,18 @@ public:
     bool should_report(uint32_t flags, uint32_t now_ms)
     {
         if (!flags) return false;
-        if (!reported_ || (flags & ~last_flags_) || uint32_t(now_ms - last_ms_) >= 5000u)
+        if (!m_reported || (flags & ~m_last_flags) || uint32_t(now_ms - m_last_ms) >= 5000u)
         {
-            reported_ = true;
-            last_flags_ = flags;
-            last_ms_ = now_ms;
+            m_reported = true;
+            m_last_flags = flags;
+            m_last_ms = now_ms;
             return true;
         }
         return false;
     }
-    void reset() { reported_ = false; last_flags_ = last_ms_ = 0; }
+    void reset() { m_reported = false; m_last_flags = m_last_ms = 0; }
 private:
-    bool reported_{};
-    uint32_t last_flags_{}, last_ms_{};
+    bool m_reported{};
+    uint32_t m_last_flags{}, m_last_ms{};
 };
 }

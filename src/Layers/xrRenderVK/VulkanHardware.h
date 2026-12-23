@@ -1,10 +1,12 @@
 #pragma once
 
+#include "xrCommon/xr_vector.h"
 #include <vulkan/vulkan.h>
 
+#include "MemoryBudget.h"
+#include "GBufferCounters.h"
 #include <cstdint>
-#include <string>
-#include <vector>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -19,6 +21,9 @@ struct HardwareDispatch
     PFN_vkGetPhysicalDeviceMemoryProperties get_memory_properties{};
     PFN_vkGetPhysicalDeviceFormatProperties get_format_properties{};
     PFN_vkGetPhysicalDeviceFeatures2KHR get_physical_features2{};
+    PFN_vkGetPhysicalDeviceMemoryProperties2KHR get_memory_properties2{};
+    PFN_vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR enumerate_counters{};
+    PFN_vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR counter_passes{};
 };
 
 // Advertised support only. Device extensions and features are enabled when a
@@ -61,12 +66,18 @@ struct PhysicalDevice
     bool create_render_pass2_extension{};
     bool depth_stencil_resolve_extension{};
     bool draw_indirect_count_extension{};
+    bool draw_indirect_count_core{};
     bool frame_generation_queues{};
     bool fsr_shader_float16{};
     bool fsr_shader_float16_extension{};
     bool fsr_subgroup_size_control{};
     bool fsr_subgroup_size_control_extension{};
     bool hdr_metadata{};
+    bool diagnostic_checkpoints{};
+    pcstr store_none_extension{};
+    PFN_vkGetPhysicalDeviceMemoryProperties2KHR query_budget{};
+    GBufferCounters gbuffer_counters{};
+    MemoryBudget memory_budget() const;
 };
 
 struct FrameGenerationQueues
@@ -81,39 +92,36 @@ struct DeviceDispatch
 {
     PFN_vkCreateDevice create_device{};
     PFN_vkGetDeviceProcAddr get_device_proc{};
+    bool enable_diagnostic_checkpoints{};
 };
 
 struct EnabledDeviceInfo
 {
-    std::vector<const char*> extensions;
+    xr_vector<pcstr> extensions;
     bool buffer_device_address{};
     bool descriptor_binding_uniform_buffer_update_after_bind{};
     bool timeline_semaphore{};
     bool synchronization2{};
+    bool store_none{};
+    bool performance_queries{};
+    PFN_vkCmdDrawIndexedIndirectCount draw_indexed_indirect_count{};
 };
 
-bool select_physical_device(VkInstance instance, VkSurfaceKHR surface,
-    const HardwareDispatch& vk, PhysicalDevice& selected, std::string& error);
-bool create_logical_device(const PhysicalDevice& physical_device, const DeviceDispatch& vk,
-    VkDevice& device, VkQueue& graphics_queue, std::string& error,
-    bool enable_ray_tracing = false, uint32_t instance_api_version = VK_API_VERSION_1_0,
-    bool enable_bindless_textures = false, EnabledDeviceInfo* enabled_info = nullptr,
-    VkQueue* compute_queue = nullptr, FrameGenerationQueues* frame_generation_queues = nullptr,
+bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const HardwareDispatch& vk, PhysicalDevice& selected, xr_string& error);
+bool create_logical_device(const PhysicalDevice& physical_device, const DeviceDispatch& vk, VkDevice& device, VkQueue& graphics_queue, xr_string& error,
+    bool enable_ray_tracing = false, uint32_t instance_api_version = VK_API_VERSION_1_0, bool enable_bindless_textures = false,
+    EnabledDeviceInfo* enabled_info = nullptr, VkQueue* compute_queue = nullptr, FrameGenerationQueues* frame_generation_queues = nullptr,
     VkQueue* transfer_queue = nullptr);
 // Requirements shared by the capability probe and gameplay device selection.
-bool supports_game_formats(VkPhysicalDevice device, PFN_vkGetPhysicalDeviceFormatProperties get,
-    const VkPhysicalDeviceProperties& properties, std::string& error);
-RayTracingAvailability probe_ray_tracing_availability(VkPhysicalDevice device,
-    const std::vector<VkExtensionProperties>& extensions, uint32_t api_version,
+bool supports_game_formats(VkPhysicalDevice device, PFN_vkGetPhysicalDeviceFormatProperties get, const VkPhysicalDeviceProperties& properties,
+    xr_string& error);
+RayTracingAvailability probe_ray_tracing_availability(VkPhysicalDevice device, const xr_vector<VkExtensionProperties>& extensions, uint32_t api_version,
     PFN_vkGetPhysicalDeviceFeatures2KHR get_features2);
-bool probe_bindless_texture_availability(VkPhysicalDevice device,
-    const std::vector<VkExtensionProperties>& extensions, uint32_t api_version,
+bool probe_bindless_texture_availability(VkPhysicalDevice device, const xr_vector<VkExtensionProperties>& extensions, uint32_t api_version,
     PFN_vkGetPhysicalDeviceFeatures2KHR get_features2);
 // Upper bound for material slots in the current ray-query pipeline; zero
 // means required buffer or acceleration-structure descriptors are unavailable.
-uint32_t ray_query_texture_capacity(const VkPhysicalDeviceProperties& properties,
-    const VkPhysicalDeviceDescriptorIndexingProperties& indexing,
+uint32_t ray_query_texture_capacity(const VkPhysicalDeviceProperties& properties, const VkPhysicalDeviceDescriptorIndexingProperties& indexing,
     const VkPhysicalDeviceAccelerationStructurePropertiesKHR& acceleration);
-uint32_t visibility_texture_capacity(const VkPhysicalDeviceProperties& properties,
-    const VkPhysicalDeviceDescriptorIndexingProperties& indexing);
-}
+uint32_t visibility_texture_capacity(const VkPhysicalDeviceProperties& properties, const VkPhysicalDeviceDescriptorIndexingProperties& indexing);
+} // namespace xray::render::vulkan

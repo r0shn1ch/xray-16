@@ -68,6 +68,7 @@ void CALifeSpawnRegistry::load(IReader& file_stream, LPCSTR game_name)
 
     VERIFY(!m_file);
     m_file = FS.r_open(file_name);
+    R_ASSERT3(m_file, "Cannot open spawn file", file_name);
     load(*m_file, &guid);
 
     chunk0->close();
@@ -82,6 +83,7 @@ void CALifeSpawnRegistry::load(LPCSTR spawn_name)
 
     VERIFY(!m_file);
     m_file = FS.r_open(file_name);
+    R_ASSERT3(m_file, "Cannot open spawn file", file_name);
     load(*m_file);
 }
 

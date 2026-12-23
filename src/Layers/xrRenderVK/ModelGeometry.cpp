@@ -1,5 +1,11 @@
+#include "Common/Common.hpp"
+#include "xrCommon/xr_to_string.h"
+#include "xrCore/xrCore.h"
+#include "xrCore/FMesh.hpp"
+#include "xrCore/FS.h"
 #include "ModelGeometry.h"
 #include "SkeletonBones.h"
+#include "xrCommon/xr_vector.h"
 
 #include <cmath>
 #include <cstring>
@@ -8,15 +14,18 @@ namespace xray::render::vulkan
 {
 namespace
 {
-constexpr uint32_t vertices_id = 3, indices_id = 4, sliding_id = 6;
-constexpr size_t max_vertices = 4'000'000, max_indices = 12'000'000;
+constexpr size_t MAX_VERTICES = 4'000'000, MAX_INDICES = 12'000'000;
 
-uint16_t u16(const uint8_t* p) { return uint16_t(p[0]) | (uint16_t(p[1]) << 8); }
+uint16_t u16(const uint8_t* p)
+{
+    return uint16_t(p[0]) | (uint16_t(p[1]) << 8);
+}
+
 uint32_t u32(const uint8_t* p)
 {
-    return uint32_t(p[0]) | (uint32_t(p[1]) << 8) |
-        (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+    return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
 }
+
 float f32(const uint8_t* p)
 {
     const uint32_t bits = u32(p);
@@ -25,19 +34,21 @@ float f32(const uint8_t* p)
     return value;
 }
 
-bool find_chunk(const std::vector<uint8_t>& source, uint32_t wanted, LevelBytes& chunk)
+bool find_chunk(const xr_vector<uint8_t>& source, uint32_t wanted, LevelBytes& chunk)
 {
     size_t offset = 0;
     while (offset < source.size())
     {
-        if (source.size() - offset < 8) return false;
+        if (source.size() - offset < 8)
+            return false;
         const uint32_t id = u32(source.data() + offset);
         const uint32_t size = u32(source.data() + offset + 4);
         offset += 8;
-        if (size > source.size() - offset || id & 0x80000000u) return false;
+        if (size > source.size() - offset || id & CFS_CompressMark)
+            return false;
         if (id == wanted)
         {
-            chunk = {source.data() + offset, size};
+            chunk = { source.data() + offset, size };
             return true;
         }
         offset += size;
@@ -45,7 +56,7 @@ bool find_chunk(const std::vector<uint8_t>& source, uint32_t wanted, LevelBytes&
     return false;
 }
 
-bool vertex(const uint8_t* p, unsigned links, ModelVertex& out, std::string& error)
+bool vertex(const uint8_t* p, unsigned links, ModelVertex& out, xr_string& error)
 {
     // Serialized layouts from xrCore/Animation/Bone.hpp, packed to 2 bytes.
     const size_t base = links == 1 ? 0 : links * 2;
@@ -57,7 +68,7 @@ bool vertex(const uint8_t* p, unsigned links, ModelVertex& out, std::string& err
         out.bitangent[i] = f32(p + base + 36 + i * 4);
         if (!std::isfinite(out.position[i]) || !std::isfinite(out.normal[i]))
         {
-            error = "non-finite position/normal axis=" + std::to_string(i);
+            error = "non-finite position/normal axis=" + xr_to_string(i);
             return false;
         }
     }
@@ -71,24 +82,31 @@ bool vertex(const uint8_t* p, unsigned links, ModelVertex& out, std::string& err
         tangent_length += out.tangent[i] * out.tangent[i];
         bitangent_length += out.bitangent[i] * out.bitangent[i];
     }
-    if (!std::isfinite(tangent_length) || !std::isfinite(bitangent_length) ||
-        tangent_length <= 1e-12f || bitangent_length <= 1e-12f)
-        for (unsigned i = 0; i < 3; ++i) out.tangent[i] = out.bitangent[i] = 0.f;
+    if (!std::isfinite(tangent_length) || !std::isfinite(bitangent_length) || tangent_length <= 1e-12f || bitangent_length <= 1e-12f)
+        for (unsigned i = 0; i < 3; ++i)
+            out.tangent[i] = out.bitangent[i] = 0.f;
     if (links == 1)
     {
-        out.uv[0] = f32(p + 48); out.uv[1] = f32(p + 52);
+        out.uv[0] = f32(p + 48);
+        out.uv[1] = f32(p + 52);
         const uint32_t bone = u32(p + 56);
-        if (bone > UINT16_MAX) { error = "bone ID exceeds uint16: " + std::to_string(bone); return false; }
+        if (bone > UINT16_MAX)
+        {
+            error = "bone ID exceeds uint16: " + xr_to_string(bone);
+            return false;
+        }
         out.bones[0] = static_cast<uint16_t>(bone);
     }
     else
     {
-        for (unsigned i = 0; i < links; ++i) out.bones[i] = u16(p + i * 2);
+        for (unsigned i = 0; i < links; ++i)
+            out.bones[i] = u16(p + i * 2);
         const size_t weight_offset = base + 48;
         if (links == 2)
         {
             const float second = f32(p + weight_offset);
-            out.weights[0] = 1 - second; out.weights[1] = second;
+            out.weights[0] = 1 - second;
+            out.weights[1] = second;
         }
         else
         {
@@ -101,49 +119,69 @@ bool vertex(const uint8_t* p, unsigned links, ModelVertex& out, std::string& err
             out.weights[links - 1] = remainder;
         }
         const size_t uv_offset = weight_offset + (links - 1) * 4;
-        out.uv[0] = f32(p + uv_offset); out.uv[1] = f32(p + uv_offset + 4);
+        out.uv[0] = f32(p + uv_offset);
+        out.uv[1] = f32(p + uv_offset + 4);
     }
     if (!std::isfinite(out.uv[0]) || !std::isfinite(out.uv[1]))
-    { error = "non-finite texture coordinates"; return false; }
+    {
+        error = "non-finite texture coordinates";
+        return false;
+    }
+    bool repair = false;
     for (unsigned i = 0; i < links; ++i)
-        if (!std::isfinite(out.weights[i]) || out.weights[i] < -0.0001f ||
-            out.weights[i] > 1.0001f)
+    {
+        if (!std::isfinite(out.weights[i]) || out.weights[i] < -0.0001f || out.weights[i] > 1.0001f)
         {
-            error = "invalid skin weight influence=" + std::to_string(i) +
-                " value=" + std::to_string(out.weights[i]);
+            error = "invalid skin weight influence=" + xr_to_string(i) + " value=" + xr_string(std::to_string(out.weights[i]));
             return false;
         }
+        repair |= out.weights[i] < 0.f;
+    }
+    // Rounded OGF weights may leave a tiny negative residual. Share the
+    // same valid pose between raster skinning and ray geometry.
+    if (repair)
+    {
+        float sum = 0.f;
+        for (unsigned i = 0; i < links; ++i)
+        {
+            if (out.weights[i] < 0.f)
+                out.weights[i] = 0.f;
+            sum += out.weights[i];
+        }
+        for (unsigned i = 0; i < links; ++i)
+            out.weights[i] /= sum;
+    }
     return true;
 }
 
-bool mesh(const VisualRecord& source, ModelGeometry& out, std::string& error)
+bool mesh(const VisualRecord& source, ModelGeometry& out, xr_string& error)
 {
     LevelBytes vertices, indices;
-    if (!find_chunk(source.source, vertices_id, vertices) ||
-        !find_chunk(source.source, indices_id, indices) ||
-        vertices.size < 8 || indices.size < 4)
+    if (!find_chunk(source.source, OGF_VERTICES, vertices) || !find_chunk(source.source, OGF_INDICES, indices) || vertices.size < 8 || indices.size < 4)
     {
         error = "OGF model mesh has no embedded vertices or indices";
         return false;
     }
     const uint32_t format = u32(vertices.data), count = u32(vertices.data + 4);
     const uint32_t index_count = u32(indices.data);
-    if (!count || count > max_vertices || !index_count || index_count > max_indices ||
-        index_count % 3 || size_t(index_count) * 2 != indices.size - 4)
+    if (!count || count > MAX_VERTICES || !index_count || index_count > MAX_INDICES || index_count % 3 || size_t(index_count) * 2 != indices.size - 4)
     {
         error = "OGF mesh dimensions or triangle indices are invalid";
         return false;
     }
     unsigned links = 0;
-    if (format == 1 || format == 0x12071980u) links = 1;
-    else if (format == 2 || format == 0x240e3300u) links = 2;
-    else if (format == 3 || format == 0x481c6600u) links = 3;
-    else if (format == 4 || format == 0x5a238f80u) links = 4;
-    const bool plain = source.type == 0 || source.type == 2;
+    if (format == 1 || format == OGF_VERTEXFORMAT_FVF_1L)
+        links = 1;
+    else if (format == 2 || format == OGF_VERTEXFORMAT_FVF_2L)
+        links = 2;
+    else if (format == 3 || format == OGF_VERTEXFORMAT_FVF_3L)
+        links = 3;
+    else if (format == 4 || format == OGF_VERTEXFORMAT_FVF_4L)
+        links = 4;
+    const bool plain = source.type == MT_NORMAL || source.type == MT_PROGRESSIVE;
     if (plain ? format != 0x112u : !links)
     {
-        error = "unsupported OGF mesh vertex encoding=" + std::to_string(format) +
-            " type=" + std::to_string(source.type);
+        error = "unsupported OGF mesh vertex encoding=" + xr_to_string(format) + " type=" + xr_to_string(source.type);
         return false;
     }
     out.skin_weights = static_cast<uint8_t>(links);
@@ -187,8 +225,7 @@ bool mesh(const VisualRecord& source, ModelGeometry& out, std::string& error)
         }
         else if (!vertex(vertices.data + 8 + i * stride, links, out.vertices[i], error))
         {
-            error = "OGF skinned vertex=" + std::to_string(i) + " format=" +
-                std::to_string(format) + " / " + error;
+            error = "OGF skinned vertex=" + xr_to_string(i) + " format=" + xr_to_string(format) + " / " + error;
             return false;
         }
     out.indices.reserve(index_count);
@@ -202,29 +239,37 @@ bool mesh(const VisualRecord& source, ModelGeometry& out, std::string& error)
         }
         out.indices.push_back(index);
     }
-    if (source.type == 2 || source.type == 4)
+    if (source.type == MT_PROGRESSIVE || source.type == MT_SKELETON_GEOMDEF_PM)
     {
         LevelBytes windows;
-        if (!find_chunk(source.source, sliding_id, windows))
-        { error = "progressive OGF mesh has no sliding window"; return false; }
-        if (!decode_slide_windows(windows.data, windows.size, out.indices,
-                out.vertices.size(), out.windows, error)) return false;
+        if (!find_chunk(source.source, OGF_SWIDATA, windows))
+        {
+            error = "progressive OGF mesh has no sliding window";
+            return false;
+        }
+        if (!decode_slide_windows(windows.data, windows.size, out.indices, out.vertices.size(), out.windows, error))
+            return false;
     }
     return true;
 }
 
-bool decode(const VisualRecord& source, ModelGeometry& out, std::string& error, unsigned depth)
+bool decode(const VisualRecord& source, ModelGeometry& out, xr_string& error, unsigned depth)
 {
-    if (depth > 32) { error = "OGF model hierarchy is too deep"; return false; }
+    if (depth > 32)
+    {
+        error = "OGF model hierarchy is too deep";
+        return false;
+    }
     out.type = source.type;
     out.shader = source.shader;
     out.texture = source.texture;
     out.mode = SurfaceMode::Unresolved;
-    if (source.type == 0 || source.type == 2 || source.type == 4 || source.type == 5)
+    if (source.type == MT_NORMAL || source.type == MT_PROGRESSIVE || source.type == MT_SKELETON_GEOMDEF_PM || source.type == MT_SKELETON_GEOMDEF_ST)
     {
-        if (!mesh(source, out, error)) return false;
+        if (!mesh(source, out, error))
+            return false;
     }
-    else if (source.type != 1 && source.type != 3 && source.type != 10)
+    else if (source.type != MT_HIERRARHY && source.type != MT_SKELETON_ANIM && source.type != MT_SKELETON_RIGID)
     {
         error = "OGF model type has no Vulkan geometry decoder";
         return false;
@@ -235,30 +280,30 @@ bool decode(const VisualRecord& source, ModelGeometry& out, std::string& error, 
         return false;
     }
     out.children.reserve(source.embedded_children.size());
-    for (const auto &child : source.embedded_children)
+    for (const auto& child : source.embedded_children)
     {
         out.children.emplace_back();
         if (!decode(child, out.children.back(), error, depth + 1))
         {
-            error = "child id=" + std::to_string(out.children.size() - 1) + " type=" + std::to_string(child.type) + " / " + error;
+            error = "child id=" + xr_to_string(out.children.size() - 1) + " type=" + xr_to_string(child.type) + " / " + error;
             return false;
         }
     }
-    if ((source.type == 3 || source.type == 10) && out.children.empty())
+    if ((source.type == MT_SKELETON_ANIM || source.type == MT_SKELETON_RIGID) && out.children.empty())
     {
         error = "OGF skeleton has no child geometry";
         return false;
     }
     return true;
 }
-}
+} // namespace
 
-bool decode_model_geometry(const VisualRecord &source, ModelGeometry &result, std::string &error)
+bool decode_model_geometry(const VisualRecord& source, ModelGeometry& result, xr_string& error)
 {
     ModelGeometry prepared;
     if (!decode(source, prepared, error, 0))
     {
-        error = "OGF type=" + std::to_string(source.type) + " shader_id=" + std::to_string(source.shader_id) + " decode: " + error;
+        error = "OGF type=" + xr_to_string(source.type) + " shader_id=" + xr_to_string(source.shader_id) + " decode: " + error;
         return false;
     }
     result = std::move(prepared);
@@ -266,25 +311,29 @@ bool decode_model_geometry(const VisualRecord &source, ModelGeometry &result, st
     return true;
 }
 
-bool skin_model_mesh(const ModelGeometry& source, const float* matrices,
-    size_t bone_count, std::vector<LevelVertex>& result, std::string& error)
+bool skin_model_mesh(const ModelGeometry& source, const float* matrices, size_t bone_count, xr_vector<LevelVertex>& result, xr_string& error)
 {
-    if ((source.type != 4 && source.type != 5) || source.vertices.empty() ||
-        !matrices || !bone_count || bone_count > MaxVulkanSkeletonBones)
+    if ((source.type != MT_SKELETON_GEOMDEF_PM && source.type != MT_SKELETON_GEOMDEF_ST) ||
+        source.vertices.empty() ||
+        !matrices ||
+        !bone_count ||
+        bone_count > MAX_VULKAN_SKELETON_BONES)
     {
         error = "skinned model needs vertices and a valid bone pose";
         return false;
     }
-    std::vector<LevelVertex> prepared(source.vertices.size());
+    xr_vector<LevelVertex> prepared(source.vertices.size());
     for (size_t i = 0; i < source.vertices.size(); ++i)
     {
         const ModelVertex& from = source.vertices[i];
         LevelVertex& to = prepared[i];
-        to.uv[0] = from.uv[0]; to.uv[1] = from.uv[1];
+        to.uv[0] = from.uv[0];
+        to.uv[1] = from.uv[1];
         for (unsigned influence = 0; influence < 4; ++influence)
         {
             const float weight = from.weights[influence];
-            if (weight == 0) continue;
+            if (weight == 0)
+                continue;
             if (!std::isfinite(weight) || weight < 0 || from.bones[influence] >= bone_count)
             {
                 error = "skinned model references an invalid bone or weight";
@@ -293,10 +342,8 @@ bool skin_model_mesh(const ModelGeometry& source, const float* matrices,
             const float* m = matrices + size_t(from.bones[influence]) * 16;
             for (unsigned axis = 0; axis < 3; ++axis)
             {
-                const float p = m[axis] * from.position[0] +
-                    m[4 + axis] * from.position[1] + m[8 + axis] * from.position[2] + m[12 + axis];
-                const float n = m[axis] * from.normal[0] +
-                    m[4 + axis] * from.normal[1] + m[8 + axis] * from.normal[2];
+                const float p = m[axis] * from.position[0] + m[4 + axis] * from.position[1] + m[8 + axis] * from.position[2] + m[12 + axis];
+                const float n = m[axis] * from.normal[0] + m[4 + axis] * from.normal[1] + m[8 + axis] * from.normal[2];
                 if (!std::isfinite(p) || !std::isfinite(n))
                 {
                     error = "skinned model pose contains nonfinite coordinates";
@@ -311,4 +358,4 @@ bool skin_model_mesh(const ModelGeometry& source, const float* matrices,
     error.clear();
     return true;
 }
-}
+} // namespace xray::render::vulkan

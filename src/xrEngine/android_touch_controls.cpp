@@ -2,20 +2,22 @@
 
 #if defined(XR_PLATFORM_ANDROID)
 
-#include "android_touch_controls.h"
+#    include "android_touch_controls.h"
 
-#include <SDL.h>
-#include <jni.h>
+#    include <SDL.h>
+#    include <jni.h>
 
-#include <algorithm>
-#include <atomic>
-#include <cmath>
+#    include <algorithm>
+#    include <atomic>
+#    include <cmath>
 
 namespace
 {
-constexpr int TouchControlCount = 9;
-std::atomic<std::uint32_t> g_touchControls{};
-std::atomic<std::uint32_t> g_touchPresses{};
+// Keep held buttons and pending down edges in one atomic snapshot.
+static_assert(AndroidTouchControlCount <= 32);
+constexpr unsigned PressShift = 32;
+constexpr std::uint64_t HeldMask = (std::uint64_t(1) << AndroidTouchControlCount) - 1;
+std::atomic<std::uint64_t> g_touchControls{};
 
 Uint32 touch_window_id()
 {
@@ -39,38 +41,29 @@ void push_touch_mouse_button(bool pressed)
     SDL_GetMouseState(&event.button.x, &event.button.y);
     SDL_PushEvent(&event);
 }
+} // namespace
+
+AndroidTouchState ConsumeAndroidTouchState() noexcept
+{
+    const auto state = g_touchControls.fetch_and(HeldMask, std::memory_order_acq_rel);
+    return { static_cast<u32>(state & HeldMask), static_cast<u32>(state >> PressShift) };
 }
 
-std::uint32_t AndroidTouchControlMask() noexcept
+extern "C" JNIEXPORT void JNICALL Java_org_openxray_app_XRayActivity_nativeSetTouchControl(JNIEnv*, jclass, jint control, jboolean pressed)
 {
-    return g_touchControls.load(std::memory_order_acquire);
-}
-
-std::uint32_t AndroidTouchPressMask() noexcept
-{
-    return g_touchPresses.exchange(0, std::memory_order_acq_rel);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_org_openxray_app_XRayActivity_nativeSetTouchControl(
-    JNIEnv*, jclass, jint control, jboolean pressed)
-{
-    if (control < 0 || control >= TouchControlCount)
+    if (control < 0 || static_cast<unsigned>(control) >= AndroidTouchControlCount)
         return;
 
-    const std::uint32_t bit = std::uint32_t(1) << control;
+    const std::uint64_t bit = std::uint64_t(1) << control;
     if (pressed)
     {
-        g_touchPresses.fetch_or(bit, std::memory_order_release);
-        g_touchControls.fetch_or(bit, std::memory_order_release);
+        g_touchControls.fetch_or(bit | (bit << PressShift), std::memory_order_release);
     }
     else
         g_touchControls.fetch_and(~bit, std::memory_order_release);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_org_openxray_app_XRayActivity_nativeMoveTouchMouse(
-    JNIEnv*, jclass, jfloat deltaX, jfloat deltaY)
+extern "C" JNIEXPORT void JNICALL Java_org_openxray_app_XRayActivity_nativeMoveTouchMouse(JNIEnv*, jclass, jfloat deltaX, jfloat deltaY)
 {
     SDL_Event event{};
     event.type = SDL_MOUSEMOTION;
@@ -89,16 +82,12 @@ Java_org_openxray_app_XRayActivity_nativeMoveTouchMouse(
     SDL_PushEvent(&event);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_org_openxray_app_XRayActivity_nativeClickTouchMouse(
-    JNIEnv*, jclass, jboolean pressed)
+extern "C" JNIEXPORT void JNICALL Java_org_openxray_app_XRayActivity_nativeClickTouchMouse(JNIEnv*, jclass, jboolean pressed)
 {
     push_touch_mouse_button(pressed == JNI_TRUE);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_org_openxray_app_XRayActivity_nativeClickTouchMouseAt(
-    JNIEnv*, jclass, jfloat x, jfloat y, jint viewWidth, jint viewHeight)
+extern "C" JNIEXPORT void JNICALL Java_org_openxray_app_XRayActivity_nativeClickTouchMouseAt(JNIEnv*, jclass, jfloat x, jfloat y, jint viewWidth, jint viewHeight)
 {
     if (viewWidth <= 0 || viewHeight <= 0)
         return;

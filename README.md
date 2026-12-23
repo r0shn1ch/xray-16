@@ -27,16 +27,16 @@ Legends of the Zone/Enhanced Edition is not supported and won't ever be likely. 
 
 ## Experimental Android port in this fork
 
-This fork has an experimental Android launcher and engine port. It is not an
-upstream OpenXRay release target, and the repository's CI does not produce an
-Android APK. Build it locally using [the Android build guide](android/README.md).
+This fork maintains an experimental Android launcher and engine port. The
+`dev` nightly workflow packages ARM64 and ARMv7 separately. For local builds,
+see the [Android build guide](android/README.md).
 
 | Item | Current state |
 |---|---|
 | Game profile | Call of Pripyat is the intended target; SoC/CS launcher entries only pass the existing command-line flags |
-| Android | API 26 or newer |
-| CPU ABI | `armeabi-v7a` only; the device OS must support 32-bit applications |
-| Gameplay renderer | OpenGL ES 3.1, with at least four draw buffers and four color attachments |
+| Android | API 24 or newer |
+| CPU ABI | `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64` |
+| Gameplay renderer | Vulkan or OpenGL ES 3.1 |
 | Vulkan | Separate gameplay module with device selection and required-shader checks |
 | Game data | Not included; use a legally obtained PC installation in shared storage |
 
@@ -100,6 +100,50 @@ Take a look at our [Issues](https://github.com/openxray/xray-16/issues) page:
 Make sure to visit our [wiki](https://github.com/OpenXRay/xray-16/wiki):
 * [Build instructions for Windows](https://github.com/OpenXRay/xray-16/wiki/[EN]-How-to-build-and-setup-on-Windows).
 * [Build instructions for Linux and other platforms](https://github.com/OpenXRay/xray-16/wiki/%5BEN%5D-How-to-build-and-setup-on-Linux-and-MacOS).
+
+For the Vulkan release build, use `python tools/build-release.py windows` on
+Windows with Visual Studio's MSVC v143 x64 and Clang tools, CMake, Git and
+Python. The script restores the native dependencies and writes the executable,
+DLLs and engine assets to `build/windows/`. Launch `xr_3da.exe` with the game
+installation as its working directory. Use `-cop -renderer-vulkan` for Call of
+Pripyat.
+
+The Windows Vulkan nightly is `OpenXRay.Release.Master.Gold.64-bit.zip`.
+Extract it to the game directory and run `bin/xr_3da.exe`. The CMake build
+keeps engine assets in `bin/gamedata` so they do not overwrite loose mods.
+Other Windows configurations use the Visual Studio solution.
+
+Vulkan uses Deferred shading by default. On Android, choose **Deferred** or
+**Forward+** under **Vulkan optimizations → Rendering mode** in the launcher.
+The game console also accepts `r_vk_forward_plus 1` for Forward+ and
+`r_vk_forward_plus 0` for Deferred.
+Changing the mode rebuilds the render targets.
+
+`python tools/build-release.py android` packages a universal ARM64 and ARMv7 release APK in
+`build/`. Use `--android-abi arm64`, `armv7`, `x86` or `x86_64` for one ABI. On Windows, Git Bash and matching MinGW host compilers are
+required for the Android build. Use `python tools/build-release.py windows android
+--dependencies download` to build both releases and download missing
+dependencies. See the [Android build instructions](android/README.md) for SDK and
+host tools.
+
+On Linux with the development libraries installed, run
+`python3 tools/build-release.py linux` for a native ReleaseMasterGold build.
+The executable is under `bin/x86_64/ReleaseMasterGold/` on x86-64.
+
+After a full build, use `python tools/build-release.py windows --code-only`
+or substitute `linux` or `android` for the target. This builds the existing
+CMake target without staging assets, installing dependencies or packaging
+an APK. Run a full build after changing dependencies or build options and
+before distributing a release.
+
+Use `--dependencies installed` to use only prepared dependencies. Clone with
+`--recurse-submodules` first. Use `--renderer-sources <directory>` for each parent
+directory containing the prepared `xray_*-src` trees, such as a prior CMake
+`_deps` directory. For Windows, set `VCPKG_ROOT` and use
+`--windows-deps-root <directory>` to select the installed vcpkg packages. For
+Android, set `ANDROID_SDK_ROOT`, `ANDROID_DEPS_PREFIX_ARM64`, `SDL2_ANDROID_HOME`,
+`XRAY_SLANG_ROOT_ARM64` and `GRADLE_BIN`. The Android build uses Gradle's local
+cache in this mode.
 
 The `dev` branch is the default and base branch for the project. It is used for development, and all pull requests should go there. But be aware that this branch sometimes may be broken, and we can only rarely do force pushes to this branch.
 

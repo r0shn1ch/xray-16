@@ -26,7 +26,7 @@ public final class UpdateInstallReceiver extends BroadcastReceiver {
         if (status != PackageInstaller.STATUS_SUCCESS) {
             String detail = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
             Log.e(TAG, "Update installation failed: " + detail);
-            Toast.makeText(context, "Не удалось установить обновление: " + detail,
+            Toast.makeText(context, LauncherActivity.localizedContext(context).getString(R.string.update_install_failed) + detail,
                     Toast.LENGTH_LONG).show();
         }
     }

@@ -1,42 +1,41 @@
 #pragma once
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
+#include "xrCommon/xr_smart_pointers.h"
+#include <optional>
+#include <memory>
+#include "FrameKernel.h"
 
 #include "BufferResource.h"
 #include "FrameContext.h"
 
 #include <array>
 #include <cstdint>
-#include <string>
-#include <vector>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
-struct ClusterCullGroup
-{
-    float bounds[4]{};
-    float error{};
-    float padding[3]{};
-};
-static_assert(sizeof(ClusterCullGroup) == 32);
-
 struct ClusterCullRecord
 {
     float bounds[4]{};
-    int32_t refined_group{-1};
-    int32_t owner_group{-1};
+    uint32_t index_base{};
+    int32_t vertex_offset{};
     uint32_t first_index{};
     uint32_t index_count{};
 };
+
 static_assert(sizeof(ClusterCullRecord) == 32);
 
 struct ClusterCullSpan
 {
-    uint32_t group_first{};
-    uint32_t group_count{};
     uint32_t cluster_first{};
     uint32_t cluster_count{};
     uint32_t command_first{};
-    uint32_t first_index{};
-    int32_t vertex_offset{};
+    uint32_t material_id{};
+    bool opaque{};
+    VkDeviceSize compact_offset{ VK_WHOLE_SIZE };
+    mutable bool prefer_compact{ true };
+    mutable std::array<bool, FrameContext::FRAMES_IN_FLIGHT> compact_active{};
 };
 
 // Generates camera and sun draw arguments on the GPU. Input ranges are packed
@@ -45,88 +44,146 @@ class ClusterVisibility
 {
 public:
     ClusterVisibility() = default;
-    ~ClusterVisibility() { destroy(); }
+
+    ~ClusterVisibility()
+    {
+        destroy();
+    }
+
     ClusterVisibility(const ClusterVisibility&) = delete;
     ClusterVisibility& operator=(const ClusterVisibility&) = delete;
     ClusterVisibility(ClusterVisibility&& other) noexcept;
     ClusterVisibility& operator=(ClusterVisibility&& other) noexcept;
 
-    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkPipelineCache cache,
-        const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& buffers,
-        const std::vector<ClusterCullGroup>& groups, const std::vector<ClusterCullRecord>& clusters,
-        const std::vector<ClusterCullSpan>& spans, uint32_t command_count,
-        VkDeviceSize max_storage_buffer_range, std::string& error);
-    bool record(const FrameRecordingContext& frame, const float (&camera_mvp)[16],
-        const float (&sun_mvp)[16], const float (&camera)[3], float fov_degrees, uint32_t shadow_height,
-        std::string& error, const float* previous_mvp = nullptr,
-        VkImage previous_hiz_image = VK_NULL_HANDLE, VkImageView previous_hiz = VK_NULL_HANDLE,
-        VkSampler hiz_sampler = VK_NULL_HANDLE, const FrameImageSharing* previous_hiz_sharing = nullptr,
-        uint32_t previous_hiz_levels = 0, bool hiz_valid = false) const;
+    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkPipelineCache cache, const VkPhysicalDeviceMemoryProperties& memory,
+        const BufferResourceDispatch& buffers, const xr_vector<ClusterCullRecord>& clusters, const xr_vector<ClusterCullSpan>& spans, uint32_t command_count,
+        VkDeviceSize max_storage_buffer_range, xr_string& error, uint32_t count_limit = 0, nvrhi::IDevice* rhi = nullptr);
+    bool record(const FrameRecordingContext& frame, const float (&camera_mvp)[16], const float (*sun_mvp)[16], xr_string& error,
+        const float* previous_mvp = nullptr, VkImage previous_hiz_image = VK_NULL_HANDLE, VkImageView previous_hiz = VK_NULL_HANDLE,
+        VkSampler hiz_sampler = VK_NULL_HANDLE, const FrameImageSharing* previous_hiz_sharing = nullptr, uint32_t previous_hiz_levels = 0,
+        bool hiz_valid = false) const;
+
     // Rebuilds the shadow command segment for a local light or virtual page.
     // Call outside the shadow render pass before its indirect draw.
-    bool record_shadow_view(const FrameRecordingContext& frame, const float (&shadow_mvp)[16],
-        const float (&camera)[3], float fov_degrees, std::string& error) const;
+    struct MaterialStats
+    {
+        uint32_t material{}, selected{}, total{};
+
+        float empty_percent() const
+        {
+            return total ? 100.f * (total - selected) / total : 0.f;
+        }
+    };
+
+    void sample_camera_commands(const FrameRecordingContext& frame, uint32_t serial) const;
+    // The caller has waited for this frame slot before recording its next use.
+    xr_vector<MaterialStats> consume_camera_sample(uint32_t slot, uint32_t& serial, bool report = true, bool tune = false,
+        xr_vector<uint8_t>* selected_commands = nullptr) const;
+
+    bool needs_policy_sample() const
+    {
+        return !m_compact_spans.empty() && !m_policy_sampled;
+    }
+
+    bool has_packets() const
+    {
+        return !m_compact_spans.empty();
+    }
+
+    static bool prefer_compact(uint32_t total, uint32_t selected, uint32_t limit);
+    bool record_shadow_view(const FrameRecordingContext& frame, const float (&shadow_mvp)[16], xr_string& error) const;
+
     VkBuffer command_buffer(uint32_t frame_index) const
-    { return frame_index < commands_.size() ? commands_[frame_index].handle() : VK_NULL_HANDLE; }
+    {
+        return frame_index < m_commands.size() ? m_commands[frame_index].handle() : VK_NULL_HANDLE;
+    }
+
     VkDescriptorBufferInfo camera_commands(uint32_t frame_index) const
-    { return {command_buffer(frame_index), 0, VkDeviceSize(command_count_) * sizeof(VkDrawIndexedIndirectCommand)}; }
+    {
+        return { command_buffer(frame_index), 0, VkDeviceSize(m_command_count) * sizeof(VkDrawIndexedIndirectCommand) };
+    }
+
     VkDeviceSize command_offset(uint32_t view, uint32_t command) const
-    { return (VkDeviceSize(view) * command_count_ + command) * sizeof(VkDrawIndexedIndirectCommand); }
-    bool ready() const { return pipeline_ != VK_NULL_HANDLE; }
+    {
+        return (VkDeviceSize(view) * m_command_count + command) * sizeof(VkDrawIndexedIndirectCommand);
+    }
+
+    // Each batch stores a count, a tightly packed indirect command array and
+    // a parallel source ID array. Both arrays have the batch capacity, even
+    // when culling reduces the number of commands generated by the shader.
+    static constexpr uint32_t MAX_BATCH = 65535u * 64u;
+    static constexpr VkDeviceSize COMPACT_STRIDE = sizeof(VkDrawIndexedIndirectCommand);
+    static constexpr VkDeviceSize COMPACT_ENTRY_BYTES = COMPACT_STRIDE + sizeof(uint32_t);
+    VkDeviceSize compact_offset(uint32_t slot, uint32_t first) const;
+
+    uint32_t shadow_capacity(uint32_t frame) const
+    {
+        if (frame >= m_commands.size() || !m_command_count || !m_commands[frame].size())
+            return 0;
+        return m_shadow_views[frame];
+    }
+
+    bool ready() const
+    {
+        return m_kernel && m_kernel->pipeline;
+    }
+
     uint64_t bytes() const
     {
-        uint64_t result = groups_.size() + clusters_.size();
-        for (const BufferResource& output : commands_) result += output.size();
+        uint64_t result = m_clusters.size();
+        for (const BufferResource& output : m_commands)
+            result += output.size();
         return result;
     }
+
     void destroy();
 
 private:
     struct PushConstants
     {
         float mvp[16]{};
-        float camera_projection_scale[4]{};
         uint32_t ranges[4]{};
         uint32_t draw[4]{};
-        uint32_t quality[4]{};
     };
-    static_assert(sizeof(PushConstants) == 128);
-    bool record_view(VkCommandBuffer command, VkDescriptorSet set, const float (&mvp)[16],
-        const float (&camera)[3], float projection_scale, uint32_t output_view,
-        std::string& error, VkExtent2D hiz_source_extent = {}) const;
 
-    VkDevice device_{};
-    BufferResource groups_, clusters_;
-    std::array<BufferResource, FrameContext::FramesInFlight> commands_;
-    mutable std::array<BufferResource, FrameContext::FramesInFlight> previous_mvp_;
-    VkDescriptorSetLayout set_layout_{};
-    VkDescriptorPool pool_{};
-    VkPipelineLayout layout_{};
-    VkPipeline pipeline_{};
-    PFN_vkDestroyDescriptorSetLayout destroy_set_layout_{};
-    PFN_vkDestroyDescriptorPool destroy_pool_{};
-    PFN_vkDestroyPipelineLayout destroy_layout_{};
-    PFN_vkDestroyPipeline destroy_pipeline_{};
-    PFN_vkDestroySampler destroy_sampler_{};
-    PFN_vkDestroyImage destroy_image_{};
-    PFN_vkFreeMemory free_memory_{};
-    PFN_vkDestroyImageView destroy_image_view_{};
-    PFN_vkCmdClearColorImage clear_color_image_{};
-    PFN_vkCmdBindPipeline bind_pipeline_{};
-    PFN_vkCmdBindDescriptorSets bind_sets_{};
-    PFN_vkUpdateDescriptorSets update_sets_{};
-    PFN_vkCmdPushConstants push_constants_{};
-    PFN_vkCmdDispatch dispatch_{};
-    PFN_vkCmdPipelineBarrier barrier_{};
-    VkImage fallback_hiz_image_{};
-    VkDeviceMemory fallback_hiz_memory_{};
-    VkImageView fallback_hiz_view_{};
-    VkSampler fallback_hiz_sampler_{};
-    mutable bool fallback_hiz_initialized_{};
-    uint32_t command_count_{};
-    std::array<VkDescriptorSet, FrameContext::FramesInFlight> sets_{};
-    std::vector<ClusterCullSpan> spans_;
-    uint32_t group_count_{};
-    uint32_t cluster_count_{};
+    static_assert(sizeof(PushConstants) == 96);
+    bool record_view(VkCommandBuffer command, FrameBinding set, const float (&mvp)[16], uint32_t output_view, xr_string& error,
+        VkExtent2D hiz_source_extent = {}, VkDeviceSize compact_base = 0, uint32_t slot = 0) const;
+
+    VkDevice m_device{};
+    BufferResource m_clusters;
+    mutable std::array<BufferResource, FrameContext::FRAMES_IN_FLIGHT> m_commands;
+    mutable std::array<BufferResource, FrameContext::FRAMES_IN_FLIGHT> m_previous_mvp;
+
+    struct VisibilityKernel
+    {
+        FrameBindings sets;
+        FrameKernel pipeline;
+    };
+
+    xr_unique_ptr<VisibilityKernel> m_kernel;
+    PFN_vkDestroySampler m_destroy_sampler{};
+    PFN_vkDestroyImage m_destroy_image{};
+    PFN_vkFreeMemory m_free_memory{};
+    PFN_vkDestroyImageView m_destroy_image_view{};
+    PFN_vkCmdClearColorImage m_clear_color_image{};
+    PFN_vkUpdateDescriptorSets m_update_sets{};
+    PFN_vkCmdPipelineBarrier m_barrier{};
+    VkImage m_fallback_hiz_image{};
+    VkDeviceMemory m_fallback_hiz_memory{};
+    VkImageView m_fallback_hiz_view{};
+    VkSampler m_fallback_hiz_sampler{};
+    mutable bool m_fallback_hiz_initialized{};
+    uint32_t m_command_count{};
+    xr_vector<ClusterCullSpan> m_spans;
+    xr_unordered_map<uint32_t, size_t> m_compact_spans;
+    std::array<uint32_t, FrameContext::FRAMES_IN_FLIGHT> m_shadow_views{};
+    std::array<VkDeviceSize, FrameContext::FRAMES_IN_FLIGHT> m_compact_base{};
+    std::array<VkDeviceSize, FrameContext::FRAMES_IN_FLIGHT> m_packet_table{};
+    mutable std::array<bool, FrameContext::FRAMES_IN_FLIGHT> m_table_ready{};
+    uint32_t m_count_limit{};
+    mutable bool m_policy_sampled{};
+    mutable std::array<std::optional<uint32_t>, FrameContext::FRAMES_IN_FLIGHT> m_sampled{};
+    uint32_t m_cluster_count{};
 };
 } // namespace xray::render::vulkan

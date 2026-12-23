@@ -43,7 +43,9 @@ class VulkanAlphaTestShaderTest(unittest.TestCase):
         self.assertEqual(fragment, {0, 1})
         self.assertTrue(fragment <= vertex)
         factory = (ROOT / "src/Layers/xrRenderVK/DeferredShaderFactory.cpp").read_text()
-        self.assertIn("alpha_test_fragment.initialize(device, shader_dispatch, deferred_shaders::GBufferAlphaTestFragment", factory)
+        self.assertIn("auto geometry = shader_dispatch;", factory)
+        self.assertIn("geometry.draw_uniform_set = 1;", factory)
+        self.assertIn("alpha_test_fragment.initialize(device, geometry, deferred_shaders::GBufferAlphaTestFragment", factory)
 
     def test_generated_variant_contains_cutoff_discard(self):
         glslc = os.environ.get("GLSLC") or shutil.which("glslc")

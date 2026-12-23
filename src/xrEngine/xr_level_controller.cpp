@@ -1059,13 +1059,13 @@ class CCC_DefControls : public CCC_UnBindAll
 public:
     CCC_DefControls(LPCSTR n) : CCC_UnBindAll(n) {}
 
-    virtual void Execute(LPCSTR args)
+    static void ApplyDefaults(bool contextualOnly)
     {
-        CCC_UnBindAll::Execute(args);
-
         for (const auto& [action, keys] : predefined_bindings)
         {
             key_binding& binding = g_key_bindings[action];
+            if (contextualOnly && binding.m_action->key_context == EKeyContext::Undefined)
+                continue;
 
             for (u8 i = 0; i < bindtypes_count; ++i)
             {
@@ -1075,6 +1075,12 @@ public:
 
             TranslateBinding(binding, g_action_bindings[action]);
         }
+    }
+
+    void Execute(LPCSTR args) override
+    {
+        CCC_UnBindAll::Execute(args);
+        ApplyDefaults(false);
 
         string_path cfg, cmd;
         FS.update_path(cfg, "$game_config$", "default_controls.ltx");
@@ -1082,6 +1088,19 @@ public:
         Console->Execute(cmd);
     }
 };
+
+void RestoreLegacyContextBindings()
+{
+    // Original game configs start with unbindall and only know gameplay
+    // actions. Keep explicit bindings intact if the config knows contexts.
+    for (const auto& binding : g_key_bindings)
+    {
+        if (binding.m_action->key_context != EKeyContext::Undefined &&
+            GetActionDik(binding.m_action->id) != SDL_SCANCODE_UNKNOWN)
+            return;
+    }
+    CCC_DefControls::ApplyDefaults(true);
+}
 
 class CCC_BindList : public IConsole_Command
 {

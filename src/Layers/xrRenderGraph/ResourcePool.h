@@ -1,10 +1,11 @@
 #pragma once
 
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <utility>
-#include <vector>
 
 namespace xray::render::framegraph
 {
@@ -16,7 +17,7 @@ public:
     Resource* acquire(const Descriptor& descriptor, Compatible&& compatible, Create&& create)
     {
         Entry* fallback = nullptr;
-        for (auto& entry : entries_)
+        for (auto& entry : m_entries)
         {
             if (entry.in_use)
                 continue;
@@ -37,19 +38,19 @@ public:
         auto resource = create();
         if (!resource)
             return nullptr;
-        entries_.push_back({descriptor, std::move(resource), frame_, true});
-        return entries_.back().resource.get();
+        m_entries.push_back({ descriptor, std::move(resource), m_frame, true });
+        return m_entries.back().resource.get();
     }
 
     // The backend must establish GPU completion for every queue using the resource.
     bool release(Resource* resource)
     {
-        for (auto& entry : entries_)
+        for (auto& entry : m_entries)
         {
             if (entry.resource.get() == resource && entry.in_use)
             {
                 entry.in_use = false;
-                entry.last_used = frame_;
+                entry.last_used = m_frame;
                 return true;
             }
         }
@@ -58,36 +59,52 @@ public:
 
     void tick()
     {
-        ++frame_;
-        entries_.erase(std::remove_if(entries_.begin(), entries_.end(), [this](const Entry& entry) {
-            return !entry.in_use && frame_ - entry.last_used >= EvictAfterFrames;
-        }), entries_.end());
+        ++m_frame;
+        m_entries.erase(std::remove_if(m_entries.begin(), m_entries.end(),
+                           [this](const Entry& entry)
+                           {
+                               return !entry.in_use && m_frame - entry.last_used >= EVICT_AFTER_FRAMES;
+                           }),
+            m_entries.end());
+    }
+
+    template <class Visitor>
+    void visit_idle(Visitor visit) const
+    {
+        for (const auto& entry : m_entries)
+            if (!entry.in_use)
+                visit(*entry.resource);
     }
 
     bool evict_idle()
     {
-        const auto before = entries_.size();
-        entries_.erase(std::remove_if(entries_.begin(), entries_.end(),
-            [](const Entry& entry) { return !entry.in_use; }), entries_.end());
-        return entries_.size() != before;
+        const auto before = m_entries.size();
+        m_entries.erase(std::remove_if(m_entries.begin(), m_entries.end(),
+                           [](const Entry& entry)
+                           {
+                               return !entry.in_use;
+                           }),
+            m_entries.end());
+        return m_entries.size() != before;
     }
 
     void reset()
     {
-        entries_.clear();
-        frame_ = 0;
+        m_entries.clear();
+        m_frame = 0;
     }
 
 private:
     struct Entry
     {
         Descriptor descriptor;
-        std::unique_ptr<Resource> resource;
+        xr_unique_ptr<Resource> resource;
         uint64_t last_used;
         bool in_use;
     };
-    static constexpr uint64_t EvictAfterFrames = 4;
-    std::vector<Entry> entries_;
-    uint64_t frame_{};
+
+    static constexpr uint64_t EVICT_AFTER_FRAMES = 4;
+    xr_vector<Entry> m_entries;
+    uint64_t m_frame{};
 };
-}
+} // namespace xray::render::framegraph

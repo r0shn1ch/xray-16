@@ -23,6 +23,3 @@ __pycache__/
 
 # exclude doxygen output
 doc/doxygen/html/*
-
-android/VULKAN_*.md
-android/PORT_AUDIT.md

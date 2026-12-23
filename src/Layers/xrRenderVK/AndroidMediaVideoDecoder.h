@@ -2,10 +2,12 @@
 
 #if defined(ANDROID)
 
-#include <cstdint>
-#include <memory>
-#include <string>
-#include <vector>
+#    include "xrCommon/xr_smart_pointers.h"
+#include "xrCommon/xr_string.h"
+#    include "xrCommon/xr_vector.h"
+#    include <cstdint>
+#    include <memory>
+#    include <string>
 
 namespace xray::render::vulkan
 {
@@ -18,16 +20,16 @@ public:
     AndroidMediaVideoDecoder(const AndroidMediaVideoDecoder&) = delete;
     AndroidMediaVideoDecoder& operator=(const AndroidMediaVideoDecoder&) = delete;
 
-    bool load(const char* path, uint32_t& width, uint32_t& height, std::string& error);
+    bool load(pcstr path, uint32_t& width, uint32_t& height, xr_string& error);
     void play(bool looped, uint32_t time);
     void stop();
     bool playing() const;
-    bool update(uint32_t time, std::vector<uint32_t>& pixels);
+    bool update(uint32_t time, xr_vector<uint32_t>& pixels);
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> impl_;
+    xr_unique_ptr<Impl> m_impl;
 };
-}
+} // namespace xray::render::vulkan
 
 #endif // ANDROID

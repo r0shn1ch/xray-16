@@ -2,10 +2,10 @@
 
 #include "LevelModels.h"
 #include "xrEngine/WaveForm.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_unordered_map.h"
 #include <array>
-#include <string>
-#include <unordered_map>
-#include <vector>
+#include "xrCommon/xr_string.h"
 
 class IReader;
 
@@ -13,40 +13,45 @@ namespace xray::render::vulkan
 {
 struct TerrainMaterialTextures
 {
-    std::array<std::string, 4> detail;
+    std::array<xr_string, 4> detail;
     bool enabled{};
 };
+
 // A property retains its serialized type and value, including token tables.
 // Scope distinguishes the two "Name"/"Transform" slots of terrain and
 // environment blenders. A parsed definition is not necessarily renderable.
 struct BlenderProperty
 {
-    std::string scope, name;
-    uint32_t type{};
-    std::vector<uint8_t> data;
+    xr_string scope, name;
+    u32 type{};
+    xr_vector<u8> data;
 };
+
 struct MaterialPassState
 {
-    bool depth_test{true};
-    bool depth_write{true};
+    bool depth_test{ true };
+    bool depth_write{ true };
     bool strict_sorting{};
-    bool lighting{true};
-    bool fog{true};
-    bool clamp{true};
+    bool lighting{ true };
+    bool fog{ true };
+    bool clamp{ true };
 };
+
 // Serialized shaders.xr matrix: mode, TCM flags, then five WaveForms.
 struct TextureMatrix
 {
-    uint32_t mode{}, tcm{};
+    u32 mode{}, tcm{};
     std::array<WaveForm, 5> waves{};
     // Two UV rows and a third direction row, for cube reflection.
     std::array<std::array<float, 4>, 3> evaluate(float time, const float* view) const;
 };
+
 struct TextureMatrixSet
 {
     std::array<TextureMatrix, 3> values{}; // Base, Detail, Environment
     std::array<bool, 3> enabled{};
 };
+
 struct MaterialDefinition
 {
     enum class Role
@@ -56,48 +61,54 @@ struct MaterialDefinition
         WallmarkBlend,
         Lod
     };
-    uint32_t id{};
-    std::string shader, class_name;
-    uint16_t version{};
-    SurfaceMode mode{SurfaceMode::Unresolved};
+    u32 id{};
+    xr_string shader, class_name;
+    u16 version{};
+    SurfaceMode mode{ SurfaceMode::Unresolved };
     bool pipeline_supported{};
-    std::string unsupported_reason;
-    int alpha_ref{-1}, blending{-1};
-    uint32_t screen_flags{};
+    xr_string unsupported_reason;
+    int alpha_ref{ -1 }, blending{ -1 };
+    u32 screen_flags{};
     MaterialPassState pass;
-    Role role{Role::Standard};
+    Role role{ Role::Standard };
     TerrainMaterialTextures terrain;
-    std::string detail_texture;
-    std::string environment_texture, environment_transform, environment_constant;
+    xr_string detail_texture;
+    xr_string environment_texture, environment_transform, environment_constant;
     TextureMatrixSet matrices;
     std::array<WaveForm, 4> constant_waveforms{};
     bool has_environment_constant{};
     // Mirrors CBlender_Compile::emissive(true) in the shader's Lua program.
     // shaders.xr stores blender properties but not this ShaderElement flag.
     bool emissive{};
-    std::vector<BlenderProperty> properties;
-    uint8_t priority{1};
+    xr_vector<BlenderProperty> properties;
+    u8 priority{ 1 };
     bool object_lod{}; // D_TREE's static tree_s vertex path.
-    uint8_t tessellation{}; // Serialized 0=none, 1=PN, 2=HM, 3=PN+HM.
+    u8 tessellation{}; // Serialized 0=none, 1=PN, 2=HM, 3=PN+HM.
 };
+
 // Reads the blender class and saved properties from the engine's shaders.xr.
 // This is deliberately independent of the GLES resource manager.
 class ShaderMaterialLibrary
 {
 public:
-    bool load(IReader& file, std::string& error);
-    bool resolve(const std::string& shader, SurfaceMode& mode, std::string& error,
-        int* alpha_ref = nullptr, int* blend_mode = nullptr,
-        bool particle_pipeline = false, bool screen_pipeline = false,
-        bool level_pipeline = false, bool water_pipeline = false,
-        uint32_t* material_flags = nullptr, TerrainMaterialTextures* terrain = nullptr,
-        MaterialDefinition* definition = nullptr, bool model_pipeline = false) const;
-    const MaterialDefinition* find(const std::string& shader) const;
-    bool contains(const std::string& shader) const;
-    size_t size() const { return entries_.size(); }
-    void clear() { entries_.clear(); }
+    bool load(IReader& file, xr_string& error);
+    bool resolve(const xr_string& shader, SurfaceMode& mode, xr_string& error, int* alpha_ref = nullptr, int* blend_mode = nullptr,
+        bool particle_pipeline = false, bool screen_pipeline = false, bool level_pipeline = false, bool water_pipeline = false, u32* material_flags = nullptr,
+        TerrainMaterialTextures* terrain = nullptr, MaterialDefinition* definition = nullptr, bool model_pipeline = false) const;
+    const MaterialDefinition* find(const xr_string& shader) const;
+    bool contains(const xr_string& shader) const;
+
+    size_t size() const
+    {
+        return m_entries.size();
+    }
+
+    void clear()
+    {
+        m_entries.clear();
+    }
 
 private:
-    std::unordered_map<std::string, MaterialDefinition> entries_;
+    xr_unordered_map<xr_string, MaterialDefinition> m_entries;
 };
-}
+} // namespace xray::render::vulkan

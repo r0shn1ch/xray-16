@@ -17,9 +17,13 @@ def generate(compiler):
              "namespace xray::render::vulkan::shadow_shaders", "{"]
     with tempfile.TemporaryDirectory() as temporary:
         for name, file in (("Vertex", "shadow.vert"), ("Opaque", "shadow_opaque.frag"),
-                           ("Cutout", "shadow_cutout.frag"), ("SkinVertex", "shadow_skinned.vert")):
+                           ("Cutout", "shadow_cutout.frag"), ("SkinVertex", "shadow_skinned.vert"),
+                           ("DetailVertex", "shadow_detail.vert.hlsl"), ("DetailCutout", "shadow_cutout.frag")):
             output = Path(temporary) / (file + ".spv")
-            subprocess.run([compiler, "--target-env=vulkan1.0", "-o", str(output),
+            options = ["-x", "hlsl", "-fshader-stage=vertex", "-fentry-point=main", "-O"] if file.endswith(".hlsl") else []
+            if name == "DetailCutout":
+                options.append("-DDETAIL_SHADOW=1")
+            subprocess.run([compiler, *options, "--target-env=vulkan1.0", "-o", str(output),
                             str(SOURCE / file)], check=True, capture_output=True)
             data = output.read_bytes()
             if len(data) < 20 or len(data) % 4 or data[:4] != b"\x03\x02\x23\x07":

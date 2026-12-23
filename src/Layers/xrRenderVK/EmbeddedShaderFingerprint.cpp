@@ -2,6 +2,7 @@
 #include "PipelineCache.h"
 #include "DeferredAlphaTestShaders.h"
 #include "DeferredShaders.h"
+#include "GBufferInputShaders.h"
 #include "DistortionShaders.h"
 #include "ClusterVisibilityShaders.h"
 #include "HiZShaders.h"
@@ -39,6 +40,8 @@ void append_embedded_shader_fingerprint(PipelineCacheFingerprint& fingerprint)
     XRAY_HASH_SHADER("fullscreen.vs", deferred_shaders::LightVertex);
     XRAY_HASH_SHADER("deferred.light.ps", deferred_shaders::LightFragment);
     XRAY_HASH_SHADER("deferred.light.msaa.ps", deferred_shaders::LightFragmentMsaa);
+    XRAY_HASH_SHADER("deferred.light.input.ps", deferred_shaders::InputLightFragment);
+    XRAY_HASH_SHADER("deferred.weather.input.ps", deferred_shaders::InputWeatherFragment);
     XRAY_HASH_SHADER("distortion.vs", distortion_shaders::Vertex);
     XRAY_HASH_SHADER("distortion.ps", distortion_shaders::Fragment);
     XRAY_HASH_SHADER("distortion.composite.ps", distortion_shaders::Composite);
@@ -55,6 +58,7 @@ void append_embedded_shader_fingerprint(PipelineCacheFingerprint& fingerprint)
     XRAY_HASH_SHADER("restir.gi.spatial.cs", restir_gi_shaders::Spatial);
     XRAY_HASH_SHADER("light_grid.cull.cs", light_grid_shaders::Cull);
     XRAY_HASH_SHADER("light_grid.shade.ps", light_grid_shaders::Shade);
+    XRAY_HASH_SHADER("forward_volume.ps", local_light_shaders::ForwardVolume);
     XRAY_HASH_SHADER("local_light.ps", local_light_shaders::Fragment);
     XRAY_HASH_SHADER("local_light.msaa.ps", local_light_shaders::FragmentMsaa);
     XRAY_HASH_SHADER("motion.rg.cs", motion_vector_shaders::FillRg);
@@ -63,6 +67,10 @@ void append_embedded_shader_fingerprint(PipelineCacheFingerprint& fingerprint)
     XRAY_HASH_SHADER("motion.detail.vs", object_velocity_shaders::DetailVertex);
     XRAY_HASH_SHADER("motion.detail.transparent.ps", object_velocity_shaders::TransparentFragment);
     XRAY_HASH_SHADER("motion.object.skin.vs", object_velocity_shaders::SkinnedVertex);
+    XRAY_HASH_SHADER("fsr.surface.vs", object_velocity_shaders::FsrSurfaceVertex);
+    XRAY_HASH_SHADER("fsr.surface.ps", object_velocity_shaders::FsrSurfaceFragment);
+    XRAY_HASH_SHADER("fsr.particle.vs", object_velocity_shaders::FsrParticleVertex);
+    XRAY_HASH_SHADER("fsr.particle.ps", object_velocity_shaders::FsrParticleFragment);
     XRAY_HASH_SHADER("motion.object.particle.vs", object_velocity_shaders::ParticleVelocityVertex);
     XRAY_HASH_SHADER("motion.object.particle.ps", object_velocity_shaders::ParticleVelocityFragment);
     XRAY_HASH_SHADER("motion.object.ps", object_velocity_shaders::Fragment);
@@ -96,8 +104,11 @@ void append_embedded_shader_fingerprint(PipelineCacheFingerprint& fingerprint)
     XRAY_HASH_SHADER("game.cutout.ps", game_shaders::CutoutFragment);
     XRAY_HASH_SHADER("game.transparent.ps", game_shaders::TransparentFragment);
     XRAY_HASH_SHADER("water.ps", water_shaders::Fragment);
+    XRAY_HASH_SHADER("water-environment.ps", water_shaders::EnvironmentFragment);
+    XRAY_HASH_SHADER("forward.sky.ps", weather_shaders::ForwardSky);
     XRAY_HASH_SHADER("weather.ps", weather_shaders::Fragment);
+    XRAY_HASH_SHADER("weather.tiles.ps", weather_shaders::FragmentTiles);
     XRAY_HASH_SHADER("weather.msaa.ps", weather_shaders::FragmentMsaa);
 #undef XRAY_HASH_SHADER
 }
-}
+} // namespace xray::render::vulkan

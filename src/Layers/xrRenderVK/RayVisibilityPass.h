@@ -1,6 +1,9 @@
 #pragma once
+#include "FrameKernel.h"
+#include "xrCommon/xr_string.h"
 #include "RayQueryBatch.h"
 #include "FrameContext.h"
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -9,33 +12,31 @@ namespace xray::render::vulkan
 class RayVisibilityPass
 {
 public:
-    enum class Mode { Visibility, IndirectRadiance };
-    ~RayVisibilityPass() { destroy(); }
+    enum class Mode
+    {
+        Visibility,
+        IndirectRadiance
+    };
+
+    ~RayVisibilityPass()
+    {
+        destroy();
+    }
+
     RayVisibilityPass() = default;
     RayVisibilityPass(const RayVisibilityPass&) = delete;
     RayVisibilityPass& operator=(const RayVisibilityPass&) = delete;
-    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
-        const std::vector<VkImage>& images, const std::vector<VkImageView>& views,
-        const std::vector<BufferResource*>& hits, VkPipelineCache cache, std::string& error,
-        Mode mode = Mode::Visibility);
+    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, const xr_vector<VkImage>& images, const xr_vector<VkImageView>& views,
+        const xr_vector<BufferResource*>& hits, VkPipelineCache cache, xr_string& error, Mode mode = Mode::Visibility, nvrhi::IDevice* rhi = nullptr);
     bool record(const FrameRecordingContext& frame, VkImageLayout old_layout) const;
     void destroy();
+
 private:
-    VkDevice device_{};
-    VkExtent2D extent_{};
-    VkDescriptorSetLayout set_layout_{};
-    VkDescriptorPool pool_{};
-    VkPipelineLayout layout_{};
-    VkPipeline pipeline_{};
-    std::vector<VkDescriptorSet> sets_;
-    std::vector<VkImage> images_;
-    PFN_vkDestroyDescriptorSetLayout destroy_set_layout_{};
-    PFN_vkDestroyDescriptorPool destroy_pool_{};
-    PFN_vkDestroyPipelineLayout destroy_layout_{};
-    PFN_vkDestroyPipeline destroy_pipeline_{};
-    PFN_vkCmdBindPipeline bind_pipeline_{};
-    PFN_vkCmdBindDescriptorSets bind_sets_{};
-    PFN_vkCmdDispatch dispatch_{};
-    PFN_vkCmdPipelineBarrier barrier_{};
+    VkDevice m_device{};
+    VkExtent2D m_extent{};
+    FrameKernel m_kernel;
+    FrameBindings m_sets;
+    xr_vector<VkImage> m_images;
+    PFN_vkCmdPipelineBarrier m_barrier{};
 };
-}
+} // namespace xray::render::vulkan

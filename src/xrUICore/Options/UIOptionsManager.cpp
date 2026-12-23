@@ -2,6 +2,7 @@
 #include "UIOptionsManager.h"
 #include "UIOptionsItem.h"
 #include "xrEngine/XR_IOConsole.h"
+#include "xrEngine/xr_ioc_cmd.h"
 
 CUIOptionsManager::CUIOptionsManager() : m_restart_flags(0) {}
 void CUIOptionsManager::RegisterItem(CUIOptionsItem* item, const shared_str& group)
@@ -64,8 +65,40 @@ void CUIOptionsManager::SetCurrentValues(const shared_str& group)
 
     R_ASSERT3(m_groups.end() != it, "invalid group name", group.c_str());
 
-    for (u32 i = 0; i < (*it).second.size(); i++)
-        (*it).second[i]->SetCurrentOptValue();
+    for (auto* item : it->second)
+    {
+        item->m_presetValue = nullptr;
+        item->SetCurrentOptValue();
+    }
+}
+
+bool CUIOptionsManager::PreviewPreset(pcstr command, u32 preset)
+{
+    const auto* source = dynamic_cast<CCC_RenderPreset*>(Console->GetCommand(command));
+    if (!source)
+        return false;
+
+    const auto values = source->GetValues(preset);
+    if (values.empty())
+        return false;
+
+    // A renderer preset can affect both the basic and advanced tabs.
+    // Preview only the named settings and leave the running renderer alone.
+    for (const auto& group : m_groups)
+    {
+        for (auto* item : group.second)
+        {
+            if (!item->m_entry)
+                continue;
+            const auto value = values.find(item->m_entry.c_str());
+            if (value != values.end())
+            {
+                item->m_presetValue = value->second.c_str();
+                item->SetCurrentOptValue();
+            }
+        }
+    }
+    return true;
 }
 
 void CUIOptionsManager::SaveValues(const shared_str& group)
@@ -77,8 +110,11 @@ void CUIOptionsManager::SaveValues(const shared_str& group)
     for (u32 i = 0; i < (*it).second.size(); i++)
     {
         CUIOptionsItem* oi = (*it).second[i];
-        if (oi->IsChangedOptValue())
+        // Applying a preset also changes controls returned to their backup
+        // value by hand. Keep that explicit selection over the preset.
+        if (oi->m_presetValue || oi->IsChangedOptValue())
             oi->SaveOptValue();
+        oi->m_presetValue = nullptr;
     }
 }
 
@@ -90,6 +126,7 @@ void CUIOptionsManager::UndoGroup(const shared_str& group)
     for (u32 i = 0; i < (*it).second.size(); i++)
     {
         CUIOptionsItem* oi = (*it).second[i];
+        oi->m_presetValue = nullptr;
         if (oi->IsChangedOptValue())
             oi->UndoOptValue();
     }

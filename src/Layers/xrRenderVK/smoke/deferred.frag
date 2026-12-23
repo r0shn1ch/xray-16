@@ -1,5 +1,10 @@
 #version 450
-#ifdef GBUFFER_MSAA
+#ifdef GBUFFER_INPUT
+layout(input_attachment_index = 0, set = 0, binding = 0) uniform subpassInput albedo_buffer;
+layout(input_attachment_index = 1, set = 0, binding = 1) uniform subpassInput normal_buffer;
+layout(input_attachment_index = 2, set = 0, binding = 5) uniform subpassInput surface_buffer;
+layout(input_attachment_index = 3, set = 0, binding = 2) uniform subpassInput depth_buffer;
+#elif defined(GBUFFER_MSAA)
 layout(set = 0, binding = 0) uniform sampler2DMS albedo_buffer;
 layout(set = 0, binding = 1) uniform sampler2DMS normal_buffer;
 layout(set = 0, binding = 2) uniform sampler2DMS depth_buffer;
@@ -8,7 +13,9 @@ layout(set = 0, binding = 0) uniform sampler2D albedo_buffer;
 layout(set = 0, binding = 1) uniform sampler2D normal_buffer;
 layout(set = 0, binding = 2) uniform sampler2D depth_buffer;
 #endif
+#ifndef GBUFFER_INPUT
 layout(set = 0, binding = 3) uniform sampler2D sun_shadow;
+#endif
 layout(set = 0, binding = 4, std140) uniform ShadowConstants {
     mat4 inverse_view_projection;
     mat4 sun_view_projection;
@@ -18,10 +25,12 @@ layout(set = 0, binding = 4, std140) uniform ShadowConstants {
     mat4 rain_view_projection;
     vec4 rain_params;
     vec4 fog_plane;
-    vec4 fog_color;
+    vec3 fog_color;
+    float rain_receiver_offset;
     vec4 ao_settings;
-    vec4 ao_tap_offsets[16];
+    ivec4 ao_tap_offsets[16];
 } shadow;
+#ifndef GBUFFER_INPUT
 #ifdef GBUFFER_MSAA
 layout(set = 0, binding = 5) uniform sampler2DMS surface_buffer;
 #else
@@ -31,6 +40,7 @@ layout(set = 0, binding = 6) uniform sampler2D ray_visibility;
 layout(set = 0, binding = 7) uniform sampler2D indirect_radiance;
 layout(set = 0, binding = 8) uniform sampler2D resolved_depth_buffer;
 layout(set = 0, binding = 9) uniform sampler2D resolved_normal_buffer;
+#endif
 layout(set = 0, binding = 10) uniform sampler2D rain_shadow;
 layout(push_constant) uniform Light {
     vec4 direction_ambient;
@@ -40,12 +50,16 @@ layout(push_constant) uniform Light {
 layout(location = 0) in vec2 texcoord;
 layout(location = 0) out vec4 pixel_color;
 #extension GL_GOOGLE_include_directive : require
+#ifndef GBUFFER_INPUT
 #include "ambient_occlusion.glsl"
 #include "indirect_upsample.glsl"
+#endif
 #include "pbr_material.glsl"
 #include "legacy_direct_specular.glsl"
 #include "rain_wetness.glsl"
+#ifndef GBUFFER_INPUT
 #include "sun_shadow.glsl"
+#endif
 
 ivec2 gbuffer_pixel(vec2 uv, ivec2 size)
 {
@@ -54,7 +68,9 @@ ivec2 gbuffer_pixel(vec2 uv, ivec2 size)
 
 float gbuffer_depth(vec2 uv, int sample_index)
 {
-#ifdef GBUFFER_MSAA
+#ifdef GBUFFER_INPUT
+    return subpassLoad(depth_buffer).r;
+#elif defined(GBUFFER_MSAA)
     return texelFetch(depth_buffer, gbuffer_pixel(uv, textureSize(depth_buffer)), sample_index).r;
 #else
     return texture(depth_buffer, uv).r;
@@ -63,7 +79,9 @@ float gbuffer_depth(vec2 uv, int sample_index)
 
 vec4 gbuffer_albedo(vec2 uv, int sample_index)
 {
-#ifdef GBUFFER_MSAA
+#ifdef GBUFFER_INPUT
+    return subpassLoad(albedo_buffer);
+#elif defined(GBUFFER_MSAA)
     return texelFetch(albedo_buffer, gbuffer_pixel(uv, textureSize(albedo_buffer)), sample_index);
 #else
     return texture(albedo_buffer, uv);
@@ -72,7 +90,9 @@ vec4 gbuffer_albedo(vec2 uv, int sample_index)
 
 vec4 gbuffer_normal(vec2 uv, int sample_index)
 {
-#ifdef GBUFFER_MSAA
+#ifdef GBUFFER_INPUT
+    return subpassLoad(normal_buffer);
+#elif defined(GBUFFER_MSAA)
     return texelFetch(normal_buffer, gbuffer_pixel(uv, textureSize(normal_buffer)), sample_index);
 #else
     return texture(normal_buffer, uv);
@@ -81,7 +101,9 @@ vec4 gbuffer_normal(vec2 uv, int sample_index)
 
 vec4 gbuffer_surface(vec2 uv, int sample_index)
 {
-#ifdef GBUFFER_MSAA
+#ifdef GBUFFER_INPUT
+    return subpassLoad(surface_buffer);
+#elif defined(GBUFFER_MSAA)
     return texelFetch(surface_buffer, gbuffer_pixel(uv, textureSize(surface_buffer)), sample_index);
 #else
     return texture(surface_buffer, uv);
@@ -98,10 +120,12 @@ void shade_deferred_sample(int sample_index, out vec4 output_color)
     float depth = gbuffer_depth(screen_uv, sample_index);
     vec4 world_clip = shadow.inverse_view_projection *
         vec4(screen_uv.x * 2.0 - 1.0, 1.0 - screen_uv.y * 2.0, depth, 1.0);
+#ifndef GBUFFER_INPUT
     bool has_sun = max(max(light.color.r, light.color.g), light.color.b) > 0.0001;
     SunShadowReceiver sun_receiver = SunShadowReceiver(vec3(0.0), vec2(0.0));
     if (has_sun || diagnostic)
         sun_receiver = sun_shadow_receiver(world_clip, screen_uv, depth, sample_index);
+#endif
     if (diagnostic && depth >= 0.99999 && panel != 0)
     {
         output_color = vec4(0.04, 0.08, 0.18, 1.0);
@@ -129,11 +153,13 @@ void shade_deferred_sample(int sample_index, out vec4 output_color)
     bool static_lightmap = is_pbr ? pbr_static_lightmap(encoded_normal.a) : encoded_normal.a < 0.8;
     float hemisphere = is_pbr ? pbr_hemisphere(encoded_normal.a) : static_lightmap ? clamp(encoded_normal.a / 0.75, 0.0, 1.0) :
         clamp((encoded_normal.a - 0.875) * 8.0, 0.0, 1.0);
+#ifndef GBUFFER_INPUT
     if (diagnostic && panel == 1)
     {
         output_color = vec4(vec3(sun_visibility(sun_receiver, screen_uv)), 1.0);
         return;
     }
+#endif
     if (diagnostic && panel == 2)
     {
         output_color = vec4(static_lightmap ? albedo.a : 1.0,
@@ -147,12 +173,18 @@ void shade_deferred_sample(int sample_index, out vec4 output_color)
     }
     float sun_scale = 0.0;
     vec3 sunlight = vec3(0.0);
+#ifndef GBUFFER_INPUT
     if (has_sun)
     {
         sun_scale = sun_visibility(sun_receiver, screen_uv);
         sunlight = diffuse * sun_scale * light.color.rgb;
     }
-    float ao = diagnostic ? 1.0 : ambient_occlusion(depth, screen_uv, normal);
+#endif
+#ifdef GBUFFER_INPUT
+    const float ao = 1.0;
+#else
+    float ao = diagnostic ? 1.0 : ambient_occlusion(depth, screen_uv, normal, world_clip);
+#endif
     vec3 lit = wet_albedo *
         ((shadow.ambient_color.rgb + shadow.hemi_color.rgb * hemisphere) * ao + sunlight);
     if (is_pbr)
@@ -167,9 +199,11 @@ void shade_deferred_sample(int sample_index, out vec4 output_color)
             lit += pbr_direct(wet_albedo, surface.g, wet_roughness, normal, view, to_sun) *
                 light.color.rgb * sun_scale;
     }
+#ifndef GBUFFER_INPUT
     if (shadow.hemi_color.a > 0.0)
         lit += albedo.rgb * (is_pbr ? (1.0 - surface.g) : 1.0) *
             sample_indirect_radiance(screen_uv, depth, normal) * shadow.hemi_color.a;
+#endif
     if (!is_pbr && surface.r > 0.0 && sun_scale > 0.0 && diffuse > 0.0)
     {
         vec4 world_clip = shadow.inverse_view_projection *

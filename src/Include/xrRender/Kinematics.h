@@ -7,6 +7,7 @@
 
 typedef void (*UpdateCallback)(IKinematics* P);
 
+class Lock;
 class CBoneData;
 class IBoneData;
 class IKinematicsAnimated;
@@ -102,6 +103,10 @@ public:
     virtual void DebugRender(Fmatrix& XFORM) = 0;
     virtual shared_str getDebugName() = 0;
 #endif
+
+    // A pose query may temporarily replace callbacks and blend clocks.
+    // The lock is recursive because callbacks can evaluate their own subtree.
+    virtual Lock& LL_GetPoseLock() = 0;
 };
 
 IC IKinematics* PKinematics(IRenderVisual* V) { return V ? V->dcast_PKinematics() : 0; }

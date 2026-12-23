@@ -1,7 +1,7 @@
 #include "src/Layers/xrRenderVK/VulkanWindowDevice.h"
 #include <SDL.h>
 #include <fstream>
-#include <string>
+#include "xrCommon/xr_string.h"
 
 int main()
 {
@@ -16,7 +16,7 @@ int main()
     SDL_free(directory);
     std::ofstream(path, std::ios::trunc).close();
     xray::render::vulkan::VulkanWindowDevice device;
-    std::string error;
+    xr_string error;
     if (!device.initialize(window, {320, 240}, false, error))
     {
         SDL_Log("Vulkan validation host initialization: %s", error.c_str());
@@ -36,9 +36,9 @@ int main()
     }
     {
         std::ifstream before_fault(path);
-        std::string line;
+        xr_string line;
         while (std::getline(before_fault, line))
-            if (line.find("VUID-") != std::string::npos) return 8;
+            if (line.find("VUID-") != xr_string::npos) return 8;
     }
     const auto create = reinterpret_cast<PFN_vkCreateSemaphore>(
         device.device_proc()(device.device(), "vkCreateSemaphore"));
@@ -55,8 +55,8 @@ int main()
     SDL_DestroyWindow(window);
     SDL_Quit();
     std::ifstream log(path);
-    std::string line;
+    xr_string line;
     while (std::getline(log, line))
-        if (line.find("VUID-") != std::string::npos) return 0;
+        if (line.find("VUID-") != xr_string::npos) return 0;
     return 6;
 }

@@ -1,4 +1,7 @@
 #include "stdafx.h"
+#if defined(XR_PLATFORM_ANDROID)
+#    include "AndroidVertexOutputs.h"
+#endif
 #ifdef XR_PLATFORM_WEB
 #include "rgl_essl_web.h"
 #endif
@@ -328,6 +331,8 @@ xr_string transform_android_glsl_source(cpcstr source, size_t length, char stage
     xr_string transformed;
     transformed.reserve(length + 256);
     const xr_string sourcePath = normalize_android_shader_path(sourceName);
+    const bool implicitVertexOutputs = stage == 'v' && !GLAD_GL_ES_VERSION_3_2 && !GLAD_GL_EXT_shader_io_blocks && !GLAD_GL_OES_shader_io_blocks;
+    size_t blankUntil = 0;
 
     size_t offset = 0;
     while (offset < length)
@@ -348,9 +353,20 @@ xr_string transform_android_glsl_source(cpcstr source, size_t length, char stage
         // copy passed to the Android compiler.
         apply_android_line_rewrite(line, first, last, sourcePath);
 
+        // Match before processing includes, including sources from game archives.
+        if (implicitVertexOutputs && trimmed.compare(0, 3, "out") == 0)
+        {
+            const size_t count =
+                gles::implicit_vertex_block_size({ source + offset, length - offset }, android_shader_path_matches(sourcePath, "v_volumetric.h"));
+            if (count)
+                blankUntil = offset + count;
+        }
+
         // These are built-ins in GLSL ES.  Redeclaring them is accepted by
         // desktop GLSL but rejected by Adreno as a reserved-name violation.
-        if (stage == 'p' && (trimmed == "in vec4 gl_FragCoord;" || trimmed == "in int gl_SampleID;"))
+        if (offset < blankUntil)
+            std::fill_n(line.begin(), std::min(blankUntil, lineEnd) - offset, ' ');
+        else if (stage == 'p' && (trimmed == "in vec4 gl_FragCoord;" || trimmed == "in int gl_SampleID;"))
             line.assign(line.size(), ' ');
         else
         {
@@ -599,8 +615,7 @@ HRESULT CRender::shader_compile(pcstr name, IReader* fs, pcstr pFunctionName,
     // mixed integer/float operators remain stricter than desktop GLSL.
     options.add(GLAD_GL_ES_VERSION_3_2 ? "#version 320 es" : "#version 310 es");
 
-    // Some GLES 3.1 drivers expose the shader I/O blocks as an extension even
-    // though the feature is also available in the 3.10 language version.
+    // ES 3.1 needs an extension for shader I/O blocks.
     if (GLAD_GL_EXT_shader_io_blocks)
         options.add("#extension GL_EXT_shader_io_blocks : enable");
     else if (GLAD_GL_OES_shader_io_blocks)
@@ -916,7 +931,7 @@ HRESULT CRender::shader_compile(pcstr name, IReader* fs, pcstr pFunctionName,
     // the Android source compatibility pass changes: the source-file CRC
     // alone cannot detect translator changes and would otherwise mix old
     // program binaries with newly translated stages after an APK update.
-    sh_name.append("glescompat4");
+    sh_name.append("glescompat5");
 
     // Vertex declarations use different physical widths for the same logical
     // attributes in the skinning variants. The original resources rely on

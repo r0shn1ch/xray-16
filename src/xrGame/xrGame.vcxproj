@@ -1094,6 +1094,7 @@
     <ClInclude Include="smart_cover_transition_animation.hpp" />
     <ClInclude Include="smart_cover_transition_animation_inline.hpp" />
     <ClInclude Include="smart_zone.h" />
+    <ClInclude Include="sound_collection_files.h" />
     <ClInclude Include="sound_collection_storage.h" />
     <ClInclude Include="sound_collection_storage_inline.h" />
     <ClInclude Include="sound_memory_manager.h" />
@@ -2212,6 +2213,9 @@
     </ClCompile>
     <ClCompile Include="game_cl_teamdeathmatch.cpp" />
     <ClCompile Include="game_news.cpp" />
+    <ClCompile Include="game_news_serialization.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="game_sv_artefacthunt.cpp" />
     <ClCompile Include="game_sv_artefacthunt_process_event.cpp" />
     <ClCompile Include="game_sv_base.cpp" />

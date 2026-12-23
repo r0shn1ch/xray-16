@@ -910,6 +910,10 @@ void CUIOptionsManager::script_register(lua_State* luaState)
         {
             CUIOptionsItem::GetOptionsManager()->SetCurrentValues(group);
         }
+        bool PreviewPreset(pcstr command, u32 preset)
+        {
+            return CUIOptionsItem::GetOptionsManager()->PreviewPreset(command, preset);
+        }
         void SaveValues(pcstr group)
         {
             CUIOptionsItem::GetOptionsManager()->SaveValues(group);
@@ -942,6 +946,7 @@ void CUIOptionsManager::script_register(lua_State* luaState)
             .def(constructor<>())
             .def("SaveBackupValues", &CUIOptionsManagerScript::SaveBackupValues)
             .def("SetCurrentValues", &CUIOptionsManagerScript::SetCurrentValues)
+            .def("PreviewPreset", &CUIOptionsManagerScript::PreviewPreset)
             .def("SaveValues", &CUIOptionsManagerScript::SaveValues)
             .def("UndoGroup", &CUIOptionsManagerScript::UndoGroup)
             .def("OptionsPostAccept", &CUIOptionsManagerScript::OptionsPostAccept)

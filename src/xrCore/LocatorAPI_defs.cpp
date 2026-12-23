@@ -2,6 +2,7 @@
 #pragma hdrstop
 
 #include "LocatorAPI_defs.h"
+#include "FS_internal.h"
 
 #if defined(XR_PLATFORM_WINDOWS)
 #include <io.h>
@@ -126,85 +127,64 @@ static bool android_bundled_options_resource(pcstr path)
 }
 #endif
 
-pcstr FS_Path::_update(string_path& dest, pcstr src) const
+FileStatus ResolveFSPath(const FS_Path& path, string_path& dest, pcstr src, FSType type)
 {
-    R_ASSERT(dest);
-    R_ASSERT(src);
-    string_path temp;
-    xr_strcpy(temp, sizeof(temp), src);
-
-#if !defined(XR_PLATFORM_WINDOWS) // XXX: replace with runtime check for case-sensitivity
-    string_path fullPath;
-    strconcat(fullPath, m_Path, temp);
+    // src and dest may refer to the same buffer.
+    string_path name;
+    xr_strcpy(name, src);
+    const auto resolve = [&]() -> FileStatus
+    {
+        strconcat(dest, path.m_Path, name);
 #if defined(XR_PLATFORM_ANDROID)
-    // The bundled video options match this renderer's console commands.
-    // Use them before stock archives while retaining loose game overrides.
-    if (m_Overlay && android_bundled_options_resource(temp))
-    {
-        const auto* entry = FS.GetFileDesc(fullPath);
-        if (entry && entry->vfs != size_t(-1) && !FS.exist(fullPath, FSType::External))
+        // Prefer bundled options over stock archives, but keep loose game overrides.
+        if (path.m_Overlay && android_bundled_options_resource(name))
         {
-            strconcat(dest, m_Overlay, temp);
-            if (FS.exist(dest, FSType::External))
-                return dest;
+            const auto* entry = FS.GetFileDesc(dest);
+            if (entry && entry->vfs != size_t(-1) && !FS.exist(dest, FSType::External))
+            {
+                string_path bundled;
+                strconcat(bundled, path.m_Overlay, name);
+                if (const auto status = FS.exist(bundled, type))
+                {
+                    xr_strcpy(dest, bundled);
+                    return status;
+                }
+            }
         }
-    }
 #endif
-    // A hit in the asset index already resolves this spelling and root.
-    // Probe the filesystem for loose files that have not been indexed yet.
-    if (FS.exist(fullPath, FSType::Virtual) || FS.exist(fullPath, FSType::External))
-    {
-        xr_strcpy(dest, fullPath);
-        return dest;
-    }
+        const auto game = FS.exist(dest, type);
+        if (game || !path.m_Overlay)
+            return game;
 
-    if (m_Overlay)
-    {
-        strconcat(fullPath, m_Overlay, temp);
-        if (FS.exist(fullPath, FSType::Virtual) || FS.exist(fullPath, FSType::External))
+        string_path overlay;
+        strconcat(overlay, path.m_Overlay, name);
+        if (const auto status = FS.exist(overlay, type))
         {
-            xr_strcpy(dest, fullPath);
-            return dest;
+            xr_strcpy(dest, overlay);
+            return status;
         }
-    }
-    xr_strcpy(fullPath, temp);
-#endif
-
-    xr_strlwr(temp);
-    strconcat(sizeof(dest), dest, m_Path, temp);
+        return game;
+    };
 
 #if !defined(XR_PLATFORM_WINDOWS)
-    // A lowercase name already checked both roots under this spelling.
-    if (xr_strcmp(fullPath, temp) == 0)
-        return xr_fs_strlwr(dest);
+    const auto original = resolve();
+    if (original)
+        return original;
+    xr_strlwr(name);
+    if (xr_strcmp(dest + xr_strlen(path.m_Path), name) == 0)
+        return original;
+#else
+    xr_strlwr(name);
 #endif
-
-    // The Android engine-data tree is a fallback for renderer-owned files,
-    // not a replacement for the selected game's gamedata.  Preserve PC and
-    // mod overrides even when their on-disk spelling differs in case.
-    if (FS.exist(dest, FSType::Virtual) || FS.exist(dest, FSType::External))
-        return xr_fs_strlwr(dest);
-
-    if (m_Overlay)
-    {
-        string_path overlayPath;
-        strconcat(sizeof(overlayPath), overlayPath, m_Overlay, temp);
-        if (FS.exist(overlayPath, FSType::Virtual) || FS.exist(overlayPath, FSType::External))
-        {
-            xr_strcpy(dest, overlayPath);
-            return dest;
-        }
-    }
-
-    return xr_fs_strlwr(dest);
+    return resolve();
 }
-/*
-void FS_Path::_update(xr_string& dest, pcstr src)const
+
+pcstr FS_Path::_update(string_path& dest, pcstr src) const
 {
-R_ASSERT(src);
-dest = xr_string(m_Path)+src;
-xr_strlwr (dest);
-}*/
+    ResolveFSPath(*this, dest, src, FSType::Any);
+    return dest;
+}
+
 void FS_Path::rescan_path_cb()
 {
     m_Flags.set(flNeedRescan, TRUE);

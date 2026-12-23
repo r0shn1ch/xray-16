@@ -3,5 +3,5 @@ source=vk/lod.vs
 stage=vs
 entry=main
 defines=
-source-fingerprint=a278bd3b4977c2b1
-spirv-fingerprint=fed33f23c4506c03
+source-fingerprint=f8da13fa337c9f6d
+spirv-fingerprint=10e6605274d1679e

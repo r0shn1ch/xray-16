@@ -29,19 +29,31 @@ void CLevelGraph::Initialize(const char* filePath)
 {
     m_reader = FS.r_open(filePath);
     R_ASSERT3(m_reader, "Please, compile AI for the level.", filePath);
-    // m_header & data
-    m_header = (CHeader*)m_reader->pointer();
+    R_ASSERT3(m_reader->length() >= sizeof(m_header), "Truncated level graph header", filePath);
+    m_reader->r(&m_header, sizeof(m_header));
     ASSERT_XRAI_VERSION_MATCH(header().version(), "Level graph");
-    m_reader->advance(sizeof(CHeader));
+    m_nodes = xr_make_unique<CLevelGraphManager>(m_reader, header().vertex_count(), header().version());
+    if (m_nodes->owns_nodes())
+        FS.r_close(m_reader);
+
     const auto& box = header().box();
-    m_nodes = xr_new<CLevelGraphManager>(m_reader, header().vertex_count(), header().version());
     m_row_length = iFloor((box.vMax.z - box.vMin.z) / header().cell_size() + EPS_L + 1.5f);
     m_column_length = iFloor((box.vMax.x - box.vMin.x) / header().cell_size() + EPS_L + 1.5f);
-    m_access_mask.assign(header().vertex_count(), true);
+    reset_access_mask();
     unpack_xz(vertex_position(box.vMax), m_max_x, m_max_z);
 }
 
-CLevelGraph::~CLevelGraph() { FS.r_close(m_reader); }
+void CLevelGraph::reset_access_mask()
+{
+    m_access_mask.assign(header().vertex_count(), true);
+}
+
+CLevelGraph::~CLevelGraph()
+{
+    if (m_reader)
+        FS.r_close(m_reader);
+}
+
 u32 CLevelGraph::vertex(const Fvector& position) const
 {
     CLevelGraph::CPosition _node_position;

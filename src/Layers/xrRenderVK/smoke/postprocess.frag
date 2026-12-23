@@ -8,6 +8,7 @@ layout(set = 0, binding = 3) uniform texture2D color_map_b;
 layout(set = 0, binding = 4) uniform texture2D bloom_image;
 layout(set = 0, binding = 6) uniform sampler2D depth_image;
 layout(set = 0, binding = 7) uniform texture2D motion_image;
+layout(set = 0, binding = 8) uniform texture2D noise_image;
 
 layout(push_constant) uniform Settings {
     vec4 grade;
@@ -25,9 +26,18 @@ layout(location = 0) out vec4 pixel_color;
 layout(constant_id = 0) const bool full_reconstruction = true;
 layout(constant_id = 1) const bool legacy_effects = true;
 
-float random_noise(vec2 p)
+float random_noise(uvec2 cell, uint tick)
 {
-    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+    // Mix time separately so a large animation tick cannot erase pixel coordinates.
+    uint seed = cell.x + 65537u * cell.y + 2654435769u * tick;
+    seed ^= seed >> 16;
+    seed *= 0x7feb352du;
+    seed ^= seed >> 15;
+    seed *= 0x846ca68bu;
+    seed ^= seed >> 16;
+    // Average the four bytes of one hash. This keeps unit mean modulation
+    // without the frequent black and white outliers of uniform grain.
+    return dot(unpackUnorm4x8(seed), vec4(0.25));
 }
 
 vec3 sample_source(vec2 uv)
@@ -91,24 +101,7 @@ vec3 reconstructed(vec2 uv, vec2 pixel)
     return max(filtered, vec3(0.0));
 }
 
-float postprocess_depth(vec2 uv)
-{
-    ivec2 extent = textureSize(depth_image, 0);
-    ivec2 pixel = clamp(ivec2(uv * vec2(extent)), ivec2(0), extent - 1);
-    return texelFetch(depth_image, pixel, 0).r;
-}
-
-float depth_of_field_amount(float depth, float focus_disparity)
-{
-    if (!(depth >= 0.0 && depth <= 1.0)) return 0.0;
-    float defocus = abs(depth - settings.tint.w);
-    if (settings.bloom.w == 1.0)
-    {
-        float limit = depth < settings.tint.w ? settings.bloom.y : settings.bloom.z;
-        return smoothstep(0.0, 1.0, defocus / max(abs(limit - settings.tint.w), 0.000001));
-    }
-    return smoothstep(0.03, 0.7, defocus / focus_disparity);
-}
+#include "depth_of_field.glsl"
 
 void main()
 {
@@ -154,43 +147,11 @@ void main()
                 image = mix(image, blurred / total_weight, motion_blur);
         }
     }
-    if (legacy_effects && full_reconstruction && settings.add.w > 0.0)
-    {
-        float depth = postprocess_depth(texcoord);
-        // Perspective depth packs most of the playable distance range near 1.
-        // Normalize by the focus disparity so far focus distances retain blur.
-        float focus_disparity = max(1.0 - settings.tint.w, 0.00001);
-        float defocus = depth_of_field_amount(depth, focus_disparity);
-        float amount = defocus * settings.add.w;
-        if (amount > 0.001)
-        {
-            const vec2 taps[8] = vec2[8](
-                vec2(1.0, 0.0), vec2(0.7071, 0.7071), vec2(0.0, 1.0),
-                vec2(-0.7071, 0.7071), vec2(-1.0, 0.0), vec2(-0.7071, -0.7071),
-                vec2(0.0, -1.0), vec2(0.7071, -0.7071));
-            vec3 blurred = image * 2.0;
-            float total = 2.0;
-            for (int ring = 0; ring < 2; ++ring)
-            {
-                float radius = (ring == 0 ? 0.25 : 1.0) * (2.0 + 6.0 * amount);
-                float ring_weight = ring == 0 ? 1.0 : 0.5;
-                for (int i = 0; i < 8; ++i)
-                {
-                    vec2 neighbor = clamp(texcoord + taps[i] * pixel * radius,
-                        pixel * 0.5, 1.0 - pixel * 0.5);
-                    float neighbor_depth = postprocess_depth(neighbor);
-                    float neighbor_defocus = depth_of_field_amount(neighbor_depth, focus_disparity);
-                    if (neighbor_defocus <= 0.0) continue;
-                    float disparity = max(1.0 - depth, focus_disparity);
-                    float weight = ring_weight * (1.0 - smoothstep(0.025, 0.35,
-                        abs(neighbor_depth - depth) / disparity)) * min(neighbor_defocus / defocus, 1.0);
-                    blurred += aa_sample(neighbor) * weight;
-                    total += weight;
-                }
-            }
-            image = mix(image, blurred / total, amount);
-        }
-    }
+    // The source may already be upscaled. UV derivatives measure one output
+    // pixel independently of scene resolution and the reconstruction path.
+    vec2 output_pixel = abs(vec2(dFdx(texcoord.x), dFdy(texcoord.y)));
+    if (legacy_effects && full_reconstruction)
+        image = apply_depth_of_field(image, pixel, output_pixel, false);
     if (settings.grade.w > 0.0 && (settings.gray_weights.w > 0.5 || textureQueryLevels(sampler2D(frame_image, frame_sampler)) > 1))
     {
         // The source image's last mip is the measured scene-wide average.
@@ -203,10 +164,13 @@ void main()
         {
             int last_mip = textureQueryLevels(sampler2D(frame_image, frame_sampler)) - 1;
             vec3 average = texelFetch(sampler2D(frame_image, frame_sampler), ivec2(0), last_mip).rgb;
-            float luminance = dot(average, vec3(0.2126, 0.7152, 0.0722));
-            exposure = clamp(settings.color_map.z / max(luminance, 0.1), 0.65, 2.0);
+            float luminance = dot(average, vec3(0.30, 0.38, 0.22) / 0.90);
+            float floor_luminance = max(-settings.gray_weights.w, 0.0001);
+            exposure = mix(1.0, settings.color_map.z, settings.grade.w) /
+                mix(1.0, luminance + floor_luminance, settings.grade.w);
+            exposure = clamp(exposure, 1.0 / 128.0, 20.0);
         }
-        image = apply_tonemap(image, exposure, settings.grade.w);
+        image = apply_tonemap(image, exposure);
     }
     int mip_levels = textureQueryLevels(sampler2D(bloom_image, frame_sampler));
     if (settings.bloom.x > 0.0 && mip_levels > 0)
@@ -237,10 +201,27 @@ void main()
     if (legacy_effects && settings.noise.x > 0.0)
     {
         float tick = floor(settings.noise.w * max(settings.noise.z, 0.01));
-        vec2 cell = floor(texcoord * vec2(textureSize(sampler2D(frame_image, frame_sampler), 0)) /
-                          max(settings.noise.y, 1.0));
-        float n = random_noise(cell + tick * vec2(13.0, 37.0));
-        image *= mix(1.0, n * 2.0, settings.noise.x);
+        uint phase = uint(mod(tick, 65536.0));
+        vec3 grain;
+        if (settings.noise.y < 0.0)
+        {
+            // Match R2's integral tile count and frame-dependent texture offset.
+            vec2 size = vec2(textureSize(sampler2D(noise_image, frame_sampler), 0));
+            vec2 tile = floor(size * -settings.noise.y) + 1.0;
+            uint shift = phase * 2654435769u;
+            vec2 offset = floor(unpackUnorm2x16(shift) * tile) + 0.5;
+            // The fullscreen triangle maps pixel centers to normalized output UVs.
+            // Keep grain in display pixels even when the scene is upscaled.
+            vec2 extent = round(gl_FragCoord.xy / texcoord);
+            vec2 uv = texcoord * (floor(extent / tile) + 1.0) + offset / tile;
+            grain = texture(sampler2D(noise_image, frame_sampler), fract(uv)).rgb;
+        }
+        else
+        {
+            vec2 cell = floor(gl_FragCoord.xy / max(settings.noise.y, 1.0));
+            grain = vec3(random_noise(uvec2(cell), phase));
+        }
+        image *= mix(vec3(1.0), grain * 2.0, settings.noise.x);
     }
     image = finish_color_grade(image, settings.tint.rgb, settings.add.rgb, settings.grade);
     // A negative DOF strength selects the scene-resolution shaft channel.

@@ -197,7 +197,9 @@ void CTorch::Switch(bool light_on)
         // if(!pA)
         light_omni->set_active(light_on);
     }
-    glow_render->set_active(light_on);
+    // R2 and later draw the lamp through the light trace bone. The R1
+    // billboard uses an approximate attachment position at a distance.
+    glow_render->set_active(light_on && GEnv.Render->GenerationIsR1());
 
     if (light_trace_bone.c_str())
     {

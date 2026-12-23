@@ -286,6 +286,7 @@ void ForAllActionKeys(EGameActions action_id, Invocable&& invocable)
 
 extern ENGINE_API void CCC_RegisterInput();
 extern ENGINE_API void CCC_DeregisterInput();
+void RestoreLegacyContextBindings();
 
 struct con_cmd
 {

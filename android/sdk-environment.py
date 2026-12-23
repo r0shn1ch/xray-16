@@ -17,7 +17,7 @@ import zipfile
 
 
 NDK = "30.0.16248370"
-BUILD_TOOLS = "36.0.0"
+BUILD_TOOLS = "37.0.0"
 TOOLS_BUILD = "15859902"
 TOOLS_SHA256 = {
     "linux": "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583",
@@ -34,6 +34,7 @@ JDK_SHA256 = {
     ("mac", "aarch64"): "2a88ccb044a8fb00957be93245da6357c11b55717511509d147cbcc5d93b2109",
 }
 BUILD = Path(__file__).resolve().parents[1] / "build"
+INSTALLED_ONLY = os.environ.get("XRAY_DEPENDENCIES_INSTALLED_ONLY") == "ON"
 
 
 def download_archive(url, archive, expected):
@@ -54,6 +55,51 @@ def extract_zip(archive, directory):
             mode = (member.external_attr >> 16) & 0o777
             if mode and os.name != "nt":
                 filename.chmod(mode)
+
+
+def links_win32(compiler):
+    if not compiler:
+        return False
+    with tempfile.TemporaryDirectory() as work:
+        source = b"typedef char ptr32[sizeof(void*) == 4 ? 1 : -1]; int main(void) { return 0; }"
+        try:
+            result = subprocess.run([compiler, "-m32", "-static", "-x", "c", "-", "-o", "probe.exe"],
+                                    input=source, cwd=work, capture_output=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return result.returncode == 0 and (Path(work) / "probe.exe").is_file()
+
+
+def win32_host_compiler():
+    # LuaJIT runs minilua and buildvm on the host with target-sized pointers.
+    override = os.environ.get("LUAJIT_HOST_C_COMPILER") or os.environ.get("XRAY_WIN32_HOST_CC")
+    if override:
+        compiler = shutil.which(override)
+        if not links_win32(compiler):
+            raise RuntimeError("LUAJIT_HOST_C_COMPILER must link static 32-bit Windows executables")
+        return Path(compiler).absolute()
+    for name in ("i686-w64-mingw32-gcc", "i686-w64-mingw32-clang", "gcc", "clang"):
+        compiler = shutil.which(name)
+        if links_win32(compiler):
+            return Path(compiler).absolute()
+
+    version = "20261215"
+    package = f"llvm-mingw-{version}-ucrt-x86_64"
+    tool = Path(package) / "bin/i686-w64-mingw32-clang.exe"
+    if links_win32(BUILD / tool):
+        return BUILD / tool
+    if INSTALLED_ONLY:
+        raise RuntimeError("Install a 32-bit MinGW compiler or set LUAJIT_HOST_C_COMPILER")
+    BUILD.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=BUILD) as work:
+        archive = Path(work) / f"{package}.zip"
+        download_archive(f"https://github.com/mstorsjo/llvm-mingw/releases/download/{version}/{archive.name}",
+                         archive, "3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797")
+        extract_zip(archive, work)
+        if not links_win32(Path(work) / tool):
+            raise RuntimeError("Downloaded LLVM-MinGW cannot link 32-bit LuaJIT host tools")
+        (Path(work) / package).rename(BUILD / package)
+    return BUILD / tool
 
 
 def accepts_jdk(home):
@@ -91,6 +137,8 @@ def java_home():
     cache = BUILD / "jdk" / f"{host}-{architecture}-{JDK_RELEASE}"
     if accepts_jdk(cache):
         return cache
+    if INSTALLED_ONLY:
+        raise RuntimeError("No compatible JDK is installed. Set JAVA_HOME to JDK 17–23.")
     cache.parent.mkdir(parents=True, exist_ok=True)
     extension = "zip" if host == "windows" else "tar.gz"
     version = JDK_RELEASE.replace("+", "_")
@@ -154,18 +202,26 @@ def android_environment(native_only):
     apk_tool = "zipalign.exe" if windows else "zipalign"
     configured_ndk = os.environ.get("ANDROID_NDK_HOME") or os.environ.get("ANDROID_NDK_ROOT")
     ndk = Path(configured_ndk).resolve() if configured_ndk else root / "ndk" / NDK
-    if not (ndk / "build/cmake/android.toolchain.cmake").is_file():
+    if not INSTALLED_ONLY and not (ndk / "build/cmake/android.toolchain.cmake").is_file():
         ndk = root / "ndk" / NDK
 
     required = {f"ndk;{NDK}": ndk / "build/cmake/android.toolchain.cmake"}
     if not native_only:
         required.update({
             "platform-tools": root / "platform-tools" / ("adb.exe" if windows else "adb"),
-            "platforms;android-36": root / "platforms/android-36/android.jar",
+            "platforms;android-37.0": root / "platforms/android-37.0/android.jar",
             f"build-tools;{BUILD_TOOLS}": root / "build-tools" / BUILD_TOOLS / apk_tool,
         })
     missing = [package for package, path in required.items() if not path.is_file()]
+    if missing and INSTALLED_ONLY:
+        raise RuntimeError(f"Missing Android SDK packages in {root}: " + ", ".join(missing))
     environment = {"ANDROID_HOME": root, "ANDROID_SDK_ROOT": root, "ANDROID_NDK_HOME": ndk}
+    if windows:
+        if native_only:
+            if os.environ.get("XRAY_ANDROID_ABI", "armeabi-v7a") in ("armeabi-v7a", "x86"):
+                environment["LUAJIT_HOST_C_COMPILER"] = win32_host_compiler()
+        elif os.environ.get("XRAY_ANDROID_ARM64_ONLY") != "ON" and os.environ.get("XRAY_ANDROID_ABI_FILTER") != "x86_64":
+            environment["XRAY_WIN32_HOST_CC"] = win32_host_compiler()
     if missing or not native_only:
         java = java_home()
         environment["JAVA_HOME"] = java
@@ -182,5 +238,9 @@ def android_environment(native_only):
 
 
 if __name__ == "__main__":
-    for name, value in android_environment("--native-only" in sys.argv).items():
+    try:
+        environment = android_environment("--native-only" in sys.argv)
+    except RuntimeError as error:
+        sys.exit(str(error))
+    for name, value in environment.items():
         print(f"export {name}={shlex.quote(value.as_posix())}")

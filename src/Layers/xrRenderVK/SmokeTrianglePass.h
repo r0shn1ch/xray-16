@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FrameContext.h"
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -17,7 +18,7 @@ struct SmokeTriangleDispatch
 };
 
 bool load_smoke_triangle_dispatch(VkDevice device, PFN_vkGetDeviceProcAddr get_proc,
-    SmokeTriangleDispatch& dispatch, std::string& error);
+    SmokeTriangleDispatch& dispatch, xr_string& error);
 
 // Diagnostic draw with vertex-index positions and no game resources.
 class SmokeTrianglePass
@@ -29,7 +30,7 @@ public:
     SmokeTrianglePass() = default;
 
     bool initialize(VkDevice device, VkRenderPass render_pass, VkShaderModule vertex,
-        VkShaderModule fragment, const SmokeTriangleDispatch& dispatch, std::string& error);
+        VkShaderModule fragment, const SmokeTriangleDispatch& dispatch, xr_string& error);
     void record(const FrameRecordingContext& frame) const;
     void destroy();
 

@@ -19,6 +19,70 @@ _subprocess_run = subprocess.run
 
 
 class CompileVulkanShaderTest(unittest.TestCase):
+    def test_level_bindless_interfaces(self):
+        root = SCRIPT.parents[1] / "res/gamedata/shaders/vk"
+        for stage in ("vertex", "fragment"):
+            manifest = root / f"level-bindless-{stage}-variants.json"
+            variants = json.loads(manifest.read_text())["variants"]
+            self.assertEqual(len(variants), 2 if stage == "vertex" else 40)
+            self.assertEqual(len({v["output"] for v in variants}), len(variants))
+            if stage == "fragment":
+                self.assertEqual(sum("VK_FORWARD_OPAQUE=1" in v["define"] for v in variants), 16)
+                self.assertEqual(sum("VK_FORWARD_DEPTH=1" in v["define"] for v in variants), 8)
+            for variant in variants:
+                with self.subTest(shader=variant["output"]):
+                    self.check_level_interface(root.parent / variant["output"], stage, variant["define"])
+
+    def check_level_interface(self, path, stage, defines):
+        data = path.read_bytes()
+        words = struct.unpack(f"<{len(data) // 4}I", data)
+        self.assertEqual(words[0], 0x07230203)
+        instructions = {}
+        pos = 5
+        while pos < len(words):
+            size, opcode = divmod(words[pos], 65536)
+            self.assertGreater(size, 0)
+            instructions.setdefault(opcode, []).append(words[pos + 1:pos + size])
+            pos += size
+        self.assertEqual(pos, len(words))
+        # OpDecorate / OpMemberDecorate. Inspect IDs, independent of debug names.
+        decorations = instructions[71]
+        offsets = {}
+        for target, member, kind, *args in instructions[72]:
+            if kind == 35:
+                offsets.setdefault(target, {})[member] = args[0]
+        pointers = {ptr: target for ptr, storage, target in instructions[32]}
+        variables = instructions[59]
+        push = [offsets[pointers[ptr]] for ptr, _, storage, *_ in variables if storage == 9]
+        vertex = stage == "vertex"
+        # Legacy surface maps have no view-dependent parallax and omit the camera.
+        expected = [] if "VK_LEGACY_SURFACE_MAPS=1" in defines else [{0: 0 if vertex else 112}]
+        if "VK_TREE_WAVE=1" in defines:
+            expected = [{0: 0, 1: 64, 2: 80}]
+        self.assertEqual(push, expected)
+        varying = [var for _, var, storage, *_ in variables
+                   if storage == (3 if vertex else 1) and (var, 30, 8) in decorations]
+        self.assertEqual(len(varying), 1)
+        self.assertIn((varying[0], 14), decorations)  # Flat material index
+        if vertex:
+            self.assertTrue(any(d[1:] == (11, 43) for d in decorations))  # InstanceIndex
+            return
+        sets = {d[0]: d[2] for d in decorations if d[1] == 34}
+        bindings = {(sets[d[0]], d[2]) for d in decorations if d[1] == 33}
+        expected_bindings = {(1, 0), (2, 0), (2, 1)}
+        if "VK_FORWARD_OPAQUE=1" in defines:
+            expected_bindings.update((3, index) for index in range(13))
+        self.assertEqual(bindings, expected_bindings)
+        records = [element for array, element in instructions[29] if (array, 6, 176) in decorations]
+        self.assertEqual(len(records), 1)
+        self.assertEqual(offsets[records[0]], {i: 16 * i for i in range(11)})
+        self.assertEqual(252 in instructions, "VK_ALPHA_TEST=1" in defines)  # OpKill
+        if "VK_LIGHTMAP=1" in defines:
+            uses_lightmap = any(storage == 1 and (var, 30, 2) in decorations
+                                for _, var, storage, *_ in variables)
+            self.assertEqual(uses_lightmap, "VK_FORWARD_DEPTH=1" not in defines)
+
+
     @staticmethod
     def fake_dxc(path, body=""):
         path.write_text("#!/usr/bin/env python3\nimport sys, struct\nfrom pathlib import Path\n"

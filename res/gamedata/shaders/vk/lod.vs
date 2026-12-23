@@ -18,10 +18,12 @@ struct Fragment {
     [[vk::location(1)]] float2 uv0 : TEXCOORD1;
     [[vk::location(2)]] float2 uv1 : TEXCOORD2;
     [[vk::location(3)]] float hemi : TEXCOORD3;
+    [[vk::location(4)]] float3 world_position : TEXCOORD4;
 };
 Fragment main(Vertex v) {
     Fragment f;
-    f.position=mul(mvp,float4(lerp(v.second,v.first,blend),1));
+    f.world_position=lerp(v.second,v.first,blend);
+    f.position=mul(mvp,float4(f.world_position,1));
     f.position.y=-f.position.y;
     f.normal=lerp(v.n1,v.n0,blend);
     f.uv0=v.uv0; f.uv1=v.uv1;

@@ -74,13 +74,6 @@ if (APPLE)
     set(ENV{MACOSX_DEPLOYMENT_TARGET} ${CMAKE_OSX_DEPLOYMENT_TARGET})
 endif()
 
-# Clean unnecessary files in LuaJIT source directory
-execute_process(
-    COMMAND make clean
-    WORKING_DIRECTORY ${LUAJIT_DIR}
-)
-include(XrLuaJITSource.cmake)
-
 add_library(xrLuaJIT)
 
 # Compiler options
@@ -397,7 +390,7 @@ target_compile_options(xrLuaJIT
 )
 
 set(DASM_DASC "${LUAJIT_DIR}/vm_${DASM_ARCH}.dasc")
-set(DASM "${LUAJIT_VENDOR_DIR}/../dynasm/dynasm.lua")
+set(DASM "${LUAJIT_DIR}/../dynasm/dynasm.lua")
 set(BUILDVM_ARCH "${CMAKE_CURRENT_BINARY_DIR}/buildvm_arch.h")
 
 # Generate buildvm arch header

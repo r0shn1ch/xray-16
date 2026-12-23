@@ -3,7 +3,6 @@ layout(set = 1, binding = 0) uniform sampler2D scene_color;
 layout(set = 1, binding = 1) uniform sampler2D distortion_field;
 layout(set = 1, binding = 2) uniform sampler2D opaque_depth;
 layout(set = 1, binding = 3, std140) uniform Scene {
-    mat4 view_projection;
     mat4 inverse_view_projection;
     vec4 camera_position;
 } scene;

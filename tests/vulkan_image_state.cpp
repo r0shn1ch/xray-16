@@ -1,27 +1,26 @@
 #include "src/Layers/xrRenderVK/ImageStateTracker.h"
+#include "xrCommon/xr_vector.h"
 
 #include <cassert>
 #include <cstdint>
-#include <string>
-#include <vector>
+#include "xrCommon/xr_string.h"
 
 namespace
 {
 uint32_t barrier_calls = 0;
 VkPipelineStageFlags source_stage{};
 VkPipelineStageFlags destination_stage{};
-std::vector<VkImageMemoryBarrier> last_barriers;
+xr_vector<VkImageMemoryBarrier> last_barriers;
 
-void VKAPI_CALL capture_barrier(VkCommandBuffer, VkPipelineStageFlags source, VkPipelineStageFlags destination,
-    VkDependencyFlags, uint32_t, const VkMemoryBarrier*, uint32_t, const VkBufferMemoryBarrier*,
-    uint32_t image_count, const VkImageMemoryBarrier* images)
+void VKAPI_CALL capture_barrier(VkCommandBuffer, VkPipelineStageFlags source, VkPipelineStageFlags destination, VkDependencyFlags, uint32_t,
+    const VkMemoryBarrier*, uint32_t, const VkBufferMemoryBarrier*, uint32_t image_count, const VkImageMemoryBarrier* images)
 {
     ++barrier_calls;
     source_stage = source;
     destination_stage = destination;
     last_barriers.assign(images, images + image_count);
 }
-}
+} // namespace
 
 int main()
 {
@@ -34,8 +33,8 @@ int main()
     range.layerCount = 6;
 
     ImageStateTracker states;
-    ImageStateDispatch dispatch{capture_barrier};
-    std::string error;
+    ImageStateDispatch dispatch{ capture_barrier };
+    xr_string error;
     assert(states.register_image(fake_image, range, ImageUse::Undefined, error));
     assert(!states.register_image(fake_image, range, ImageUse::Undefined, error));
     assert(states.transition(fake_command, fake_image, ImageUse::TransferDestination, dispatch, error));
@@ -72,8 +71,7 @@ int main()
     partial_range.levelCount = 1;
     partial_range.baseArrayLayer = 2;
     partial_range.layerCount = 2;
-    assert(states.transition(fake_command, layered_image, partial_range, ImageUse::TransferDestination,
-        dispatch, error));
+    assert(states.transition(fake_command, layered_image, partial_range, ImageUse::TransferDestination, dispatch, error));
     assert(last_barriers.size() == 1);
     assert(last_barriers[0].subresourceRange.baseMipLevel == 1);
     assert(last_barriers[0].subresourceRange.levelCount == 1);
@@ -103,8 +101,7 @@ int main()
 
     partial_range.baseArrayLayer = 5;
     partial_range.layerCount = 2;
-    assert(!states.transition(fake_command, layered_image, partial_range, ImageUse::ColorAttachment,
-        dispatch, error));
+    assert(!states.transition(fake_command, layered_image, partial_range, ImageUse::ColorAttachment, dispatch, error));
     assert(barrier_calls == calls_after_layered_transition);
 
     const auto depth_stencil_image = reinterpret_cast<VkImage>(static_cast<uintptr_t>(5));
@@ -115,8 +112,7 @@ int main()
     assert(states.register_image(depth_stencil_image, depth_stencil_range, ImageUse::Undefined, error));
     VkImageSubresourceRange depth_only_range = depth_stencil_range;
     depth_only_range.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
-    assert(states.transition(fake_command, depth_stencil_image, depth_only_range,
-        ImageUse::DepthStencilAttachment, dispatch, error));
+    assert(states.transition(fake_command, depth_stencil_image, depth_only_range, ImageUse::DepthStencilAttachment, dispatch, error));
     assert(last_barriers.size() == 1);
     assert(last_barriers[0].subresourceRange.aspectMask == VK_IMAGE_ASPECT_DEPTH_BIT);
     assert(states.transition(fake_command, depth_stencil_image, ImageUse::Sampled, dispatch, error));
@@ -140,8 +136,7 @@ int main()
 
     const auto general_image = reinterpret_cast<VkImage>(static_cast<uintptr_t>(6));
     assert(states.register_image(general_image, range, ImageUse::Undefined, error));
-    assert(states.transition(fake_command, general_image, ImageUse::TransferDestinationGeneral,
-        dispatch, error));
+    assert(states.transition(fake_command, general_image, ImageUse::TransferDestinationGeneral, dispatch, error));
     assert(last_barriers.size() == 1);
     assert(last_barriers[0].oldLayout == VK_IMAGE_LAYOUT_UNDEFINED);
     assert(last_barriers[0].newLayout == VK_IMAGE_LAYOUT_GENERAL);

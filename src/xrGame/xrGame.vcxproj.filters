@@ -2562,6 +2562,9 @@
     <ClInclude Include="sound_player_inline.h">
       <Filter>AI\AComponents\SoundPlayer</Filter>
     </ClInclude>
+    <ClInclude Include="sound_collection_files.h">
+      <Filter>AI\AComponents\SoundPlayer\sound_collection_storage</Filter>
+    </ClInclude>
     <ClInclude Include="sound_collection_storage.h">
       <Filter>AI\AComponents\SoundPlayer\sound_collection_storage</Filter>
     </ClInclude>
@@ -7982,6 +7985,9 @@
       <Filter>Core\Client\Objects\tasks_info_dialogs\dialogs</Filter>
     </ClCompile>
     <ClCompile Include="game_news.cpp">
+      <Filter>Core\Client\Objects\tasks_info_dialogs\news</Filter>
+    </ClCompile>
+    <ClCompile Include="game_news_serialization.cpp">
       <Filter>Core\Client\Objects\tasks_info_dialogs\news</Filter>
     </ClCompile>
     <ClCompile Include="actor_statistic_mgr.cpp">

@@ -4,29 +4,39 @@
 #include "Include/xrRender/particles_systems_library_interface.hpp"
 #include "ParticleCatalog.h"
 #include "DeferredPass.h"
+#include "WeatherTextures.h"
 #include "VulkanEnvDescriptorRender.h"
 #include "Layers/xrRender/ParticleGroupDef.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 #include <memory>
-#include <vector>
 
 namespace xray::render::vulkan
 {
 class VulkanGameDevice;
+
 class VulkanEnvironmentRender final : public IEnvironmentRender
 {
 public:
-    explicit VulkanEnvironmentRender(VulkanGameDevice& device) : device_(device) {}
-    ~VulkanEnvironmentRender() override { Clear(); }
+    explicit VulkanEnvironmentRender(VulkanGameDevice& device) : m_device(device) {}
+
+    ~VulkanEnvironmentRender() override
+    {
+        Clear();
+    }
+
     void Copy(IEnvironmentRender& source) override;
     void RenderSky(CEnvironment& env) override;
     void RenderClouds(CEnvironment& env) override;
     void OnDeviceCreate() override;
     void OnDeviceDestroy() override;
     void Clear() override;
-    void lerp(CEnvDescriptorMixer& current, IEnvDescriptorRender* a,
-        IEnvDescriptorRender* b) override;
+    void lerp(CEnvDescriptorMixer& current, IEnvDescriptorRender* a, IEnvDescriptorRender* b) override;
+
     particles_systems::library_interface const& particles_systems_library() override
-    { return particles_; }
+    {
+        return m_particles;
+    }
 
 public:
     // The game-facing library can also be exercised with a decoded catalog
@@ -43,19 +53,23 @@ public:
         void load();
         void assign(ParticleCatalog catalog);
         void clear();
+
     private:
-        ParticleCatalog catalog_;
-        xr_vector<shared_str> ids_;
-        std::vector<std::unique_ptr<particles_systems::PS::CPGDef>> definitions_;
-        std::vector<particles_systems::PS::CPGDef const*> pointers_;
+        ParticleCatalog m_catalog;
+        xr_vector<shared_str> m_ids;
+        xr_vector<xr_unique_ptr<particles_systems::PS::CPGDef>> m_definitions;
+        xr_vector<particles_systems::PS::CPGDef const*> m_pointers;
     };
+
 private:
-    Library particles_;
-    VulkanGameDevice& device_;
-    VkImageView sky_a_{}, sky_b_{}, environment_a_{}, environment_b_{}, clouds_a_{}, clouds_b_{};
-    VkDescriptorSet weather_set_{};
-    WeatherLighting lighting_{};
-    float blend_{};
-    bool weather_error_reported_{};
+    Library m_particles;
+    VulkanGameDevice& m_device;
+    bool prepare_weather(const std::array<VkImageView, 6>& views);
+    void release_weather();
+    WeatherTextures m_requested{};
+    WeatherTextures m_weather{};
+    VkDescriptorSet m_weather_set{};
+    WeatherLighting m_lighting{};
+    bool m_weather_error_reported{};
 };
-}
+} // namespace xray::render::vulkan

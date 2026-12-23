@@ -29,6 +29,7 @@ else()
         sdk/tools/ffx_shader_compiler/libs/tiny-process-library)
     set(xray_fsr3_selection "-Dtree=${xray_fsr3_tree}")
 endif()
+include("${CMAKE_CURRENT_LIST_DIR}/FixFsrSwapchain.cmake")
 set(xray_fsr3_fetch
     "${CMAKE_COMMAND}"
     "-Ddestination=<SOURCE_DIR>"
@@ -37,6 +38,19 @@ set(xray_fsr3_fetch
     "${xray_fsr3_selection}"
     -P "${CMAKE_CURRENT_LIST_DIR}/FetchGitTree.cmake"
 )
+
+include(StageSdk)
+
+function(xray_prepare_fsr name)
+    xray_stage_sdk(${name})
+    set(sdk "${${name}_SOURCE_DIR}/sdk")
+    include(FixFsrLumaHistory)
+    if (ANDROID AND ANDROID_ABI STREQUAL "armeabi-v7a")
+        xray_patch_fsr32("${sdk}")
+    endif()
+    xray_fix_fsr_swapchain("${sdk}")
+    set(${name}_SOURCE_DIR "${${name}_SOURCE_DIR}" PARENT_SCOPE)
+endfunction()
 
 if (WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND
         (CMAKE_GENERATOR_PLATFORM STREQUAL "x64" OR CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$"))
@@ -55,29 +69,42 @@ if (WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND
     endif()
     FetchContent_Declare(xray_fsr3_windows
         DOWNLOAD_COMMAND ${xray_fsr3_fetch}
-        SOURCE_SUBDIR sdk
+        SOURCE_SUBDIR defer-sdk
     )
+    # SDK archives include shared utility sources. Keep them in separate
+    # objects so the linker can pull a single definition of each utility.
+    set(xray_fsr3_unity_build "${CMAKE_UNITY_BUILD}")
+    set(CMAKE_UNITY_BUILD OFF)
     FetchContent_MakeAvailable(xray_fsr3_windows)
+    xray_prepare_fsr(xray_fsr3_windows)
+    add_subdirectory("${xray_fsr3_windows_SOURCE_DIR}/sdk" "${xray_fsr3_windows_BINARY_DIR}")
+    set(CMAKE_UNITY_BUILD "${xray_fsr3_unity_build}")
+    unset(xray_fsr3_unity_build)
     if (xray_fsr3_multi_config)
         unset(CMAKE_PROJECT_FidelityFX-SDK_VK_x64_INCLUDE)
     endif()
 endif()
 
-if (ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
+if (ANDROID AND ANDROID_ABI MATCHES "^(arm64-v8a|armeabi-v7a)$")
+    # The SDK uses the ARM64 target name for both ARM ABIs.
+    if (ANDROID_ABI STREQUAL "armeabi-v7a")
+        set(xray_fsr3_source SOURCE_DIR "${CMAKE_CURRENT_BINARY_DIR}/_deps/fsr3-armv7"
+            BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/_deps/fsr3-armv7-build")
+    endif()
     set(FFX_API_BACKEND VK_ANDROID_ARM64 CACHE STRING "FidelityFX Vulkan Android backend" FORCE)
     set(FFX_FSR3 ON CACHE BOOL "Build FidelityFX FSR3" FORCE)
     set(FFX_AUTO_COMPILE_SHADERS ON CACHE BOOL "Compile FidelityFX shaders" FORCE)
     set(FFX_BUILD_AS_DLL OFF CACHE BOOL "Build FidelityFX as a shared library" FORCE)
     # Configure the SDK only after the host shader compiler is available.
-    set(xray_fsr3_android_subdir sdk)
-    if (NOT CMAKE_HOST_WIN32)
-        set(xray_fsr3_android_subdir host-tool-configuration)
-    endif()
     FetchContent_Declare(xray_fsr3_android
+        ${xray_fsr3_source}
         DOWNLOAD_COMMAND ${xray_fsr3_fetch}
-        SOURCE_SUBDIR "${xray_fsr3_android_subdir}"
+        SOURCE_SUBDIR defer-sdk
     )
+    set(xray_fsr3_unity_build "${CMAKE_UNITY_BUILD}")
+    set(CMAKE_UNITY_BUILD OFF)
     FetchContent_MakeAvailable(xray_fsr3_android)
+    xray_prepare_fsr(xray_fsr3_android)
     if (NOT CMAKE_HOST_WIN32)
         if (NOT FFX_SC_EXECUTABLE)
             find_program(FFX_SC_EXECUTABLE NAMES FidelityFX_SC NO_CMAKE_FIND_ROOT_PATH)
@@ -100,9 +127,11 @@ if (ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
             endif()
             set(FFX_SC_EXECUTABLE "${ffx_host_compiler}")
         endif()
-        add_subdirectory("${xray_fsr3_android_SOURCE_DIR}/sdk" "${xray_fsr3_android_BINARY_DIR}")
     endif()
+    add_subdirectory("${xray_fsr3_android_SOURCE_DIR}/sdk" "${xray_fsr3_android_BINARY_DIR}")
 
+    set(CMAKE_UNITY_BUILD "${xray_fsr3_unity_build}")
+    unset(xray_fsr3_unity_build)
     # API 26's loader does not export these core Vulkan commands.
     target_compile_definitions(ffx_backend_vk_android_arm64 PRIVATE
         vkGetPhysicalDeviceProperties2=xrayFsrGetPhysicalDeviceProperties2

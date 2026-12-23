@@ -21,16 +21,7 @@
 #endif // frequently in release code due to large amount of VERIFY
 
 // Our headers
-#ifdef XRAY_STATIC_BUILD
-#   define XRCORE_API
-#else
-#   ifdef XRCORE_EXPORTS
-#      define XRCORE_API XR_EXPORT
-#   else
-#      define XRCORE_API XR_IMPORT
-#      define TRACY_IMPORTS
-#   endif
-#endif
+#include "xrCoreAPI.h"
 
 #include <tracy/Tracy.hpp>
 

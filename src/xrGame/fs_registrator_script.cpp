@@ -263,8 +263,7 @@ void fs_registrator::script_register(lua_State* luaState)
             .def("exist", +[](CLocatorAPI* fs, pcstr path, pcstr name)
             {
                 string_path temp;
-                fs->update_path(temp, path, name);
-                return fs->GetFileDesc(temp);
+                return fs->exist(temp, path, name) ? fs->GetFileDesc(temp) : nullptr;
             })
             .def("exist", (FileStatus(CLocatorAPI::*)(LPCSTR, FSType))(&CLocatorAPI::exist))
             .def("exist", (FileStatus(CLocatorAPI::*)(LPCSTR, LPCSTR, FSType))(&CLocatorAPI::exist))

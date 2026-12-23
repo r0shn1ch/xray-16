@@ -1,11 +1,13 @@
 #pragma once
 
+#include "FrameMemoryUsage.h"
+#include "MemoryBudget.h"
+#include "xrCommon/xr_vector.h"
 #include <vulkan/vulkan.h>
 #include <nvrhi/vulkan.h>
 
 #include <cstdint>
-#include <string>
-#include <vector>
+#include "xrCommon/xr_string.h"
 
 namespace xray::render::vulkan
 {
@@ -25,7 +27,7 @@ struct FrameImagePoolDispatch
 struct FrameImageSharing
 {
     VkSharingMode mode = VK_SHARING_MODE_EXCLUSIVE;
-    std::vector<uint32_t> queue_families;
+    xr_vector<uint32_t> queue_families;
 
     void apply(VkImageCreateInfo& info) const
     {
@@ -44,17 +46,44 @@ class FrameImagePool
 {
 public:
     FrameImagePool() = default;
-    ~FrameImagePool() { reset(); }
+
+    ~FrameImagePool()
+    {
+        reset();
+    }
+
     FrameImagePool(const FrameImagePool&) = delete;
     FrameImagePool& operator=(const FrameImagePool&) = delete;
 
-    bool initialize(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory,
-        const FrameImagePoolDispatch& dispatch, nvrhi::vulkan::DeviceHandle nvrhi_device = {});
-    bool initialized() const { return device_ != VK_NULL_HANDLE; }
-    bool acquire(const VkImageCreateInfo& info, VkImage& image, std::string& error);
-    // Borrowed while the image remains acquired; some native images cannot be wrapped.
+    bool initialize(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory, const FrameImagePoolDispatch& dispatch,
+        nvrhi::vulkan::DeviceHandle nvrhi_device = {});
+
+    nvrhi::IDevice* nvrhi_device() const
+    {
+        return m_nvrhi_device.Get();
+    }
+
+    bool initialized() const
+    {
+        return m_device != VK_NULL_HANDLE;
+    }
+
+    bool acquire(const VkImageCreateInfo& info, VkImage& image, xr_string& error, ImageOwner owner = ImageOwner::Frame);
+    FrameMemoryUsage usage() const;
+    MemoryForecast forecast_resize(VkExtent2D scene, VkExtent2D next_scene, VkExtent2D output, VkExtent2D next_output, VkSampleCountFlagBits samples) const;
+    // Borrowed while acquired. Native-only formats and image flags have no NVRHI handle.
     nvrhi::ITexture* nvrhi_texture(VkImage image) const;
+
+    VkDeviceSize allocation_bytes(VkImage image) const
+    {
+        for (const auto& entry : m_entries)
+            if (entry.in_use && entry.image == image)
+                return entry.allocation;
+        return 0;
+    }
+
     bool release(VkImage image);
+    VkDeviceSize trim(const MemoryForecast& forecast, const MemoryBudget& budget);
     void tick();
     void reset();
 
@@ -70,22 +99,32 @@ private:
         VkImageTiling tiling{};
         VkImageUsageFlags usage{};
         VkSharingMode sharing{};
-        std::vector<uint32_t> sharing_queue_families;
+        xr_vector<uint32_t> sharing_queue_families;
         VkImageLayout initial_layout{};
+
         bool operator==(const Descriptor& other) const
         {
             return usage == other.usage && same_layout(other);
         }
+
         bool same_layout(const Descriptor& other) const
         {
-            return flags == other.flags && type == other.type && format == other.format &&
-                extent.width == other.extent.width && extent.height == other.extent.height &&
-                extent.depth == other.extent.depth && mips == other.mips && layers == other.layers &&
-                samples == other.samples && tiling == other.tiling &&
-                sharing == other.sharing && sharing_queue_families == other.sharing_queue_families &&
+            return flags == other.flags &&
+                type == other.type &&
+                format == other.format &&
+                extent.width == other.extent.width &&
+                extent.height == other.extent.height &&
+                extent.depth == other.extent.depth &&
+                mips == other.mips &&
+                layers == other.layers &&
+                samples == other.samples &&
+                tiling == other.tiling &&
+                sharing == other.sharing &&
+                sharing_queue_families == other.sharing_queue_families &&
                 initial_layout == other.initial_layout;
         }
     };
+
     struct Entry
     {
         Descriptor descriptor{};
@@ -94,16 +133,23 @@ private:
         nvrhi::TextureHandle nvrhi_texture;
         uint64_t last_used{};
         bool in_use{};
+        ImageOwner owner{};
+        VkDeviceSize allocation{};
+        uint32_t heap{};
+        VkDeviceSize alignment{};
     };
+
     static Descriptor describe(const VkImageCreateInfo& info);
     void destroy(Entry& entry);
 
-    VkDevice device_{};
-    VkPhysicalDeviceMemoryProperties memory_{};
-    FrameImagePoolDispatch vk_{};
-    nvrhi::vulkan::DeviceHandle nvrhi_device_;
-    std::vector<Entry> entries_;
-    uint64_t frame_{};
-    static constexpr uint64_t EvictAfterFrames = 4;
+    VkDevice m_device{};
+    VkPhysicalDeviceMemoryProperties m_memory{};
+    FrameImagePoolDispatch m_vk{};
+    nvrhi::vulkan::DeviceHandle m_nvrhi_device;
+    xr_vector<Entry> m_entries;
+    mutable FrameMemoryUsage m_usage{};
+    mutable bool m_usage_dirty{ true };
+    uint64_t m_frame{};
+    static constexpr uint64_t EVICT_AFTER_FRAMES = 4;
 };
-}
+} // namespace xray::render::vulkan

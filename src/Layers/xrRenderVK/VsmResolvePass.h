@@ -1,7 +1,9 @@
 #pragma once
+#include "FrameKernel.h"
+#include "xrCommon/xr_string.h"
 #include "BufferResource.h"
 #include "FrameContext.h"
-#include <vector>
+#include "xrCommon/xr_vector.h"
 
 namespace xray::render::vulkan
 {
@@ -14,6 +16,7 @@ struct VsmResolveParameters
     uint32_t dynamic_columns{}, dynamic_enabled{}, static_slots{}, dynamic_slots{};
     float near_depth{}, inverse_depth_range{}, bias{}, reserved{};
 };
+
 static_assert(sizeof(VsmResolveParameters) == 272);
 
 // R32_SFLOAT output images need STORAGE and SAMPLED usage. Atlas sampling,
@@ -21,38 +24,33 @@ static_assert(sizeof(VsmResolveParameters) == 272);
 class VsmResolvePass
 {
 public:
-    ~VsmResolvePass() { destroy(); }
+    ~VsmResolvePass()
+    {
+        destroy();
+    }
+
     VsmResolvePass() = default;
     VsmResolvePass(const VsmResolvePass&) = delete;
     VsmResolvePass& operator=(const VsmResolvePass&) = delete;
-    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent,
-        const std::vector<VkImageView>& depths, VkImageView static_atlas, VkImageView dynamic_atlas,
-        VkSampler sampler, const std::vector<BufferResource*>& static_tables,
-        const std::vector<BufferResource*>& dynamic_tables, const std::vector<BufferResource*>& parameters,
-        const std::vector<VkImage>& images, const std::vector<VkImageView>& views,
-        VkPipelineCache cache, std::string& error);
-    bool record(const FrameRecordingContext& frame, const VsmResolveParameters& parameters,
-        VkImageLayout old_layout, std::string& error, uint32_t table_image = UINT32_MAX,
-        const BufferResource* static_override = nullptr, const BufferResource* dynamic_override = nullptr,
+    bool initialize(VkDevice device, PFN_vkGetDeviceProcAddr get, VkExtent2D extent, const xr_vector<VkImageView>& depths, VkImageView static_atlas,
+        VkImageView dynamic_atlas, VkSampler sampler, const xr_vector<BufferResource*>& static_tables, const xr_vector<BufferResource*>& dynamic_tables,
+        const xr_vector<BufferResource*>& parameters, const xr_vector<VkImage>& images, const xr_vector<VkImageView>& views, VkPipelineCache cache,
+        xr_string& error, nvrhi::IDevice* rhi = nullptr);
+    bool record(const FrameRecordingContext& frame, const VsmResolveParameters& parameters, VkImageLayout old_layout, xr_string& error,
+        uint32_t table_image = UINT32_MAX, const BufferResource* static_override = nullptr, const BufferResource* dynamic_override = nullptr,
         VkImageView ray_view = VK_NULL_HANDLE, VkSampler ray_sampler = VK_NULL_HANDLE) const;
     void destroy();
+
 private:
-    VkDevice device_{}; VkExtent2D extent_{};
-    VkDescriptorSetLayout set_layout_{}; VkDescriptorPool pool_{};
-    VkPipelineLayout layout_{}; VkPipeline pipeline_{};
-    std::vector<VkDescriptorSet> sets_;
-    std::vector<VkImage> images_;
-    std::vector<VkImageView> fallback_views_;
-    VkSampler fallback_sampler_{};
-    std::vector<BufferResource*> static_tables_, dynamic_tables_, parameters_;
-    PFN_vkDestroyDescriptorSetLayout destroy_set_layout_{};
-    PFN_vkDestroyDescriptorPool destroy_pool_{};
-    PFN_vkDestroyPipelineLayout destroy_layout_{};
-    PFN_vkDestroyPipeline destroy_pipeline_{};
-    PFN_vkCmdBindPipeline bind_pipeline_{};
-    PFN_vkCmdBindDescriptorSets bind_sets_{};
-    PFN_vkCmdDispatch dispatch_{};
-    PFN_vkCmdPipelineBarrier barrier_{};
-    PFN_vkUpdateDescriptorSets update_sets_{};
+    VkDevice m_device{};
+    VkExtent2D m_extent{};
+    FrameKernel m_kernel;
+    FrameBindings m_sets;
+    xr_vector<VkImage> m_images;
+    xr_vector<VkImageView> m_fallback_views;
+    VkSampler m_fallback_sampler{};
+    xr_vector<BufferResource*> m_static_tables, m_dynamic_tables, m_parameters;
+    PFN_vkCmdPipelineBarrier m_barrier{};
+    PFN_vkUpdateDescriptorSets m_update_sets{};
 };
-}
+} // namespace xray::render::vulkan

@@ -16,7 +16,6 @@
 
 struct Vertex {
     [[vk::location(0)]] float3 position : POSITION;
-    [[vk::location(1)]] float3 normal : NORMAL;
     [[vk::location(2)]] float2 uv : TEXCOORD0;
     [[vk::location(5)]] float2 lightmap_uv : TEXCOORD1;
     [[vk::location(6)]] float4 baked : COLOR0;
@@ -43,10 +42,7 @@ Fragment main(Vertex vertex) {
         vertex.instance_rotation, vertex.lightmap_uv.x, object_rotation, base_matrix_u.z);
     result.position = mul(mvp, float4(p, 1.0));
     result.position.y = -result.position.y;
-    result.normal = rotate_detail(vertex.normal, vertex.instance_rotation);
-    float length_squared = dot(result.normal, result.normal);
-    result.normal = length_squared > 1e-12 && length_squared < 1e20 ?
-        result.normal * rsqrt(length_squared) : float3(0, 1, 0);
+    result.normal = detail_normal(p, vertex.instance_position_scale.xyz);
     result.tangent = rotate_detail(vertex.tangent, vertex.instance_rotation);
     result.bitangent = rotate_detail(vertex.bitangent, vertex.instance_rotation);
     result.uv = vertex.uv;

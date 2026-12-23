@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Include/xrRender/Kinematics.h"
+#include "xrCommon/xr_string.h"
 #include "Include/xrRender/KinematicsAnimated.h"
 #include "ModelGeometry.h"
 #include "SkeletonBones.h"
@@ -8,28 +9,34 @@
 #include "MotionPlayback.h"
 #include "GpuParticleCollisionData.h"
 #include "xrCore/Animation/Bone.hpp"
+#include "xrCore/Threading/Lock.hpp"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #include <memory>
-#include <vector>
 
 namespace xray::render::vulkan
 {
-class VulkanKinematics final : public IKinematics, public IKinematicsAnimated
+struct VulkanMotionSet;
+
+class VulkanKinematics final : public IKinematics,
+                               public IKinematicsAnimated
 {
 public:
-    static std::unique_ptr<VulkanKinematics> create(const SkeletonBones& source,
-        IRenderVisual* owner, std::string& error);
+    static xr_unique_ptr<VulkanKinematics> create(const SkeletonBones& source, IRenderVisual* owner, xr_string& error,
+        xr_shared_ptr<VulkanMotionSet> animation = {});
+    xr_shared_ptr<VulkanMotionSet> motion_set() const;
     VulkanKinematics(const VulkanKinematics& source, IRenderVisual* owner);
-    bool attach_geometry(const ModelGeometry& geometry, std::string& error);
-    bool export_collision_triangles(std::vector<std::vector<GpuParticleCollisionTriangle>>& result, std::string& error);
-    void set_motions(std::vector<MotionSlot> motions);
-    const std::vector<MotionSlot>& motions() const;
-    bool play_motion(const std::string& name, bool fx = false, bool mixing = true,
-        float power = 1.f, MotionPlayback::Finished finished = {});
+    bool attach_geometry(const ModelGeometry& geometry, xr_string& error);
+    bool export_collision_triangles(xr_vector<xr_vector<GpuParticleCollisionTriangle>>& result, xr_string& error);
+    void set_motions(xr_vector<MotionSlot> motions);
+    const xr_vector<MotionSlot>& motions() const;
+    bool play_motion(const xr_string& name, bool fx = false, bool mixing = true, float power = 1.f, MotionPlayback::Finished finished = {});
     void advance_motions(float seconds);
-    void stop_motions(uint16_t part = UINT16_MAX);
+    void stop_motions(u16 part = UINT16_MAX);
     void reset_instance_state();
 
+    Lock& LL_GetPoseLock() override { return m_pose_lock; }
     void Bone_Calculate(CBoneData* bone, Fmatrix* parent) override;
     void Bone_GetAnimPos(Fmatrix& pos, u16 id, u8, bool) override;
     bool PickBone(const Fmatrix&, pick_result&, float, const Fvector&, const Fvector&, u16) override;
@@ -51,26 +58,73 @@ public:
     const Fbox& GetBox() const override;
     void LL_GetBindTransform(xr_vector<Fmatrix>& matrices) override;
     int LL_GetBoneGroups(xr_vector<xr_vector<u16>>& groups) override;
-    u16 LL_GetBoneRoot() override { return root_; }
+
+    u16 LL_GetBoneRoot() override
+    {
+        return m_root;
+    }
+
     void LL_SetBoneRoot(u16 id) override;
     BOOL LL_GetBoneVisible(u16 id) override;
     void LL_SetBoneVisible(u16 id, BOOL visible, BOOL recursive) override;
-    u64 LL_GetBonesVisible() override { return visible_; }
+
+    u64 LL_GetBonesVisible() override
+    {
+        return m_visible;
+    }
+
     u64 LL_GetBonesVisibleSignature() override;
     void LL_SetBonesVisible(u64 mask) override;
     void LL_AddTransformToBone(KinematicsABT::additional_bone_transform& transform) override;
     void LL_ClearAdditionalTransform(u16 id) override;
     void CalculateBones(BOOL force = FALSE) override;
-    void CalculateBones_Invalidate() override { dirty_ = true; }
+
+    void CalculateBones_Invalidate() override
+    {
+        m_dirty = true;
+    }
+
     void Callback(UpdateCallback callback, void* param) override;
-    void SetUpdateCallback(UpdateCallback callback) override { update_ = callback; }
-    void SetUpdateCallbackParam(void* param) override { update_param_ = param; }
-    UpdateCallback GetUpdateCallback() override { return update_; }
-    void* GetUpdateCallbackParam() override { return update_param_; }
-    IRenderVisual* dcast_RenderVisual() override { return owner_; }
-    IKinematicsAnimated* dcast_PKinematicsAnimated() override { return this; }
-    IKinematics* dcast_PKinematics() override { return this; }
-    void OnCalculateBones() override { UpdateTracks(); }
+
+    void SetUpdateCallback(UpdateCallback callback) override
+    {
+        m_update = callback;
+    }
+
+    void SetUpdateCallbackParam(void* param) override
+    {
+        m_update_param = param;
+    }
+
+    UpdateCallback GetUpdateCallback() override
+    {
+        return m_update;
+    }
+
+    void* GetUpdateCallbackParam() override
+    {
+        return m_update_param;
+    }
+
+    IRenderVisual* dcast_RenderVisual() override
+    {
+        return m_owner;
+    }
+
+    IKinematicsAnimated* dcast_PKinematicsAnimated() override
+    {
+        return this;
+    }
+
+    IKinematics* dcast_PKinematics() override
+    {
+        return this;
+    }
+
+    void OnCalculateBones() override
+    {
+        UpdateTracks();
+    }
 #ifdef DEBUG
     std::pair<LPCSTR, LPCSTR> LL_MotionDefName_dbg(MotionID id) override;
     void LL_DumpBlends_dbg() override;
@@ -85,16 +139,32 @@ public:
     CMotion* LL_GetMotion(MotionID id, u16 bone) override;
     void LL_BuldBoneMatrixDequatize(const CBoneData* bone, u8 mask, SKeyTable& keys) override;
     void LL_BoneMatrixBuild(CBoneInstance& instance, const Fmatrix* parent, const SKeyTable& keys) override;
-    IBlendDestroyCallback* GetBlendDestroyCallback() override { return blend_destroy_; }
-    void SetBlendDestroyCallback(IBlendDestroyCallback* callback) override { blend_destroy_ = callback; }
-    void SetUpdateTracksCalback(IUpdateTracksCallback* callback) override { tracks_update_ = callback; }
-    IUpdateTracksCallback* GetUpdateTracksCalback() override { return tracks_update_; }
+
+    IBlendDestroyCallback* GetBlendDestroyCallback() override
+    {
+        return m_blend_destroy;
+    }
+
+    void SetBlendDestroyCallback(IBlendDestroyCallback* callback) override
+    {
+        m_blend_destroy = callback;
+    }
+
+    void SetUpdateTracksCalback(IUpdateTracksCallback* callback) override
+    {
+        m_tracks_update = callback;
+    }
+
+    IUpdateTracksCallback* GetUpdateTracksCalback() override
+    {
+        return m_tracks_update;
+    }
+
     MotionID LL_MotionID(LPCSTR name) override;
     u16 LL_PartID(LPCSTR name) override;
-    CBlend* LL_PlayCycle(u16 part, MotionID id, BOOL mixing, float accrue, float falloff,
-        float speed, BOOL noloop, PlayCallback callback, LPVOID param, u8 channel) override;
-    CBlend* LL_PlayCycle(u16 part, MotionID id, BOOL mixing, PlayCallback callback,
-        LPVOID param, u8 channel) override;
+    CBlend* LL_PlayCycle(u16 part, MotionID id, BOOL mixing, float accrue, float falloff, float speed, BOOL noloop, PlayCallback callback, LPVOID param,
+        u8 channel) override;
+    CBlend* LL_PlayCycle(u16 part, MotionID id, BOOL mixing, PlayCallback callback, LPVOID param, u8 channel) override;
     void LL_CloseCycle(u16 part, u8 mask) override;
     void LL_SetChannelFactor(u16 channel, float factor) override;
     void UpdateTracks() override;
@@ -111,39 +181,57 @@ public:
     CBlend* PlayFX(LPCSTR name, float power) override;
     CBlend* PlayFX(MotionID id, float power) override;
     CBlend* PlayFX_Safe(cpcstr name, float power) override;
-    const CPartition& partitions() const override { return partitions_; }
+
+    const CPartition& partitions() const override
+    {
+        return m_partitions;
+    }
+
     float get_animation_length(MotionID id) override;
 #ifdef DEBUG
     void DebugRender(Fmatrix& world) override;
-    shared_str getDebugName() override { return "vulkan_kinematics"; }
+
+    shared_str getDebugName() override
+    {
+        return "vulkan_kinematics";
+    }
 #endif
 
 private:
+    void calculate_subtree(CBoneData* bone, Fmatrix* parent);
+    void initialize_partitions();
     struct Data;
-    CBlend* create_blend(u16 part, MotionID id, bool fx, bool mixing,
-        float accrue, float falloff, float speed, float power, bool noloop,
-        PlayCallback callback, LPVOID param, u8 channel);
+    CBlend* create_blend(u16 part, MotionID id, bool fx, bool mixing, float accrue, float falloff, float speed, float power, bool noloop, PlayCallback callback,
+        LPVOID param, u8 channel);
     bool valid_motion(MotionID id) const;
-    VulkanKinematics(std::shared_ptr<Data> data, IRenderVisual* owner);
+    xr_vector<Fmatrix> capture_render_pose();
+    template <class T, class... Args>
+    friend T* ::xr_new(Args&&... args);
+    VulkanKinematics(xr_shared_ptr<Data> data, IRenderVisual* owner);
     void bind_transform(u16 id, const Fmatrix& parent, xr_vector<Fmatrix>& matrices);
     void set_visible(u16 id, BOOL visible, BOOL recursive);
-    std::shared_ptr<Data> data_;
-    IRenderVisual* owner_{};
-    std::vector<CBoneInstance> instances_;
-    std::vector<KinematicsABT::additional_bone_transform> offsets_;
-    MotionPlayback playback_;
-    CPartition partitions_;
-    std::vector<std::unique_ptr<CBlend>> blends_;
-    IBlendDestroyCallback* blend_destroy_{};
-    IUpdateTracksCallback* tracks_update_{};
-    u32 last_motion_frame_{UINT32_MAX};
-    u32 last_bones_frame_{UINT32_MAX};
-    float channel_factors_[4]{1.f, 1.f, 1.f, 1.f};
-    u16 root_ = BI_NONE;
-    u64 visible_{};
-    std::vector<uint8_t> extended_visibility_;
-    bool dirty_{true};
-    UpdateCallback update_{};
-    void* update_param_{};
+    xr_shared_ptr<Data> m_data;
+    IRenderVisual* m_owner{};
+    Lock m_pose_lock
+#ifdef CONFIG_PROFILE_LOCKS
+        { MUTEX_PROFILE_ID(VulkanKinematics) }
+#endif
+        ;
+    xr_vector<CBoneInstance> m_instances;
+    xr_vector<KinematicsABT::additional_bone_transform> m_offsets;
+    MotionPlayback m_playback;
+    CPartition m_partitions;
+    xr_vector<xr_unique_ptr<CBlend>> m_blends;
+    IBlendDestroyCallback* m_blend_destroy{};
+    IUpdateTracksCallback* m_tracks_update{};
+    u32 m_last_motion_frame{ UINT32_MAX };
+    u32 m_last_bones_frame{ UINT32_MAX };
+    float m_channel_factors[4]{ 1.f, 1.f, 1.f, 1.f };
+    u16 m_root = BI_NONE;
+    u64 m_visible{};
+    xr_vector<u8> m_extended_visibility;
+    bool m_dirty{ true };
+    UpdateCallback m_update{};
+    void* m_update_param{};
 };
-}
+} // namespace xray::render::vulkan

@@ -1,6 +1,6 @@
 #pragma once
 #include <cstdint>
-#include <vector>
+#include "xrCommon/xr_vector.h"
 
 namespace xray::grass
 {
@@ -11,6 +11,7 @@ struct Entity
     float position[3]{}, radius{};
     float velocity[3]{}, weight{};
 };
+
 static_assert(sizeof(Entity) == 32);
 
 struct Sample
@@ -25,6 +26,6 @@ struct Frame
 {
     uint32_t frame{}, time_ms{};
     uint64_t revision{};
-    std::vector<Entity> entities;
+    xr_vector<Entity> entities;
 };
-}
+} // namespace xray::grass

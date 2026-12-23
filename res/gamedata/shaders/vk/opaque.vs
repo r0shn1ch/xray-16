@@ -1,6 +1,10 @@
 // Level and object geometry share the Vulkan G-buffer vertex layout.
 [[vk::push_constant]] cbuffer Camera {
     float4x4 mvp;
+#if defined(VK_BINDLESS_LEVEL) && defined(VK_TREE_WAVE)
+    float4 object_rotation;
+    float2 wind_direction;
+#elif !defined(VK_BINDLESS_LEVEL)
     float4 material_padding[4]; // bytes 64..127 belong to fragment material data
     float4 base_matrix_u;
     float4 base_matrix_v;
@@ -10,7 +14,7 @@
     float4 environment_matrix_v;
     float4 environment_matrix_z;
     float4 object_rotation; // bytes 240..255 never alias material data
-
+#endif
 };
 
 struct Vertex
@@ -54,11 +58,13 @@ struct Fragment
 #endif
 };
 
+#if !defined(VK_BINDLESS_LEVEL)
 float3 rotate_object(float3 value)
 {
     return value + 2.0 * cross(object_rotation.xyz,
         cross(object_rotation.xyz, value) + object_rotation.w * value);
 }
+#endif
 
 float3 finite_normal(float3 value, float3 fallback)
 {
@@ -91,7 +97,11 @@ Fragment main(Vertex vertex)
     float phase = frac(object_rotation.w + dot(vertex.position, object_rotation.xyz));
     float cyclic = 2.8284271 * phase - 1.4142136;
     float bend = (vertex.position.y - vertex.tree_wind.y) * (cyclic * cyclic - 1.0) * vertex.tree_wind.x;
+#if defined(VK_BINDLESS_LEVEL)
+    vertex.position.xz += wind_direction * bend;
+#else
     vertex.position.xz += float2(base_matrix_u.z, base_matrix_v.z) * bend;
+#endif
 #endif
     fragment.position = mul(mvp, float4(vertex.position, 1.0));
     // X-Ray's projection is Y-up; a positive-height Vulkan viewport is Y-down.
@@ -103,11 +113,10 @@ Fragment main(Vertex vertex)
     fragment.normal = finite_normal(rotate_object(vertex.normal), float3(0.0, 1.0, 0.0));
     fragment.tangent=rotate_object(vertex.tangent);fragment.bitangent=rotate_object(vertex.bitangent);
 #endif
-    fragment.hemi = saturate(0.5 + 0.5 * fragment.normal.y);
-#if defined(VK_TREE_STATIC) && defined(LEVEL_GEOMETRY)
+#if defined(LEVEL_GEOMETRY)
     fragment.hemi = vertex.baked.a;
-#endif
-#if !defined(LEVEL_GEOMETRY)
+#else
+    fragment.hemi = saturate(0.5 + 0.5 * fragment.normal.y);
     if (base_matrix_u.z >= 0.0)
     {
         float3 world_normal = normalize(fragment.normal);

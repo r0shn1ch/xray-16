@@ -79,6 +79,9 @@
     <ClInclude Include="..\xrCommon\xr_unordered_map.h">
       <Filter>xrCommon</Filter>
     </ClInclude>
+    <ClInclude Include="..\xrCommon\xr_unordered_set.h">
+      <Filter>xrCommon</Filter>
+    </ClInclude>
     <ClInclude Include="..\xrCommon\xr_array.h">
       <Filter>xrCommon</Filter>
     </ClInclude>

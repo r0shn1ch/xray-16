@@ -37,90 +37,54 @@ void CStreamReader::construct(int file_mapping_handle, const size_t& start_offse
 void CStreamReader::destroy() { unmap(); }
 void CStreamReader::map(const size_t& new_offset)
 {
-    VERIFY(new_offset <= m_file_size);
-    m_current_offset_from_start = new_offset;
-
-    const size_t granularity = FS.dwAllocGranularity;
-    size_t start_offset = m_start_offset + new_offset;
-    const size_t pure_start_offset = start_offset;
-    start_offset = (start_offset / granularity) * granularity;
-
-    VERIFY(pure_start_offset >= start_offset);
-    const size_t pure_end_offset = m_window_size + pure_start_offset;
-    size_t end_offset = pure_end_offset / granularity;
-    if (pure_end_offset % granularity)
-        ++end_offset;
-
-    end_offset *= granularity;
-    if (end_offset > m_archive_size)
-        end_offset = m_archive_size;
-
-    m_current_window_size = end_offset - start_offset;
+    R_ASSERT(m_file_size && new_offset <= m_file_size);
+    R_ASSERT(m_start_offset <= m_archive_size && m_file_size <= m_archive_size - m_start_offset);
+    // Keep a valid view when seeking directly to EOF.
+    m_current_offset_from_start = std::min(new_offset, m_file_size - 1);
+    const size_t position = m_start_offset + m_current_offset_from_start;
+    const size_t prefix = position % FS.dwAllocGranularity;
+    const size_t start_offset = position - prefix;
+    m_current_window_size = std::min(m_window_size, m_file_size - m_current_offset_from_start);
+    const size_t mapping_size = prefix + m_current_window_size;
 #if defined(XR_PLATFORM_WINDOWS)
     m_current_map_view_of_file =
-        static_cast<u8*>(MapViewOfFile(m_file_mapping_handle, FILE_MAP_READ, 0, start_offset, m_current_window_size));
+        static_cast<u8*>(MapViewOfFile(m_file_mapping_handle, FILE_MAP_READ, 0, start_offset, mapping_size));
+    R_ASSERT2(m_current_map_view_of_file, "Cannot map archive stream window");
 #elif defined(XR_PLATFORM_POSIX)
     m_current_map_view_of_file =
-        static_cast<u8*>(::mmap(NULL, m_current_window_size, PROT_READ, MAP_SHARED, m_file_mapping_handle, start_offset));
+        static_cast<u8*>(::mmap(nullptr, mapping_size, PROT_READ, MAP_SHARED, m_file_mapping_handle, start_offset));
+    R_ASSERT2(m_current_map_view_of_file != MAP_FAILED, "Cannot map archive stream window");
 #else
 #   error Select or add implementation for your platform
 #endif
-    m_current_pointer = m_current_map_view_of_file;
-
-    const size_t difference = pure_start_offset - start_offset;
-    m_current_window_size -= difference;
-    m_current_pointer += difference;
-    m_start_pointer = m_current_pointer;
+    m_start_pointer = m_current_map_view_of_file + prefix;
+    m_current_pointer = m_start_pointer + (new_offset - m_current_offset_from_start);
 }
 
 void CStreamReader::advance(const int& offset)
 {
-    VERIFY(m_current_pointer >= m_start_pointer);
-    VERIFY(size_t(m_current_pointer - m_start_pointer) <= m_current_window_size);
-    const int offset_inside_window = int(m_current_pointer - m_start_pointer);
-    if (offset_inside_window + offset >= (int)m_current_window_size)
-    {
-        remap(m_current_offset_from_start + offset_inside_window + offset);
-        return;
-    }
-
-    if (offset_inside_window + offset < 0)
-    {
-        remap(m_current_offset_from_start + offset_inside_window + offset);
-        return;
-    }
-
-    m_current_pointer += offset;
+    const size_t position = tell() + offset;
+    R_ASSERT(position <= m_file_size);
+    const size_t end = m_current_offset_from_start + m_current_window_size;
+    if (position < m_current_offset_from_start || position > end || (position == end && position != m_file_size))
+        remap(position);
+    else
+        m_current_pointer = m_start_pointer + (position - m_current_offset_from_start);
 }
 
-void CStreamReader::r(void* _buffer, size_t buffer_size)
+void CStreamReader::r(void* buffer, size_t size)
 {
-    VERIFY(m_current_pointer >= m_start_pointer);
-    VERIFY(size_t(m_current_pointer - m_start_pointer) <= m_current_window_size);
-
-    const int offset_inside_window = int(m_current_pointer - m_start_pointer);
-    if (offset_inside_window + buffer_size < m_current_window_size)
+    R_ASSERT(size <= m_file_size - tell());
+    auto* out = static_cast<u8*>(buffer);
+    while (size)
     {
-        memcpy(_buffer, m_current_pointer, buffer_size);
-        m_current_pointer += buffer_size;
-        return;
+        const size_t available = m_current_window_size - (m_current_pointer - m_start_pointer);
+        const size_t count = std::min(size, available);
+        std::memcpy(out, m_current_pointer, count);
+        out += count;
+        size -= count;
+        advance(static_cast<int>(count));
     }
-
-    u8* buffer = static_cast<u8*>(_buffer);
-    size_t elapsed_in_window = m_current_window_size - (m_current_pointer - m_start_pointer);
-
-    do
-    {
-        memcpy(buffer, m_current_pointer, elapsed_in_window);
-        buffer += elapsed_in_window;
-        buffer_size -= elapsed_in_window;
-        advance(elapsed_in_window);
-
-        elapsed_in_window = m_current_window_size;
-    } while (m_current_window_size < buffer_size);
-
-    memcpy(buffer, m_current_pointer, buffer_size);
-    advance(buffer_size);
 }
 
 CStreamReader* CStreamReader::open_chunk(const size_t& chunk_id)
@@ -140,39 +104,30 @@ CStreamReader* CStreamReader::open_chunk(const size_t& chunk_id)
 u32 CStreamReader::find_chunk(u32 ID, bool* bCompressed) { return inherited::find_chunk(ID, bCompressed); }
 void CStreamReader::r_stringZ(shared_str& dest)
 {
-    char* dest_str = nullptr;
-    size_t current_str_size = 0;
-    u8* end_str = nullptr;
-    do
+    xr_string value;
+    while (!eof())
     {
-        u8* end_ptr = m_start_pointer + m_current_window_size;
-        end_str = m_current_pointer;
-        while (end_str < end_ptr)
+        const size_t available = m_current_window_size - (m_current_pointer - m_start_pointer);
+        const auto* end = static_cast<const u8*>(std::memchr(m_current_pointer, 0, available));
+        const auto* first = reinterpret_cast<const char*>(m_current_pointer);
+        if (end)
         {
-            if ((*end_str == 0) && (!dest_str))
+            const size_t length = end - m_current_pointer;
+            if (value.empty())
+                dest = first;
+            else
             {
-                dest = reinterpret_cast<char*>(m_current_pointer);
-                m_current_pointer = ++end_str;
-                return;
+                R_ASSERT(value.size() + length < sizeof(string4096));
+                value.append(first, length);
+                dest = value.c_str();
             }
-            else if (*end_str == 0)
-            {
-                ++end_str; // copying with ending zero
-                break;
-            }
-            ++end_str;
+            advance(static_cast<int>(length + 1));
+            return;
         }
-        if (!dest_str) // first iteration
-            dest_str = static_cast<char*>(xr_alloca(4096));
-
-        const size_t current_chunk_size = static_cast<size_t>(end_ptr - m_current_pointer);
-        R_ASSERT(current_str_size + current_chunk_size <= 4096);
-
-        CopyMemory(dest_str, m_current_pointer, current_chunk_size);
-        current_str_size += current_chunk_size;
-        remap(m_current_offset_from_start + current_chunk_size);
-        VERIFY(m_current_pointer == m_start_pointer);
-    } while (*(end_str - 1) == 0);
-    dest = dest_str;
-    m_current_pointer = end_str;
+        // Copy the suffix before advance unmaps its window.
+        R_ASSERT(value.size() + available < sizeof(string4096));
+        value.append(first, available);
+        advance(static_cast<int>(available));
+    }
+    R_ASSERT2(false, "Unterminated archive string");
 }

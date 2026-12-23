@@ -129,6 +129,10 @@ end
 function options_dialog:UpdateDependControls()
 	self.scroll_v:Clear()
 	local _current_id = self.combo_renderer:CurrentID()
+	if self.sun_caption then
+		local key = _current_id == 7 and "st_vk_sun_light" or "ui_mm_r2_sun"
+		self.sun_caption:TextControl():SetText(game.translate_string(key))
+	end
 
 	for i,j in pairs(self.m_preconditions) do
 		if(j.func(_current_id)) then
@@ -182,6 +186,10 @@ function options_dialog:InitCallBacks()
 	self:AddCallback("btn_default_graphic",	ui_events.BUTTON_CLICKED,	self.OnBtnDefGraph,			self)
 	self:AddCallback("btn_default_sound",	ui_events.BUTTON_CLICKED,	self.OnBtnDefSound,			self)
 	self:AddCallback("combo_preset",		ui_events.LIST_ITEM_SELECT,	self.OnPresetChanged,		self)
+	if self.vk_upscaler and self.vk_generation then
+		self:AddCallback("vk_generation", ui_events.LIST_ITEM_SELECT, self.OnGenerationChanged, self)
+		self:AddCallback("vk_upscaler", ui_events.LIST_ITEM_SELECT, self.OnUpscalerChanged, self)
+	end
 	self:AddCallback("btn_simply_graphic",	ui_events.BUTTON_CLICKED,	self.OnSimplyGraphic,		self)
 	self:AddCallback("btn_keyb_default",	ui_events.BUTTON_CLICKED,	self.OnBtnKeybDefault,		self)
 	self:AddCallback("btn_check_updates",	ui_events.BUTTON_CLICKED,	self.OnBtnCheckUpdates,		self)
@@ -216,22 +224,28 @@ function options_dialog:OnBtnKeybDefault()
 	opt:SetCurrentValues	("key_binding")
 end
 
-function options_dialog:OnPresetChanged()
-	local opt					= COptionsManager()
-	opt:SetCurrentValues		("mm_opt_video_adv")
-    if self.combo_renderer:CurrentID() == 7 and get_console():get_string("r_vk_aa") ~= nil and self.vk_aniso_track and self.vk_density_track and self.vk_radius_track then
-        local id = self.combo_preset:CurrentID() + 1
-        local anisotropy = {2, 4, 8, 16, 16}
-        local density = {1, 0.75, 0.5, 0.375, 0.25}
-        local radius = {0, 20, 40, 60, 80}
-        if anisotropy[id] then
-            self.vk_aniso_track:SetIValue(anisotropy[id])
-            self.vk_density_track:SetFValue(density[id])
-            self.vk_radius_track:SetIValue(radius[id])
-        end
-    end
+local fsr_upscaler = 3
+
+function options_dialog:OnGenerationChanged()
+	if self.vk_generation:CurrentID() == 1 and self.vk_upscaler:CurrentID() ~= fsr_upscaler then
+		self.vk_upscaler:SetCurrentID(fsr_upscaler)
+	end
 end
 
+function options_dialog:OnUpscalerChanged()
+	if self.vk_upscaler:CurrentID() ~= fsr_upscaler and self.vk_generation:CurrentID() == 1 then
+		self.vk_generation:SetCurrentID(0)
+	end
+end
+
+function options_dialog:OnPresetChanged()
+	local opt = COptionsManager()
+	if opt.PreviewPreset and opt:PreviewPreset("_preset", self.combo_preset:CurrentID()) then
+		self:OnAOOptionChange()
+		return
+	end
+	opt:SetCurrentValues("mm_opt_video_adv")
+end
 
 function options_dialog:OnBtnDefGraph()
 	local opt = COptionsManager()
@@ -254,13 +268,6 @@ function options_dialog:OnBtnAccept()
 	opt:SaveValues("key_binding")
 	opt:SaveValues("mm_opt_video")
 	opt:SaveValues("mm_opt_video_adv")
-    if self.combo_renderer:CurrentID() == 7 and get_console():get_string("r_vk_aa") ~= nil and self.vk_aniso_track and self.vk_density_track and self.vk_radius_track then
-        -- The preset has just been applied. Save the displayed choices even
-        -- if one was manually returned to its original value.
-        self.vk_aniso_track:SaveOptValue()
-        self.vk_density_track:SaveOptValue()
-        self.vk_radius_track:SaveOptValue()
-    end
 	opt:SaveValues("mm_opt_gameplay")
 	opt:SaveValues("mm_opt_sound")
 	opt:SaveValues("mm_opt_controls")

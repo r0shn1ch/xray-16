@@ -6,13 +6,13 @@ repo_dir=$(CDPATH= cd -- "$script_dir/.." && pwd)
 
 "$script_dir/prepare-source.sh" "$repo_dir"
 
-sdk_environment=$(python3 "$script_dir/sdk-environment.py" --native-only)
+sdk_environment=$("${XRAY_PYTHON:-python3}" "$script_dir/sdk-environment.py" --native-only)
 eval "$sdk_environment"
 ndk_dir=$ANDROID_NDK_HOME
 android_abi=${XRAY_ANDROID_ABI:-armeabi-v7a}
 case "$android_abi" in
-    armeabi-v7a|arm64-v8a|x86_64) ;;
-    *) echo "XRAY_ANDROID_ABI must be armeabi-v7a, arm64-v8a or x86_64" >&2; exit 2 ;;
+    armeabi-v7a|arm64-v8a|x86|x86_64) ;;
+    *) echo "XRAY_ANDROID_ABI must be armeabi-v7a, arm64-v8a, x86 or x86_64" >&2; exit 2 ;;
 esac
 build_dir=${XRAY_ANDROID_BUILD_DIR:-"$repo_dir/build/android-${android_abi}"}
 case "$(uname -s)" in
@@ -27,9 +27,9 @@ case "$(uname -s)" in
 esac
 deps_prefix=${ANDROID_DEPS_PREFIX:-}
 if [ -n "$deps_prefix" ]; then
-    dependency_environment=$(python3 "$script_dir/native-dependencies.py" "$android_abi" --host-shaders --prefix "$deps_prefix")
+    dependency_environment=$("${XRAY_PYTHON:-python3}" "$script_dir/native-dependencies.py" "$android_abi" --host-shaders --prefix "$deps_prefix")
 else
-    dependency_environment=$(python3 "$script_dir/native-dependencies.py" "$android_abi" --host-shaders)
+    dependency_environment=$("${XRAY_PYTHON:-python3}" "$script_dir/native-dependencies.py" "$android_abi" --host-shaders)
 fi
 eval "$dependency_environment"
 deps_prefix=$ANDROID_DEPS_PREFIX
@@ -48,15 +48,13 @@ if [ -z "$ndk_dir" ] || [ ! -f "$ndk_dir/build/cmake/android.toolchain.cmake" ];
     exit 2
 fi
 
-if [ "$android_abi" = arm64-v8a ] || [ "$android_abi" = x86_64 ]; then
-    if [ -z "${XRAY_SLANG_ROOT:-}" ]; then
-        XRAY_SLANG_ROOT=$("$script_dir/build-slang.sh" "$android_abi")
-        export XRAY_SLANG_ROOT
-    fi
-    if [ ! -f "$XRAY_SLANG_ROOT/lib/cmake/slang/slangConfig.cmake" ]; then
-        echo "XRAY_SLANG_ROOT must point to an installed Slang package" >&2
-        exit 2
-    fi
+if [ -z "${XRAY_SLANG_ROOT:-}" ]; then
+    XRAY_SLANG_ROOT=$("$script_dir/build-slang.sh" "$android_abi")
+    export XRAY_SLANG_ROOT
+fi
+if [ ! -f "$XRAY_SLANG_ROOT/lib/cmake/slang/slangConfig.cmake" ]; then
+    echo "XRAY_SLANG_ROOT must point to an installed Slang package" >&2
+    exit 2
 fi
 
 set -- "$@"
@@ -113,19 +111,13 @@ if [ -z "$luajit_host_compiler" ] && { [ "$android_abi" = arm64-v8a ] || [ "$and
     fi
 elif [ -z "$luajit_host_compiler" ]; then
     case "$(uname -s)" in
-        MINGW*|MSYS*|CYGWIN*)
-            luajit_host_compiler=$(command -v i686-w64-mingw32-gcc || command -v gcc || command -v clang || true)
-            if [ -n "$luajit_host_compiler" ] && [ -f "${luajit_host_compiler}.exe" ]; then
-                luajit_host_compiler="${luajit_host_compiler}.exe"
-            fi
-            ;;
         Linux*)
             luajit_host_compiler="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/bin/i686-linux-android26-clang"
             ;;
     esac
 fi
 luajit_host_prefix=${LUAJIT_HOST_EXECUTABLE_PREFIX:-}
-if [ -z "$luajit_host_prefix" ] && [ "$android_abi" = armeabi-v7a ] &&
+if [ -z "$luajit_host_prefix" ] && { [ "$android_abi" = armeabi-v7a ] || [ "$android_abi" = x86 ]; } &&
     [ "${luajit_host_compiler#*android}" != "$luajit_host_compiler" ]; then
     luajit_host_prefix=${XRAY_QEMU_I386_STATIC:-}
     if [ -z "$luajit_host_prefix" ]; then
@@ -149,10 +141,11 @@ set -- "$@" "-DLUAJIT_HOST_EXECUTABLE_PREFIX=$luajit_host_prefix"
 cmake -S "$repo_dir" -B "$build_dir" -G "${CMAKE_GENERATOR:-Ninja}" \
     -DCMAKE_TOOLCHAIN_FILE="$ndk_dir/build/cmake/android.toolchain.cmake" \
     "-DANDROID_ABI=$android_abi" \
-    -DANDROID_PLATFORM=android-26 \
+    -DANDROID_PLATFORM=android-24 \
     -DANDROID_STL=c++_shared \
     ${arm_mode_option:+"$arm_mode_option"} \
     -DBUILD_SHARED_LIBS=OFF \
+    "-DCMAKE_UNITY_BUILD=${XRAY_ANDROID_UNITY_BUILD:-ON}" \
     -DXRAY_USE_LUAJIT=ON \
     -DXRAY_ENABLE_TRACY=OFF \
     -DXRAY_VK_CAPTURE_DIAGNOSTICS=OFF \

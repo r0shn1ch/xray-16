@@ -53,14 +53,14 @@ void CEngineAPI::SelectRenderer()
 {
     ZoneScoped;
 
-#if defined(XR_PLATFORM_ANDROID)
-    // A rejected console token must not silently leave the previous GLES mode selected.
+#if defined(XR_PLATFORM_ANDROID) || defined(XR_PLATFORM_WINDOWS)
+    // A rejected Vulkan token must not silently leave the previous renderer selected.
     const bool explicit_vulkan = xray::render::has_renderer_option(Core.Params, "-renderer-vulkan");
 #endif
 
     // User has some renderer selected, find it
     pcstr selected_mode = Console->GetString("renderer");
-#if defined(XR_PLATFORM_ANDROID)
+#if defined(XR_PLATFORM_ANDROID) || defined(XR_PLATFORM_WINDOWS)
     R_ASSERT2(!explicit_vulkan || xr_strcmp(selected_mode, "renderer_vulkan") == 0,
         "Explicit Vulkan selection was rejected by the renderer console command");
 #endif

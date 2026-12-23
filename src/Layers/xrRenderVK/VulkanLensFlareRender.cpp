@@ -1,4 +1,5 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
 #include "VulkanLensFlareRender.h"
 #include "VulkanGameDevice.h"
 #include "xrEngine/xr_efflensflare.h"
@@ -15,7 +16,7 @@ void VulkanLensFlareRender::Copy(ILensFlareRender& source)
     // CLensFlare owns the flare descriptors. The renderer stores only the
     // device; individual VulkanFlareRender::Copy calls reacquire texture leases.
     const auto& other = static_cast<VulkanLensFlareRender&>(source);
-    R_ASSERT2(&other.device_ == &device_, "lens flare renderer belongs to another Vulkan device");
+    R_ASSERT2(&other.m_device == &m_device, "lens flare renderer belongs to another Vulkan device");
 }
 
 void VulkanLensFlareRender::OnDeviceCreate()
@@ -32,7 +33,7 @@ void VulkanFlareRender::Copy(IFlareRender& source)
 {
     if (&source == this) return;
     const auto& other = static_cast<VulkanFlareRender&>(source);
-    const std::string name = other.texture_name_;
+    const xr_string name = other.m_texture_name;
     DestroyShader();
     CreateShader(nullptr, name.c_str());
 }
@@ -41,23 +42,23 @@ void VulkanFlareRender::CreateShader(LPCSTR, LPCSTR texture)
 {
     DestroyShader();
     if (!texture || !*texture) return;
-    texture_name_ = texture;
-    std::string error;
-    if (!device_.textures().ui(texture_name_, device_.ui_pass(), texture_set_, error))
+    m_texture_name = texture;
+    xr_string error;
+    if (!m_device.textures().ui(m_texture_name, m_device.ui_pass(), m_texture_set, error))
         Msg("! [renderer-vulkan] flare texture '%s': %s", texture, error.c_str());
 }
 
 void VulkanFlareRender::DestroyShader()
 {
-    if (texture_set_)
-        device_.textures().release_ui(texture_set_, device_.ui_pass());
-    texture_set_ = VK_NULL_HANDLE;
-    texture_name_.clear();
+    if (m_texture_set)
+        m_device.textures().release_ui(m_texture_set, m_device.ui_pass());
+    m_texture_set = VK_NULL_HANDLE;
+    m_texture_name.clear();
 }
 
 void VulkanLensFlareRender::draw(const Fvector& center, const Fvector& axis_x,
     const Fvector& axis_y, float radius, float opacity, const Fcolor& tint,
-    VkDescriptorSet texture)
+    VkDescriptorSet texture, bool source)
 {
     if (!texture || radius <= 0.f || opacity <= EPS_L) return;
     Fcolor color = tint;
@@ -71,8 +72,10 @@ void VulkanLensFlareRender::draw(const Fvector& center, const Fvector& axis_x,
     corners[1].add(center, x).add(y);
     corners[2].sub(center, x).sub(y);
     corners[3].sub(center, x).add(y);
-    auto& ui = device_.ui();
-    ui.SetTextureDescriptor(texture);
+    auto& ui = m_device.ui();
+    // Only the disc is depth tested. The gradient and lens ghosts use
+    // the visibility computed by CLensFlare and must not darken the sky.
+    ui.SetGlow(texture, source);
     ui.CacheSetXformWorld(Fidentity);
     ui.CacheSetCullMode(IUIRender::cmNONE);
     ui.StartPrimitive(4, IUIRender::ptTriStrip, IUIRender::pttLIT);
@@ -96,7 +99,7 @@ void VulkanLensFlareRender::Render(CLensFlare& owner, BOOL sun, BOOL flares, BOO
         auto& source = owner.m_Current->m_Source;
         const Fcolor tint = source.ignore_color ? Fcolor().set(1.f, 1.f, 1.f, 1.f) : owner.LightColor;
         draw(owner.vecLight, owner.vecX, owner.vecY, source.fRadius * distance,
-            owner.m_StateBlend, tint, descriptor(source));
+            owner.m_StateBlend, tint, descriptor(source), true);
     }
     if (owner.fBlend > EPS_L && flares &&
         owner.m_Current->m_Flags.is(CLensFlareDescriptor::flFlare))

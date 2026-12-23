@@ -2,7 +2,7 @@ add_library(xrRenderVK STATIC)
 
 option(XRAY_VK_CAPTURE_DIAGNOSTICS "Enable detailed Vulkan frame diagnostics by default" OFF)
 if (XRAY_VK_CAPTURE_DIAGNOSTICS)
-    set_property(SOURCE VulkanGameDevice.cpp DeferredPass.cpp APPEND PROPERTY COMPILE_DEFINITIONS XRAY_VK_CAPTURE_DIAGNOSTICS)
+    set_property(SOURCE VulkanGameDevice.cpp VulkanHardware.cpp DeferredPass.cpp APPEND PROPERTY COMPILE_DEFINITIONS XRAY_VK_CAPTURE_DIAGNOSTICS)
 endif()
 
 option(XRAY_VK_PASS_BEGIN_PROBE "Enable sampled Vulkan render-pass startup probes" OFF)
@@ -151,6 +151,8 @@ target_sources(xrRenderVK PRIVATE
     smoke/detail_cell_cull.comp
     smoke/visibility_common.glsl
     smoke/visibility_parallax.glsl
+    smoke/visibility_terrain.glsl
+    VisibilityTerrain.h
     smoke/visibility_geometry.glsl
     smoke/visibility_material_resolve.comp
     smoke/visibility_software_raster.comp
@@ -175,10 +177,8 @@ target_sources(xrRenderVK PRIVATE
     BindlessTextureTable.h
     BufferUpload.cpp
     BufferUpload.h
-    Bc7Decoder.cpp
-    Bc7Decoder.h
-    Bc6Decoder.cpp
-    Bc6Decoder.h
+    BcDecoder.cpp
+    BcDecoder.h
     DdsTexture.cpp
     DdsTexture.h
     DetailAssets.cpp
@@ -197,6 +197,7 @@ target_sources(xrRenderVK PRIVATE
     LightGrid.h
     LightGridShaders.h
     HiZPyramid.cpp
+    HiZExclusions.h
     HiZPyramid.h
     HiZShaders.h
     smoke/hiz_build.comp
@@ -221,6 +222,8 @@ target_sources(xrRenderVK PRIVATE
     TemporalResolve.cpp
     TemporalResolve.h
     TemporalResolveShaders.h
+    FsrMaskPass.cpp
+    FsrMaskPass.h
     Fsr3Upscaler.cpp
     Fsr3Upscaler.h
     smoke/temporal_resolve.comp
@@ -277,18 +280,11 @@ target_sources(xrRenderVK PRIVATE
     LocalLightShaders.h
     WaterTargets.cpp
     WaterTargets.h
+    WaterSurfaceMask.h
     WaterShaders.h
     ShadowShaders.h
     GpuLevel.cpp
     GpuLevel.h
-    ClusterLodImplementation.cpp
-    ClusterLodBuilder.cpp
-    ClusterLodBuilder.h
-    clusterlod.h
-    ClusterBasis.cpp
-    ClusterBasis.h
-    ClusterDeviation.cpp
-    ClusterDeviation.h
     SkinnedLod.cpp
     GpuModel.cpp
     GpuModel.h
@@ -323,6 +319,7 @@ target_sources(xrRenderVK PRIVATE
     smoke/sun_shafts.frag
     smoke/bloom.glsl
     smoke/fxaa.glsl
+    smoke/depth_of_field.glsl
     ScenePass.cpp
     ScenePass.h
     ShaderModule.cpp
@@ -366,6 +363,7 @@ target_sources(xrRenderVK PRIVATE
     VulkanEnvironmentRender.cpp
     VulkanEnvironmentRender.h
     VulkanRainRender.cpp
+    FogVolumes.cpp
     VulkanRainRender.h
     VulkanLensFlareRender.cpp
     VulkanLensFlareRender.h
@@ -425,9 +423,20 @@ target_link_libraries(xrRenderVK
     PRIVATE SDL2::SDL2 xrCDB xrImGui meshoptimizer
 )
 
+# Pass tests link this same command recorder independently of the game.
+add_library(xrVulkanCommands STATIC NvrhiCommands.cpp NvrhiDeferred.cpp NvrhiTargets.cpp)
+target_include_directories(xrVulkanCommands PRIVATE "${CMAKE_SOURCE_DIR}/Externals/Vulkan-Headers/include")
+target_include_directories(xrVulkanCommands PUBLIC "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(xrVulkanCommands PUBLIC xrCore PRIVATE ${XRAY_NVRHI_LIBRARIES})
+target_compile_definitions(xrVulkanCommands PRIVATE NOMINMAX PUBLIC XRAY_VK_COMMAND_LISTS)
 if (TARGET nvrhi_vk)
-    target_sources(xrRenderVK PRIVATE NvrhiVulkanDispatch.cpp)
+    target_sources(xrVulkanCommands PRIVATE NvrhiVulkanDispatch.cpp)
+    target_include_directories(xrVulkanCommands PRIVATE "${xray_nvrhi_SOURCE_DIR}/src/vulkan")
 endif()
+if (MSVC)
+    target_compile_options(xrVulkanCommands PRIVATE /EHsc)
+endif()
+target_link_libraries(xrRenderVK PUBLIC xrVulkanCommands)
 
 if (MSVC)
     # ReleaseMasterGold disables exceptions project-wide, but the Vulkan
@@ -435,7 +444,7 @@ if (MSVC)
     target_compile_options(xrRenderVK PRIVATE /EHsc)
 endif()
 
-if (ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
+if (ANDROID AND ANDROID_ABI MATCHES "^(arm64-v8a|armeabi-v7a)$")
     target_link_libraries(xrRenderVK PRIVATE
         ffx_backend_vk_android_arm64
         ffx_fsr3_android_arm64
@@ -443,17 +452,19 @@ if (ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
         ffx_frameinterpolation_android_arm64
         ffx_opticalflow_android_arm64
     )
-    target_compile_definitions(xrRenderVK PRIVATE XRAY_HAS_FSR3=1)
+    target_compile_definitions(xrRenderVK PUBLIC XRAY_HAS_FSR3=1)
+    target_include_directories(xrRenderVK INTERFACE "$<TARGET_PROPERTY:ffx_backend_vk_android_arm64,INTERFACE_INCLUDE_DIRECTORIES>")
 elseif (TARGET ffx_backend_vk_x64)
     target_link_libraries(xrRenderVK PRIVATE ffx_backend_vk_x64 ffx_fsr3_x64)
-    target_compile_definitions(xrRenderVK PRIVATE XRAY_HAS_FSR3=1)
+    target_compile_definitions(xrRenderVK PUBLIC XRAY_HAS_FSR3=1)
+    target_include_directories(xrRenderVK INTERFACE "$<TARGET_PROPERTY:ffx_backend_vk_x64,INTERFACE_INCLUDE_DIRECTORIES>")
 endif()
 
-# Slang provides runtime HLSL compilation for 64-bit Android Vulkan builds.
+# Slang provides runtime HLSL compilation for Android Vulkan builds.
 # Its Android binaries are built from the pinned source release by
 # android/build-slang.sh; the checked-in renderer remains usable on other
 # platforms with its precompiled SPIR-V assets.
-if (ANDROID AND (ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64"))
+if (ANDROID)
     if (NOT XRAY_SLANG_ROOT)
         message(FATAL_ERROR
             "XRAY_SLANG_ROOT is required for Android ${ANDROID_ABI}. Run android/build-android-native.sh "

@@ -1,22 +1,24 @@
 #include "xrEngine/stdafx.h"
+#include "xrCommon/xr_string.h"
+#include "xrCommon/xr_vector.h"
+#include "xrCommon/xr_smart_pointers.h"
 
 #if defined(ANDROID)
 
-#include "AndroidMediaVideoDecoder.h"
+#    include "AndroidMediaVideoDecoder.h"
 
-#include "xrCore/FS.h"
+#    include "xrCore/FS.h"
 
-#include <SDL.h>
-#include <SDL_system.h>
-#include <jni.h>
+#    include <SDL.h>
+#    include <SDL_system.h>
+#    include <jni.h>
 
-#include <cerrno>
-#include <cstdlib>
-#include <cstdio>
-#include <cstring>
-#include <string>
-#include <unistd.h>
-#include <vector>
+#    include <cerrno>
+#    include <cstdlib>
+#    include <cstdio>
+#    include <cstring>
+#    include <string>
+#    include <unistd.h>
 
 namespace xray::render::vulkan
 {
@@ -25,7 +27,7 @@ namespace
 constexpr size_t MaxVideoFileSize = 256ull * 1024 * 1024;
 constexpr size_t MaxDecodedFrameBytes = 32ull * 1024 * 1024;
 
-bool ReadVideoFile(const char* path, std::vector<uint8_t>& contents, std::string& error)
+bool ReadVideoFile(pcstr path, xr_vector<uint8_t>& contents, xr_string& error)
 {
     IReader* reader = FS.r_open(path);
     if (!reader)
@@ -69,7 +71,7 @@ struct ActivityAccess
     jobject activity{};
     jclass activity_class{};
 
-    bool open(std::string& error)
+    bool open(xr_string& error)
     {
         env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
         activity = static_cast<jobject>(SDL_AndroidGetActivity());
@@ -82,7 +84,8 @@ struct ActivityAccess
         activity_class = env->GetObjectClass(activity);
         if (!activity_class || env->ExceptionCheck())
         {
-            if (env->ExceptionCheck()) env->ExceptionClear();
+            if (env->ExceptionCheck())
+                env->ExceptionClear();
             error = "Android video decoder could not inspect the SDL activity";
             close();
             return false;
@@ -94,30 +97,36 @@ struct ActivityAccess
     {
         if (env)
         {
-            if (activity_class) env->DeleteLocalRef(activity_class);
-            if (activity) env->DeleteLocalRef(activity);
+            if (activity_class)
+                env->DeleteLocalRef(activity_class);
+            if (activity)
+                env->DeleteLocalRef(activity);
         }
         activity_class = nullptr;
         activity = nullptr;
         env = nullptr;
     }
 
-    ~ActivityAccess() { close(); }
+    ~ActivityAccess()
+    {
+        close();
+    }
 };
 
-jmethodID method(ActivityAccess& access, const char* name, const char* signature, std::string& error)
+jmethodID method(ActivityAccess& access, pcstr name, pcstr signature, xr_string& error)
 {
     jmethodID result = access.env->GetMethodID(access.activity_class, name, signature);
     if (!result || access.env->ExceptionCheck())
     {
-        if (access.env->ExceptionCheck()) access.env->ExceptionClear();
-        error = std::string("Android video activity method is unavailable: ") + name;
+        if (access.env->ExceptionCheck())
+            access.env->ExceptionClear();
+        error = xr_string("Android video activity method is unavailable: ") + name;
         return nullptr;
     }
     return result;
 }
 
-void clear_exception(ActivityAccess& access, const char* operation)
+void clear_exception(ActivityAccess& access, pcstr operation)
 {
     if (!access.env->ExceptionCheck())
         return;
@@ -125,24 +134,27 @@ void clear_exception(ActivityAccess& access, const char* operation)
     access.env->ExceptionClear();
     Msg("! [renderer-vulkan] Android video JNI call failed: %s", operation);
 }
-}
+} // namespace
 
 struct AndroidMediaVideoDecoder::Impl
 {
-    std::string source_path;
-    jint decoder_id{-1};
+    xr_string source_path;
+    jint decoder_id{ -1 };
     uint32_t width{};
     uint32_t height{};
     bool is_playing{};
 
-    ~Impl() { shutdown(); }
+    ~Impl()
+    {
+        shutdown();
+    }
 
     void shutdown()
     {
         if (decoder_id >= 0)
         {
             ActivityAccess access;
-            std::string error;
+            xr_string error;
             if (access.open(error))
             {
                 if (jmethodID release = method(access, "releaseAndroidVideoDecoder", "(I)V", error))
@@ -162,7 +174,7 @@ struct AndroidMediaVideoDecoder::Impl
         is_playing = false;
     }
 
-    bool makeSourceFile(const std::vector<uint8_t>& contents, std::string& error)
+    bool makeSourceFile(const xr_vector<uint8_t>& contents, xr_string& error)
     {
         char* preference_path = SDL_GetPrefPath("OpenXRay", "video");
         if (!preference_path)
@@ -171,10 +183,10 @@ struct AndroidMediaVideoDecoder::Impl
             return false;
         }
 
-        std::string temporary_path(preference_path);
+        xr_string temporary_path(preference_path);
         SDL_free(preference_path);
         temporary_path += "video-XXXXXX";
-        std::vector<char> path_buffer(temporary_path.begin(), temporary_path.end());
+        xr_vector<char> path_buffer(temporary_path.begin(), temporary_path.end());
         path_buffer.push_back('\0');
         const int fd = ::mkstemp(path_buffer.data());
         if (fd < 0)
@@ -195,10 +207,10 @@ struct AndroidMediaVideoDecoder::Impl
         return true;
     }
 
-    bool load(const char* path, std::string& error)
+    bool load(pcstr path, xr_string& error)
     {
         shutdown();
-        std::vector<uint8_t> contents;
+        xr_vector<uint8_t> contents;
         if (!ReadVideoFile(path, contents, error) || !makeSourceFile(contents, error))
         {
             shutdown();
@@ -222,13 +234,13 @@ struct AndroidMediaVideoDecoder::Impl
         jstring java_path = access.env->NewStringUTF(source_path.c_str());
         if (!java_path || access.env->ExceptionCheck())
         {
-            if (access.env->ExceptionCheck()) access.env->ExceptionClear();
+            if (access.env->ExceptionCheck())
+                access.env->ExceptionClear();
             error = "could not pass the Android video path to MediaExtractor";
             shutdown();
             return false;
         }
-        auto dimensions = static_cast<jintArray>(access.env->CallObjectMethod(
-            access.activity, create, java_path));
+        auto dimensions = static_cast<jintArray>(access.env->CallObjectMethod(access.activity, create, java_path));
         access.env->DeleteLocalRef(java_path);
         if (access.env->ExceptionCheck())
         {
@@ -239,7 +251,8 @@ struct AndroidMediaVideoDecoder::Impl
         }
         if (!dimensions || access.env->GetArrayLength(dimensions) != 3)
         {
-            if (dimensions) access.env->DeleteLocalRef(dimensions);
+            if (dimensions)
+                access.env->DeleteLocalRef(dimensions);
             error = "Android MediaExtractor could not create a video decoder";
             shutdown();
             return false;
@@ -249,10 +262,10 @@ struct AndroidMediaVideoDecoder::Impl
         access.env->DeleteLocalRef(dimensions);
         if (values[0] > 0)
             decoder_id = values[0];
-        if (access.env->ExceptionCheck() || values[0] <= 0 || values[1] <= 0 || values[2] <= 0 ||
-            uint64_t(values[1]) * uint64_t(values[2]) * 4 > MaxDecodedFrameBytes)
+        if (access.env->ExceptionCheck() || values[0] <= 0 || values[1] <= 0 || values[2] <= 0 || uint64_t(values[1]) * uint64_t(values[2]) * 4 > MaxDecodedFrameBytes)
         {
-            if (access.env->ExceptionCheck()) access.env->ExceptionClear();
+            if (access.env->ExceptionCheck())
+                access.env->ExceptionClear();
             error = "Android MediaExtractor returned invalid video dimensions";
             shutdown();
             return false;
@@ -268,7 +281,7 @@ struct AndroidMediaVideoDecoder::Impl
         if (decoder_id < 0)
             return;
         ActivityAccess access;
-        std::string error;
+        xr_string error;
         if (!access.open(error))
         {
             is_playing = false;
@@ -280,8 +293,7 @@ struct AndroidMediaVideoDecoder::Impl
             is_playing = false;
             return;
         }
-        access.env->CallVoidMethod(access.activity, play_method, decoder_id,
-            looped ? JNI_TRUE : JNI_FALSE, static_cast<jint>(time));
+        access.env->CallVoidMethod(access.activity, play_method, decoder_id, looped ? JNI_TRUE : JNI_FALSE, static_cast<jint>(time));
         if (access.env->ExceptionCheck())
         {
             clear_exception(access, "playAndroidVideoDecoder");
@@ -297,8 +309,9 @@ struct AndroidMediaVideoDecoder::Impl
         if (decoder_id < 0)
             return;
         ActivityAccess access;
-        std::string error;
-        if (!access.open(error)) return;
+        xr_string error;
+        if (!access.open(error))
+            return;
         if (jmethodID stop_method = method(access, "stopAndroidVideoDecoder", "(I)V", error))
         {
             access.env->CallVoidMethod(access.activity, stop_method, decoder_id);
@@ -311,10 +324,12 @@ struct AndroidMediaVideoDecoder::Impl
         if (decoder_id < 0 || !is_playing)
             return false;
         ActivityAccess access;
-        std::string error;
-        if (!access.open(error)) return is_playing;
+        xr_string error;
+        if (!access.open(error))
+            return is_playing;
         jmethodID playing_method = method(access, "isAndroidVideoDecoderPlaying", "(I)Z", error);
-        if (!playing_method) return is_playing;
+        if (!playing_method)
+            return is_playing;
         const jboolean result = access.env->CallBooleanMethod(access.activity, playing_method, decoder_id);
         if (access.env->ExceptionCheck())
         {
@@ -325,17 +340,18 @@ struct AndroidMediaVideoDecoder::Impl
         return is_playing;
     }
 
-    bool update(uint32_t time, std::vector<uint32_t>& pixels)
+    bool update(uint32_t time, xr_vector<uint32_t>& pixels)
     {
         if (decoder_id < 0 || !is_playing)
             return false;
         ActivityAccess access;
-        std::string error;
-        if (!access.open(error)) return false;
+        xr_string error;
+        if (!access.open(error))
+            return false;
         jmethodID update_method = method(access, "updateAndroidVideoDecoder", "(II)[B", error);
-        if (!update_method) return false;
-        auto frame = static_cast<jbyteArray>(access.env->CallObjectMethod(
-            access.activity, update_method, decoder_id, static_cast<jint>(time)));
+        if (!update_method)
+            return false;
+        auto frame = static_cast<jbyteArray>(access.env->CallObjectMethod(access.activity, update_method, decoder_id, static_cast<jint>(time)));
         if (access.env->ExceptionCheck())
         {
             clear_exception(access, "updateAndroidVideoDecoder");
@@ -349,14 +365,12 @@ struct AndroidMediaVideoDecoder::Impl
         if (byte_count < 0 || static_cast<size_t>(byte_count) != expected)
         {
             access.env->DeleteLocalRef(frame);
-            Msg("! [renderer-vulkan] Android video decoder returned %d bytes; expected %zu",
-                int(byte_count), expected);
+            Msg("! [renderer-vulkan] Android video decoder returned %d bytes; expected %zu", int(byte_count), expected);
             is_playing = false;
             return false;
         }
         pixels.resize(size_t(width) * height);
-        access.env->GetByteArrayRegion(frame, 0, byte_count,
-            reinterpret_cast<jbyte*>(pixels.data()));
+        access.env->GetByteArrayRegion(frame, 0, byte_count, reinterpret_cast<jbyte*>(pixels.data()));
         access.env->DeleteLocalRef(frame);
         if (access.env->ExceptionCheck())
         {
@@ -368,25 +382,38 @@ struct AndroidMediaVideoDecoder::Impl
     }
 };
 
-AndroidMediaVideoDecoder::AndroidMediaVideoDecoder() : impl_(std::make_unique<Impl>()) {}
+AndroidMediaVideoDecoder::AndroidMediaVideoDecoder() : m_impl(xr_make_unique<Impl>()) {}
+
 AndroidMediaVideoDecoder::~AndroidMediaVideoDecoder() = default;
 
-bool AndroidMediaVideoDecoder::load(const char* path, uint32_t& width, uint32_t& height, std::string& error)
+bool AndroidMediaVideoDecoder::load(pcstr path, uint32_t& width, uint32_t& height, xr_string& error)
 {
-    if (!path || !impl_->load(path, error))
+    if (!path || !m_impl->load(path, error))
         return false;
-    width = impl_->width;
-    height = impl_->height;
+    width = m_impl->width;
+    height = m_impl->height;
     return true;
 }
 
-void AndroidMediaVideoDecoder::play(bool looped, uint32_t time) { impl_->play(looped, time); }
-void AndroidMediaVideoDecoder::stop() { impl_->stop(); }
-bool AndroidMediaVideoDecoder::playing() const { return const_cast<Impl&>(*impl_).playing(); }
-bool AndroidMediaVideoDecoder::update(uint32_t time, std::vector<uint32_t>& pixels)
+void AndroidMediaVideoDecoder::play(bool looped, uint32_t time)
 {
-    return impl_->update(time, pixels);
+    m_impl->play(looped, time);
 }
+
+void AndroidMediaVideoDecoder::stop()
+{
+    m_impl->stop();
 }
+
+bool AndroidMediaVideoDecoder::playing() const
+{
+    return const_cast<Impl&>(*m_impl).playing();
+}
+
+bool AndroidMediaVideoDecoder::update(uint32_t time, xr_vector<uint32_t>& pixels)
+{
+    return m_impl->update(time, pixels);
+}
+} // namespace xray::render::vulkan
 
 #endif // ANDROID

@@ -54,8 +54,9 @@ class LightingContractTest(unittest.TestCase):
             with self.subTest(header=header):
                 code = list(embedded_shader(header, shader))
                 offsets = named_struct_offsets(code, "ShadowConstants")
+                # rain_receiver_offset occupies the fourth word after vec3 fog_color.
                 self.assertEqual(offsets, {0: 0, 1: 64, 2: 128, 3: 144, 4: 160,
-                                           5: 176, 6: 240, 7: 256, 8: 272, 9: 288, 10: 304})
+                                           5: 176, 6: 240, 7: 256, 8: 272, 9: 284, 10: 288, 11: 304})
                 decorated = {(args[0], args[1]): args[2] for op, args in code
                              if op == 71 and len(args) >= 3}
                 self.assertTrue(any(decorated.get((key, 33)) == 5 and value == 0
@@ -70,13 +71,22 @@ class LightingContractTest(unittest.TestCase):
         self.assertTrue({0, 1, 2, 3, 4, 5} <= set_one)
 
     def test_forward_rgb_ambient_hemi_and_local_light_offsets(self):
-        for shader in ("object_blended", "skinned_blended", "level_detail_blended"):
+        # Match the CPU layout in ForwardLighting.h, including both tile axes
+        # and the radial masks. Direct receivers also carry sun and AO data.
+        common = {0: 0, 1: 64, 2: 80, 3: 96, 4: 112, 5: 128, 6: 144,
+                  7: 160, 8: 176, 9: 192, 10: 3264, 11: 3280, 12: 5328}
+        packed = {**common, 13: 5840, 14: 5904, 15: 5920}
+        direct = {**packed, 16: 5936, 17: 6000, 18: 6016, 19: 6032, 20: 6288}
+        for shader in ("object_blended", "skinned_blended", "level_detail_blended",
+                       "object_forward_opaque",
+                       "skinned_forward_opaque", "level_bindless_direct", "level_bindless_alpha_test_direct"):
             with self.subTest(shader=shader):
                 code = list(instructions(ROOT / "res/gamedata/shaders/vk" /
                                          f"{shader}.ps.spv"))
-                offsets = named_struct_offsets(code, "ForwardLighting")
-                self.assertEqual(offsets, {0: 0, 1: 64, 2: 80, 3: 96, 4: 112,
-                                           5: 128, 6: 144, 7: 160, 8: 176, 9: 192})
+                bindless = shader.startswith("level_bindless_")
+                offsets = named_struct_offsets(code, "type.ForwardLighting" if bindless else "ForwardLighting")
+                expected = direct if shader.endswith(("_direct", "_forward_opaque")) else common
+                self.assertEqual(offsets, expected)
 
 
 if __name__ == "__main__":
