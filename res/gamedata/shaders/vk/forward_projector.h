@@ -34,6 +34,10 @@ float spot_projection(float3 delta, float3 axis, float4 projector, ForwardReceiv
 [[vk::constant_id(0)]]
 #endif
 const bool use_receiver_effects = true;
+#if defined(VK_FORWARD_OPAQUE)
+[[vk::constant_id(1)]]
+#endif
+const bool use_local_shadows = true;
 
 float forward_light_visibility(LocalLight light, float3 world, float3 delta, float3 l, float3 n,
     ForwardReceiver receiver, uint index, uint group_index)
@@ -56,7 +60,7 @@ float forward_light_visibility(LocalLight light, float3 world, float3 delta, flo
             if (attenuation <= 0.0) return 0.0;
         }
     }
-    if (use_receiver_effects && (source.w < 0.0 || source.w > 1.0))
+    if (use_receiver_effects && use_local_shadows && (source.w < 0.0 || source.w > 1.0))
         attenuation *= local_visibility(source.w, world, l, receiver.plane, n);
     return attenuation;
 }

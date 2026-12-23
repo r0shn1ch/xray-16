@@ -866,7 +866,7 @@ void VulkanGameDevice::prepare_light_grid(const FrameRecordingContext& frame, vo
         owner.m_forward_lighting.rain_offset[2] = owner.m_forward_indirect_view ? g_rtgi_strength : 0.f;
         owner.m_forward_lighting.rain_offset[3] = owner.m_forward_visibility_view ? 1.f : 0.f;
         if (!owner.m_deferred.prepare_direct_weather(frame, owner.m_rain_shadows.view(image), owner.m_rain_shadows.sampler(), sun, depth, extra, dynamic_atlas,
-                static_atlas, shadows, projection, visibility, indirect, lights.needs_receiver_effects()) ||
+                static_atlas, shadows, projection, visibility, indirect, lights.receiver_mode()) ||
             !owner.m_forward_buffers[image].write(0, &lights, sizeof(lights), owner.m_model_error))
             owner.m_local_lights_recorded = false;
         return;

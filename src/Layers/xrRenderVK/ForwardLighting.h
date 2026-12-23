@@ -9,6 +9,14 @@ namespace xray::render::vulkan
 {
 constexpr uint32_t FORWARD_LIGHT_CAPACITY = XRAY_VK_MAX_LOCAL_LIGHTS;
 
+// Each reduced variant disables one specialization constant in forward_projector.h.
+enum class ForwardReceiverMode : uint8_t
+{
+    Basic = 0,
+    NoLocalShadows = 1,
+    Full
+};
+
 struct alignas(16) ForwardLightUniform
 {
     float inverse_view_projection[16]{};
@@ -38,10 +46,14 @@ struct alignas(16) ForwardLightUniform
         return opaque_points[0] | (uint64_t(opaque_points[1]) << 32);
     }
 
-    bool needs_receiver_effects() const
+    ForwardReceiverMode receiver_mode() const
     {
-        // Projected spot textures are available in both material pipelines.
-        return (receiver_effects & ~XRAY_VK_FORWARD_PROJECTION) != 0 || rain_offset[2] > 0.f;
+        if (receiver_effects & XRAY_VK_FORWARD_LOCAL_SHADOW)
+            return ForwardReceiverMode::Full;
+        // Projector textures remain active in all variants.
+        if ((receiver_effects & ~XRAY_VK_FORWARD_PROJECTION) != 0 || rain_offset[2] > 0.f)
+            return ForwardReceiverMode::NoLocalShadows;
+        return ForwardReceiverMode::Basic;
     }
 
     bool covers_opaque(std::size_t count) const

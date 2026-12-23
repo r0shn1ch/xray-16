@@ -30,6 +30,8 @@ namespace xray::render::vulkan
 struct TextureMatrixSet;
 class BindlessTextureTable;
 
+using ForwardSpecializations = std::array<VkPipeline, static_cast<size_t>(ForwardReceiverMode::Full)>;
+
 struct TreeWindParameters
 {
     float wave[4]{}, direction[2]{};
@@ -241,7 +243,7 @@ public:
     bool level_bindless_ready(VkDescriptorSetLayout records, uint32_t images, uint32_t samplers, bool depth_only = false) const;
     bool prepare_direct_weather(const FrameRecordingContext& frame, VkImageView rain, VkSampler sampler, VkDescriptorImageInfo sun, VkDescriptorImageInfo depth,
         VkDescriptorBufferInfo extra, VkDescriptorImageInfo dynamic_atlas, VkDescriptorImageInfo static_atlas, VkDescriptorBufferInfo shadows,
-        VkDescriptorImageInfo projection, VkDescriptorImageInfo visibility, VkDescriptorImageInfo indirect, bool receiver_effects);
+        VkDescriptorImageInfo projection, VkDescriptorImageInfo visibility, VkDescriptorImageInfo indirect, ForwardReceiverMode receiver_mode);
     VkDescriptorSet direct_level_lighting(const FrameRecordingContext& frame, VkBuffer lights);
 
     bool needs_direct_level() const
@@ -841,10 +843,19 @@ private:
     bool create_direct_level_layout(VkDescriptorSetLayout textures, xr_string& error);
     struct ForwardColor
     {
-        VkPipeline full{}, basic{};
-        VkPipeline select(bool effects) const { return effects || !basic ? full : basic; }
+        VkPipeline full{};
+        ForwardSpecializations specialized{};
+
+        VkPipeline select(ForwardReceiverMode mode) const
+        {
+            if (mode == ForwardReceiverMode::Full)
+                return full;
+            const VkPipeline variant = specialized[static_cast<size_t>(mode)];
+            return variant ? variant : full;
+        }
     };
-    bool m_receiver_effects{ true };
+    void destroy_forward_color(const ForwardColor& color);
+    ForwardReceiverMode m_receiver_mode{ ForwardReceiverMode::Full };
     struct PackedLevel
     {
         VkPipelineLayout layout{};

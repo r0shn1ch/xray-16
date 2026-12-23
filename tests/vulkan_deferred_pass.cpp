@@ -38,15 +38,15 @@ T handle(uintptr_t value)
 }
 
 uint32_t pipeline_count{}, draw_count{}, descriptor_updates{}, descriptor_frees{};
-uint32_t optional_stage_count{}, level_creates{}, wind_creates{}, basic_creates{}, depth_creates{};
+uint32_t optional_stage_count{}, level_creates{}, wind_creates{}, specialized_creates{}, depth_creates{};
 
-bool basic_material(const VkGraphicsPipelineCreateInfo& info)
+bool specialized_material(const VkGraphicsPipelineCreateInfo& info)
 {
     const auto* spec = info.pStages[1].pSpecializationInfo;
     if (!spec)
         return false;
     assert(info.pStages[1].stage == VK_SHADER_STAGE_FRAGMENT_BIT);
-    assert(spec->mapEntryCount == 1 && spec->pMapEntries->constantID == 0 && spec->pMapEntries->offset == 0);
+    assert(spec->mapEntryCount == 1 && spec->pMapEntries->constantID == specialized_creates % 2 && spec->pMapEntries->offset == 0);
     assert(spec->pMapEntries->size == sizeof(VkBool32) && spec->dataSize == sizeof(VkBool32));
     assert(*static_cast<const VkBool32*>(spec->pData) == VK_FALSE);
     return true;
@@ -168,7 +168,7 @@ VkResult VKAPI_PTR create_pipeline(VkDevice, VkPipelineCache cache, uint32_t cou
             assert(info->stageCount == 2 && info->pDepthStencilState->depthCompareOp == VK_COMPARE_OP_EQUAL);
         if (info->stageCount == 2)
             assert(info->pStages[1].module == handle<VkShaderModule>(color ? 722 : 721));
-        *output = handle<VkPipeline>(color && basic_material(*info) ? 1600 + basic_creates++ : (color ? 722 : 721));
+        *output = handle<VkPipeline>(color && specialized_material(*info) ? 1600 + specialized_creates++ : (color ? 722 : 721));
         return VK_SUCCESS;
     }
     if (info->pStages[0].module == handle<VkShaderModule>(701))
@@ -198,10 +198,10 @@ VkResult VKAPI_PTR create_pipeline(VkDevice, VkPipelineCache cache, uint32_t cou
             assert(info->pDepthStencilState->depthTestEnable && !info->pDepthStencilState->depthWriteEnable);
             assert(info->pDepthStencilState->depthCompareOp == VK_COMPARE_OP_EQUAL);
             assert(!info->pColorBlendState->pAttachments[0].blendEnable);
-            if (basic_material(*info))
+            if (specialized_material(*info))
             {
                 assert(info->pStages[1].module == handle<VkShaderModule>(702 + (level_creates - 1) % 16));
-                *output = handle<VkPipeline>(1600 + basic_creates++);
+                *output = handle<VkPipeline>(1600 + specialized_creates++);
                 return VK_SUCCESS;
             }
         }
@@ -1888,13 +1888,13 @@ int main()
         std::fill(first_level.begin() + 1, first_level.end(), VK_NULL_HANDLE);
         assert(deferred.initialize_direct_level(handle<VkDescriptorSetLayout>(651), first_level, error, variants));
         assert(deferred.initialize_direct_level(handle<VkDescriptorSetLayout>(651), first_level, error, variants));
-        assert(level_creates == 49 && basic_creates == 1 && !deferred.needs_direct_level());
+        assert(level_creates == 49 && specialized_creates == 2 && !deferred.needs_direct_level());
         assert(!deferred.missing_direct_variants().rigid[0]);
         variants.rigid.fill(true);
         assert(deferred.initialize_direct_level(handle<VkDescriptorSetLayout>(651), level_modules, error, variants));
-        assert(level_creates == 64 && basic_creates == 16 && !deferred.needs_direct_level());
+        assert(level_creates == 64 && specialized_creates == 32 && !deferred.needs_direct_level());
         deferred.release_level_bindless();
-        assert(pipeline_destroys == before_level_release + 32 + depth_creates + basic_creates);
+        assert(pipeline_destroys == before_level_release + 32 + depth_creates + specialized_creates);
         deferred.set_forward_only(true);
         deferred.begin_game_pipeline_reload();
         DeferredPass::GamePipelineStages stages;
@@ -1905,19 +1905,23 @@ int main()
             SurfaceMode::AlphaTest, false, error, true, stages));
         deferred.abort_game_pipeline_reload();
         deferred.set_forward_only(false);
-        assert(basic_creates == 18 && pipeline_destroys == before_level_release + 36 + depth_creates + basic_creates);
+        assert(specialized_creates == 36 && pipeline_destroys == before_level_release + 36 + depth_creates + specialized_creates);
         ForwardLightUniform lights{};
-        assert(!lights.needs_receiver_effects());
+        assert(lights.receiver_mode() == ForwardReceiverMode::Basic);
         lights.receiver_effects = XRAY_VK_FORWARD_PROJECTION;
-        assert(!lights.needs_receiver_effects());
-        for (const auto flag : { XRAY_VK_FORWARD_SUN_SHADOW, XRAY_VK_FORWARD_LOCAL_SHADOW, XRAY_VK_FORWARD_AO })
+        assert(lights.receiver_mode() == ForwardReceiverMode::Basic);
+        for (const auto flag : { XRAY_VK_FORWARD_SUN_SHADOW, XRAY_VK_FORWARD_AO })
         {
             lights.receiver_effects = XRAY_VK_FORWARD_PROJECTION | flag;
-            assert(lights.needs_receiver_effects());
+            assert(lights.receiver_mode() == ForwardReceiverMode::NoLocalShadows);
+            lights.receiver_effects |= XRAY_VK_FORWARD_LOCAL_SHADOW;
+            assert(lights.receiver_mode() == ForwardReceiverMode::Full);
         }
+        lights.receiver_effects = XRAY_VK_FORWARD_LOCAL_SHADOW;
+        assert(lights.receiver_mode() == ForwardReceiverMode::Full);
         lights.receiver_effects = 0;
         lights.rain_offset[2] = 0.5f;
-        assert(lights.needs_receiver_effects());
+        assert(lights.receiver_mode() == ForwardReceiverMode::NoLocalShadows);
         const auto before = pipeline_destroys;
         assert(!prepare(904) && pipeline_destroys == before + 1);
         assert(!deferred.input_lighting_ready(pass, 0));
