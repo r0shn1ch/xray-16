@@ -76,7 +76,10 @@ float local_filter(int4 tile, float2 uv, float2 gradient, float depth, float2 te
                 float sample_depth = local_static.Load(address).r;
                 if (dynamic_face) sample_depth = min(sample_depth, local_dynamic.Load(address).r);
                 float correction = clamp(dot(slope, pixel - grid), -.01, .01);
-                sum += step(depth + correction, sample_depth) * wx[x] * wy[y];
+                // Evaluate the tent directly so the uncommon border path does not
+                // require addressable weight arrays in every fragment.
+                float2 weight = 2.0 - abs(float2(x, y) - 1.0 - f);
+                sum += step(depth + correction, sample_depth) * weight.x * weight.y;
             }
     }
     return sum * (1.0 / 16.0);
@@ -126,7 +129,8 @@ float local_visibility(float type, float3 world, float3 l, float3 plane, float3 
     float2 texel = 1.0 / float2(width, height);
     float3 axes = abs(l);
     int axis = axes.x >= axes.y && axes.x >= axes.z ? 0 : axes.y >= axes.z ? 1 : 2;
-    int face = spot ? 0 : 2 * axis + (l[axis] > 0.0 ? 1 : 0);
+    float primary = axis == 0 ? l.x : (axis == 1 ? l.y : l.z);
+    int face = spot ? 0 : 2 * axis + (primary > 0.0 ? 1 : 0);
     float sum = local_face(slot, face, world, bias, plane, normal, texel);
     if (sum < 0.0) return 1.0;
     float weights = 1.0;
@@ -134,14 +138,15 @@ float local_visibility(float type, float3 world, float3 l, float3 plane, float3 
     if (!spot && size > 4)
     {
         // Match the padded overlap of adjacent cube faces in the shadow pass.
-        float edge = axes[axis] * (1.0 - 4.0 / float(size));
+        float edge = abs(primary) * (1.0 - 4.0 / float(size));
         for (int i = 0; i < 3; ++i)
         {
-            if (i == axis || axes[i] <= edge) continue;
-            int adjacent = 2 * i + (l[i] > 0.0 ? 1 : 0);
+            float side = i == 0 ? l.x : (i == 1 ? l.y : l.z);
+            if (i == axis || abs(side) <= edge) continue;
+            int adjacent = 2 * i + (side > 0.0 ? 1 : 0);
             float neighbour = local_face(slot, adjacent, world, bias, plane, normal, texel);
             if (neighbour < 0.0) continue;
-            float weight = smoothstep(edge, axes[axis], axes[i]);
+            float weight = smoothstep(edge, abs(primary), abs(side));
             sum += neighbour * weight;
             weights += weight;
         }

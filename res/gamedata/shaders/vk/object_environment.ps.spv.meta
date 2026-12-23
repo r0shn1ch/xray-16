@@ -5,8 +5,8 @@ entry=main
 defines=OBJECT_GEOMETRY=1|VK_TRANSPARENT=1|VK_ENV_CUBE=1
 source-fingerprint=21a4006f0aa671c7
 dependency=vk/LightingLimits.h=d02d91257c95a631
-dependency=vk/forward_local_shadow.h=22b2c80726bbf428
-dependency=vk/forward_opaque.h=5b344c88627b6caf
+dependency=vk/forward_local_shadow.h=88feb172b81a420f
+dependency=vk/forward_opaque.h=c0c61f0c3f6e2801
 dependency=vk/forward_projector.h=eac8a54ee8473fe7
 dependency=vk/forward_visibility.h=1bbd13366d85aea7
 dependency=vk/level_bindless_material.h=60aaa7372c5486f7

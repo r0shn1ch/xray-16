@@ -170,7 +170,7 @@ OpaqueLighting shade_opaque(Fragment fragment, GBuffer data, bool pbr, float hem
     {
         for (uint word = 0; word < 2; ++word)
         {
-            uint bits = mask[word];
+            uint bits = word == 0u ? mask.x : mask.y;
             while (bits != 0u)
             {
                 uint index = word * 32u + firstbitlow(bits);
@@ -192,7 +192,7 @@ OpaqueLighting shade_opaque(Fragment fragment, GBuffer data, bool pbr, float hem
             candidates &= (shell & 1u) == 0u ? pair.xy : pair.zw;
             for (uint word = 0; word < 2; ++word)
             {
-                uint bits = candidates[word];
+                uint bits = word == 0u ? candidates.x : candidates.y;
                 while (bits != 0u)
                 {
                     uint index = word * 32u + firstbitlow(bits);

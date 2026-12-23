@@ -1523,6 +1523,17 @@ int main(int argc, char** argv)
             caster.matrices[0][12] = 0.f;
             write_shadows();
             near(primary()[1], inside[1] * (9.f / 16.f), "Forward+ full 4x4 shadow tent");
+            // Both axes straddle the tile boundary. The two central lit
+            // texels receive weights 0.75 along X and 1.5 along Y.
+            for (float x : { -.875f, .875f })
+                for (float y : { -.625f, .625f })
+                {
+                    caster.matrices[0][12] = x;
+                    caster.matrices[0][13] = y;
+                    write_shadows();
+                    near(primary()[1], inside[1] * (9.f / 128.f), "Forward+ fractional shadow tent at atlas corner");
+                }
+            caster.matrices[0][13] = 0.f;
             caster.tiles[0][0] = caster.tiles[0][1] = 3;
             caster.tiles[0][2] = 2;
             caster.matrices[0][12] = -.99f;
