@@ -367,18 +367,19 @@ void CResourceManager::DeferredUpload()
 #if defined(USE_DX11)
     xr_parallel_for_each(m_textures, [&](auto m_tex) { m_tex.second->Load(); });
 #elif defined(USE_OGL) // XXX: OGL: Set additional contexts for all worker threads?
+#if defined(XR_PLATFORM_ANDROID)
     const size_t textureCount = m_textures.size();
     size_t textureIndex = 0;
+#endif
     for (auto& texture : m_textures)
     {
 #if defined(XR_PLATFORM_ANDROID)
         string512 androidLoadContext;
-        xr_sprintf(androidLoadContext, "deferred-texture %zu/%zu %s", textureIndex + 1,
+        xr_sprintf(androidLoadContext, "deferred-texture %zu/%zu %s", ++textureIndex,
             textureCount, texture.first);
         android_set_load_context(androidLoadContext);
 #endif
         texture.second->Load();
-        ++textureIndex;
     }
 #if defined(XR_PLATFORM_ANDROID)
     android_set_load_context("deferred-textures complete");

@@ -1360,7 +1360,8 @@ void VulkanKinematics::LL_BuldBoneMatrixDequatize(const CBoneData* bone, u8 mask
     for (auto it = m_blends.rbegin(); it != m_blends.rend(); ++it)
     {
         const auto& blend = *it;
-        if (blend->blend_state() == CBlend::eFREE_SLOT || blend->channel != 0 || !valid_motion(blend->motionID) || keys.chanel_blend_conts[0] >= MAX_BLENDED)
+        if (blend->blend_state() == CBlend::eFREE_SLOT || blend->channel != 0 || !valid_motion(blend->motionID) ||
+            keys.chanel_blend_conts[0] >= static_cast<int>(MAX_BLENDED))
             continue;
         const auto& slot = m_data->animation->motions[blend->motionID.slot];
         const auto& definition = slot.definitions[blend->motionID.idx];

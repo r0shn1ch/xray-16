@@ -377,8 +377,8 @@ void CPHSkeleton::UnsplitSingle(CPHSkeleton* SO)
     pKinematics->CalculateBones_Invalidate();
     pKinematics->CalculateBones(TRUE);
 
-    bool first_part_has_visible_bones = false;
-    bool second_part_has_visible_bones = false;
+    [[maybe_unused]] bool first_part_has_visible_bones = false;
+    [[maybe_unused]] bool second_part_has_visible_bones = false;
     for (u16 bone = 0; bone < bone_count; ++bone)
     {
         const bool visible = pKinematics->LL_GetBoneVisible(bone);

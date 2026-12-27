@@ -196,7 +196,9 @@ void CPhysicObject::RunStartupAnim(CSE_Abstract* D)
             R_ASSERT(visual);
             R_ASSERT2(visual->startup_animation.c_str(), "no startup animation");
 
+#if defined(XR_PLATFORM_ANDROID) || defined(DEBUG)
             const MotionID startup_motion = PKinematicsAnimated->LL_MotionID(visual->startup_animation.c_str());
+#endif
 #if defined(XR_PLATFORM_ANDROID)
             if (strstr(Core.Params, "-renderer-vulkan") && !startup_motion.valid())
             {

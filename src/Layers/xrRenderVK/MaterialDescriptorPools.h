@@ -39,7 +39,8 @@ public:
                 if (page.descriptors == descriptors)
                     capacity = 256;
             VkDescriptorPoolSize size{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, capacity * descriptors };
-            VkDescriptorPoolCreateInfo pool{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
+            VkDescriptorPoolCreateInfo pool{};
+            pool.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
             pool.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
             pool.maxSets = capacity;
             pool.poolSizeCount = 1;
@@ -51,7 +52,8 @@ public:
             m_pages.push_back({ handle, descriptors, capacity, 0 });
         }
         auto& page = m_pages[index];
-        VkDescriptorSetAllocateInfo info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+        VkDescriptorSetAllocateInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         info.descriptorPool = page.pool;
         info.descriptorSetCount = 1;
         info.pSetLayouts = &layout;

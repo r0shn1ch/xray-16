@@ -25,6 +25,6 @@ public:
 private:
     struct Impl;
     xr_unique_ptr<Impl> m_impl;
-    cpcstr m_profile;
+    [[maybe_unused]] cpcstr m_profile;
 };
 } // namespace xray::render::vulkan

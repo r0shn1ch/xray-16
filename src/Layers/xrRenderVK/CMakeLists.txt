@@ -420,7 +420,7 @@ target_include_directories(xrRenderVK
 # as its static link dependencies.
 target_link_libraries(xrRenderVK
     PUBLIC xrRenderGraph ${XRAY_NVRHI_LIBRARIES}
-    PRIVATE SDL2::SDL2 xrCDB xrImGui meshoptimizer
+    PRIVATE SDL2::SDL2 xrCDB xrImGui xrScriptEngine meshoptimizer
 )
 
 # Pass tests link this same command recorder independently of the game.

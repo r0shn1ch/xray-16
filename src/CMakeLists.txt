@@ -30,6 +30,16 @@ add_subdirectory(xrScriptEngine)
 add_subdirectory(xrSound)
 
 if (XRAY_BUILD_VULKAN_TESTS)
+    if(MSVC)
+        # Keep assertions active in the standalone tests without passing both /DNDEBUG and /UNDEBUG.
+        get_directory_property(test_definitions COMPILE_DEFINITIONS)
+        list(REMOVE_ITEM test_definitions "$<$<CONFIG:Release,ReleaseMasterGold>:NDEBUG>")
+        set_property(DIRECTORY PROPERTY COMPILE_DEFINITIONS "${test_definitions}")
+        foreach(config IN ITEMS RELEASE RELEASEMASTERGOLD)
+            string(REGEX REPLACE "(^| )[/-]DNDEBUG( |$)" " " CMAKE_CXX_FLAGS_${config} "${CMAKE_CXX_FLAGS_${config}}")
+        endforeach()
+    endif()
+    add_compile_options($<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/EHsc>)
     add_executable(android_renderer_choice_test "${XRAY_SOURCE_DIR}/tests/android_renderer_choice.cpp")
     target_include_directories(android_renderer_choice_test PRIVATE "${XRAY_SOURCE_DIR}")
     target_compile_options(android_renderer_choice_test PRIVATE
@@ -262,7 +272,6 @@ if (XRAY_BUILD_VULKAN_TESTS)
             "${XRAY_NVRHI_INCLUDE_DIRS}")
         target_link_libraries(vulkan_bloom_gpu_test PRIVATE Vulkan::Vulkan ${XRAY_NVRHI_LIBRARIES})
         target_compile_definitions(vulkan_bloom_gpu_test PRIVATE NOMINMAX)
-        target_compile_options(vulkan_bloom_gpu_test PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/EHsc>)
         add_test(NAME vulkan_bloom_gpu COMMAND vulkan_bloom_gpu_test ${_xray_vk_gpu_device_args})
         set_tests_properties(vulkan_bloom_gpu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
         set(_dof_device -1)
@@ -291,7 +300,6 @@ if (XRAY_BUILD_VULKAN_TESTS)
             "${XRAY_NVRHI_INCLUDE_DIRS}")
         target_link_libraries(vulkan_gbuffer_depth_gpu_test PRIVATE Vulkan::Vulkan ${XRAY_NVRHI_LIBRARIES})
         target_compile_definitions(vulkan_gbuffer_depth_gpu_test PRIVATE NOMINMAX)
-        target_compile_options(vulkan_gbuffer_depth_gpu_test PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/EHsc>)
         if(TARGET nvrhi_vk)
             add_test(NAME vulkan_nvrhi_gbuffer_depth_gpu COMMAND vulkan_gbuffer_depth_gpu_test ${_xray_vk_gpu_device_args})
             set_tests_properties(vulkan_nvrhi_gbuffer_depth_gpu PROPERTIES
@@ -315,7 +323,6 @@ if (XRAY_BUILD_VULKAN_TESTS)
             "${XRAY_NVRHI_INCLUDE_DIRS}")
         target_link_libraries(vulkan_hiz_gpu_test PRIVATE Vulkan::Vulkan ${XRAY_NVRHI_LIBRARIES})
         target_compile_definitions(vulkan_hiz_gpu_test PRIVATE NOMINMAX)
-        target_compile_options(vulkan_hiz_gpu_test PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/EHsc>)
         add_test(NAME vulkan_hiz_gpu COMMAND vulkan_hiz_gpu_test ${_xray_vk_gpu_device_args})
         set_tests_properties(vulkan_hiz_gpu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
         add_executable(vulkan_motion_gpu_test
@@ -334,7 +341,6 @@ if (XRAY_BUILD_VULKAN_TESTS)
             "${XRAY_NVRHI_INCLUDE_DIRS}")
         target_link_libraries(vulkan_motion_gpu_test PRIVATE Vulkan::Vulkan ${XRAY_NVRHI_LIBRARIES})
         target_compile_definitions(vulkan_motion_gpu_test PRIVATE NOMINMAX)
-        target_compile_options(vulkan_motion_gpu_test PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/EHsc>)
         add_executable(vulkan_ray_capabilities_gpu_test
             "${XRAY_SOURCE_DIR}/tests/vulkan_ray_capabilities_gpu.cpp"
             "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/VulkanHardware.cpp"
@@ -446,7 +452,6 @@ if (XRAY_BUILD_VULKAN_TESTS)
             "${XRAY_NVRHI_INCLUDE_DIRS}")
         target_link_libraries(vulkan_temporal_exposure_gpu_test PRIVATE Vulkan::Vulkan ${XRAY_NVRHI_LIBRARIES})
         target_compile_definitions(vulkan_temporal_exposure_gpu_test PRIVATE NOMINMAX)
-        target_compile_options(vulkan_temporal_exposure_gpu_test PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/EHsc>)
         add_test(NAME vulkan_temporal_exposure_gpu COMMAND vulkan_temporal_exposure_gpu_test ${_xray_vk_gpu_device_args})
         set_tests_properties(vulkan_temporal_exposure_gpu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
         if(TARGET nvrhi_vk)
@@ -477,7 +482,6 @@ if (XRAY_BUILD_VULKAN_TESTS)
             "${XRAY_SOURCE_DIR}/src/Layers/xrRenderVK/BcDecoder.cpp")
         target_include_directories(vulkan_bc7_gpu_test PRIVATE "${xray_bcdec_SOURCE_DIR}" "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include")
         target_link_libraries(vulkan_bc7_gpu_test PRIVATE Vulkan::Vulkan)
-        target_compile_options(vulkan_bc7_gpu_test PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/EHsc>)
         add_test(NAME vulkan_bc7_gpu COMMAND vulkan_bc7_gpu_test ${_xray_vk_gpu_device_args})
         set_tests_properties(vulkan_bc7_gpu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
         add_executable(vulkan_light_grid_gpu_test
@@ -495,8 +499,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
         target_compile_definitions(vulkan_light_grid_gpu_test PRIVATE NOMINMAX DEBUG)
         target_compile_options(vulkan_light_grid_gpu_test PRIVATE
             $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
-            $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>
-            $<$<CXX_COMPILER_ID:MSVC>:/EHsc>)
+            $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
         add_test(NAME vulkan_light_grid_gpu COMMAND vulkan_light_grid_gpu_test ${_xray_vk_gpu_device_args})
         add_executable(vulkan_frame_buffer_gpu_test
             "${XRAY_SOURCE_DIR}/tests/vulkan_frame_buffer_gpu.cpp"
@@ -522,8 +525,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
         target_compile_definitions(vulkan_local_shadow_gpu_test PRIVATE NOMINMAX DEBUG)
         target_compile_options(vulkan_local_shadow_gpu_test PRIVATE
             $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
-            $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>
-            $<$<CXX_COMPILER_ID:MSVC>:/EHsc>)
+            $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
         add_test(NAME vulkan_local_shadow_gpu COMMAND vulkan_local_shadow_gpu_test ${_xray_vk_gpu_device_args})
         add_executable(vulkan_surface_channels_test
             "${XRAY_SOURCE_DIR}/tests/vulkan_surface_channels.cpp"
@@ -533,9 +535,9 @@ if (XRAY_BUILD_VULKAN_TESTS)
             "${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers/include")
         target_link_libraries(vulkan_surface_channels_test PRIVATE Vulkan::Vulkan nvrhi xrCore)
         target_link_options(vulkan_surface_channels_test PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
-        target_compile_options(vulkan_surface_channels_test PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/EHsc>)
         add_test(NAME vulkan_surface_channels COMMAND vulkan_surface_channels_test
             "${XRAY_SOURCE_DIR}/res/gamedata/shaders/vk" ${_xray_vk_gpu_device_option_args})
+        set_tests_properties(vulkan_surface_channels PROPERTIES SKIP_RETURN_CODE 77)
         # Validation reports errors without changing the executable's exit code.
         # A numerical image match must not hide invalid Vulkan synchronization.
         set_tests_properties(vulkan_bloom_gpu vulkan_hiz_gpu vulkan_motion_gpu vulkan_motion_gpu_fallback vulkan_motion_gpu_reprojected vulkan_motion_gpu_object vulkan_motion_gpu_object_indirect vulkan_motion_gpu_deform vulkan_motion_gpu_offset vulkan_motion_gpu_cutout vulkan_motion_gpu_cutout_solid vulkan_motion_gpu_skinned vulkan_motion_gpu_skinned_blend vulkan_motion_gpu_skinned_cutout vulkan_ray_capabilities_gpu vulkan_temporal_resolve_gpu vulkan_temporal_exposure_gpu vulkan_ao_gpu vulkan_bc7_gpu vulkan_light_grid_gpu vulkan_frame_buffer_gpu vulkan_local_shadow_gpu vulkan_surface_channels
@@ -754,6 +756,9 @@ if (XRAY_BUILD_VULKAN_TESTS)
     target_sources(game_news_serialization_test PRIVATE
         "${XRAY_SOURCE_DIR}/src/xrGame/game_news_serialization.cpp")
     target_link_libraries(game_news_serialization_test PRIVATE xrCore)
+    if(CMAKE_GENERATOR MATCHES "^Visual Studio")
+        set_property(TARGET game_news_serialization_test PROPERTY UNITY_BUILD OFF)
+    endif()
 
     xray_add_vulkan_state_test(map_location_serialization tests/map_location_serialization.cpp)
 
@@ -765,7 +770,6 @@ if (XRAY_BUILD_VULKAN_TESTS)
             "${XRAY_SOURCE_DIR}/src"
             $<TARGET_PROPERTY:xrRenderVK,INCLUDE_DIRECTORIES>)
         target_compile_definitions(${target} PRIVATE SDL_MAIN_HANDLED)
-        target_compile_options(${target} PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/EHsc>)
         target_link_libraries(${target} PRIVATE xrRenderVK xrParticles xrEngine xrAPI xrScriptEngine xrCDB xrCore xrMaterialSystem)
         add_test(NAME ${name} COMMAND ${target})
     endfunction()
@@ -825,8 +829,17 @@ if (XRAY_BUILD_VULKAN_TESTS)
 
     # Standalone render tests use the same allocator as the engine.
     get_property(renderTargets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    add_custom_target(xray_tests)
+    add_dependencies(xray_tests ${renderTargets})
     foreach(target IN LISTS renderTargets)
+        if(MSVC)
+            get_target_property(test_options ${target} COMPILE_OPTIONS)
+            if(NOT test_options MATCHES "/UNDEBUG")
+                target_compile_definitions(${target} PRIVATE $<$<CONFIG:Release,ReleaseMasterGold>:NDEBUG>)
+            endif()
+        endif()
         if (target MATCHES "^vulkan_.*_test$")
+            target_compile_options(${target} PRIVATE $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Wno-missing-field-initializers>)
             target_include_directories(${target} PRIVATE "${XRAY_SOURCE_DIR}/src")
             target_link_libraries(${target} PRIVATE xrCore)
         endif()
@@ -836,7 +849,7 @@ if (XRAY_BUILD_VULKAN_TESTS)
         # Standalone tests do not run the game's post-build DLL staging step.
         get_property(xray_vulkan_tests DIRECTORY PROPERTY TESTS)
         set_property(TEST ${xray_vulkan_tests} APPEND PROPERTY ENVIRONMENT_MODIFICATION
-            "PATH=path_list_prepend:${XRAY_SOURCE_DIR}/bin/${CMAKE_SYSTEM_PROCESSOR}/Debug")
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:xrCore>")
         get_target_property(sdl_type SDL2::SDL2 TYPE)
         if (sdl_type STREQUAL "SHARED_LIBRARY")
             # The Windows triplet shares a single runtime directory across configurations.

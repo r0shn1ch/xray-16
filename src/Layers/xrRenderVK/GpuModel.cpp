@@ -213,7 +213,7 @@ bool GpuModel::add_meshes(ModelGeometry&& geometry, const xr_string& inherited_t
             definition.emissive;
         mesh.surface = surface_roles;
         const uint16_t roles = mesh.surface ? ((metadata.bump_mode >= 2 ? BumpRole | BumpAuxRole | GlossRole : 0u) |
-                                                  (metadata.normal || !metadata.external_normal_texture.empty() ? NormalRole : 0u)) :
+                                                  (metadata.normal || !metadata.external_normal_texture.empty() ? uint16_t{ NormalRole } : 0u)) :
                                               0u;
         if (!build_render_pass_graph({ RenderConsumer::Model, mesh.geometry.mode, false, animated, mesh.environment, mesh.tree_surface,
                                          mesh.geometry.skin_weights, 1, roles, mesh.detail, mesh.screen_blend, false, definition.object_lod, mesh.screen_fog },

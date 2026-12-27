@@ -444,7 +444,8 @@ void updateBindings(BindingDispatch api, VkDevice device, VkDescriptorSet set, c
                 }
                 if (plan->entries.empty())
                     return;
-                VkDescriptorUpdateTemplateCreateInfo info{ VK_STRUCTURE_TYPE_DESCRIPTOR_UPDATE_TEMPLATE_CREATE_INFO };
+                VkDescriptorUpdateTemplateCreateInfo info{};
+                info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_UPDATE_TEMPLATE_CREATE_INFO;
                 info.descriptorUpdateEntryCount = uint32_t(plan->entries.size());
                 info.pDescriptorUpdateEntries = plan->entries.data();
                 info.templateType = VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_DESCRIPTOR_SET;
@@ -486,7 +487,8 @@ void updateBindings(BindingDispatch api, VkDevice device, VkDescriptorSet set, c
             used = 0;
         }
         auto& write = writes[used++];
-        write = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
+        write = {};
+        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         write.dstSet = set;
         write.dstBinding = e.dstBinding;
         write.descriptorCount = e.descriptorCount;
@@ -663,7 +665,8 @@ VkResult createDeferred(const ScenePassDispatch& vk, VkDevice device, const VkGr
         fb.depthFormat = formatOf(colors || sceneDepthOnly  ? vk.scene_depth :
                 info.renderPass == vk.auxiliary_shadow_pass ? vk.auxiliary_shadow_depth :
                                                               vk.shadow_depth);
-        VkPipelineLayoutCreateInfo ranges{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+        VkPipelineLayoutCreateInfo ranges{};
+        ranges.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
         ranges.setLayoutCount = uint32_t(layout.sets.size());
         ranges.pSetLayouts = layout.sets.data();
         ranges.pushConstantRangeCount = uint32_t(layout.ranges.size());

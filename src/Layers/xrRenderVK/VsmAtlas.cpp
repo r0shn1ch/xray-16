@@ -198,6 +198,7 @@ void VsmAtlas::sync_compute_reads(VkCommandBuffer command, bool before_pages) co
 {
     // Only the atlas is sampled by compute. Synchronize once per batch so
     // regular shadow passes need no compute stages or extra dependencies.
+    constexpr VkPipelineStageFlags compute = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
     constexpr VkPipelineStageFlags depth = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
     VkImageMemoryBarrier barrier{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
     barrier.srcAccessMask = before_pages ? VK_ACCESS_SHADER_READ_BIT : VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
@@ -206,8 +207,8 @@ void VsmAtlas::sync_compute_reads(VkCommandBuffer command, bool before_pages) co
     barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.image = m_image;
     barrier.subresourceRange = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1 };
-    rhi_commands::barriers(m_vk.cmd_pipeline_barrier, command, before_pages ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : depth,
-        before_pages ? depth : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+    rhi_commands::barriers(m_vk.cmd_pipeline_barrier, command, before_pages ? compute : depth,
+        before_pages ? depth : compute, 0, 0, nullptr, 0, nullptr, 1, &barrier);
 }
 
 bool VsmAtlas::begin_page(const FrameRecordingContext& frame, uint32_t slot, FrameRecordingContext& page_frame, xr_string& error) const

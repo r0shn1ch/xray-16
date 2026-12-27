@@ -948,7 +948,7 @@ ParticleSpriteVertex* ParticleForwardUpload::append_motion(VkDevice device, cons
 ParticleSpriteVertex* ParticleForwardUpload::allocate(VkDevice device, const VkPhysicalDeviceMemoryProperties& memory, const BufferResourceDispatch& dispatch,
     u32 count, MotionSlice* slice, xr_string& error)
 {
-    if (!count || count > INT32_MAX / 4 || count > UINT32_MAX / 6 || count > SIZE_MAX / (4 * sizeof(ParticleSpriteVertex)))
+    if (!count || count > INT32_MAX / 4 || count > UINT32_MAX / 6 || size_t(count) > SIZE_MAX / (4 * sizeof(ParticleSpriteVertex)))
     {
         error = "invalid particle upload size";
         return nullptr;

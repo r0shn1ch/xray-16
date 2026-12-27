@@ -264,7 +264,7 @@ static void check_sun_depth_edge(VkDevice device, VkDescriptorSet set, const Ima
     vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
     // Moving the background edge across the quad must not affect the
     // unchanged foreground receiver or its shadow-map taps.
-    for (const auto foreground : {
+    for (const auto& foreground : {
              std::pair{  0u, 64u },
              std::pair{  0u, 63u },
              std::pair{ 62u, 63u }
@@ -321,6 +321,18 @@ int main(int argc, char** argv)
         if (selected_device < 0 || uint32_t(selected_device) >= count)
             throw std::runtime_error("selected Vulkan physical device index is out of range");
         VkPhysicalDevice physical = devices[size_t(selected_device)];
+        VkPhysicalDeviceProperties gpu{};
+        vkGetPhysicalDeviceProperties(physical, &gpu);
+        constexpr VkFormat format = VK_FORMAT_R32G32B32A32_SFLOAT;
+        VkFormatProperties support{};
+        vkGetPhysicalDeviceFormatProperties(physical, format, &support);
+        if (gpu.limits.maxPushConstantsSize < sizeof(Push) || !(support.linearTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) ||
+            !(support.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT))
+        {
+            std::cerr << "Surface channels require 256-byte push constants and RGBA32F linear sampling and color attachments.\n";
+            vkDestroyInstance(instance, nullptr);
+            return 77;
+        }
         uint32_t families{};
         vkGetPhysicalDeviceQueueFamilyProperties(physical, &families, nullptr);
         xr_vector<VkQueueFamilyProperties> properties(families);
@@ -360,11 +372,6 @@ int main(int argc, char** argv)
         cmd_info.commandBufferCount = 1;
         VkCommandBuffer cmd{};
         check(vkAllocateCommandBuffers(device, &cmd_info, &cmd));
-        constexpr VkFormat format = VK_FORMAT_R32G32B32A32_SFLOAT;
-        VkFormatProperties support{};
-        vkGetPhysicalDeviceFormatProperties(physical, format, &support);
-        if (!(support.linearTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) || !(support.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT))
-            throw std::runtime_error("float sampled/attachment images unsupported");
         std::array<Image, 20> input;
         for (size_t i = 0; i < input.size(); ++i)
             input[i] = image(memory, format, VK_IMAGE_TILING_LINEAR, VK_IMAGE_USAGE_SAMPLED_BIT,
@@ -3618,7 +3625,7 @@ int main(int argc, char** argv)
             fill(memory, input[1], { .6294095f, .5f, .0170371f, 1.f });
             upload_solid_cube(memory, queue, commands, cmd, local_atlas, std::array<float, 4>{ .501f, 0, 0, 1 }, VK_IMAGE_LAYOUT_GENERAL);
             constexpr unsigned receiver_pixel = 48 * Width + 62;
-            for (const auto foreground : {
+            for (const auto& foreground : {
                      std::pair{  0u, 64u },
                      std::pair{  0u, 63u },
                      std::pair{ 62u, 63u }

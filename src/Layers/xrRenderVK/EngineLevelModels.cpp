@@ -92,11 +92,11 @@ bool ordered_motion_chunks(IReader& motions, u32 clip_count)
     IReader table(motions.pointer(), motions.length());
     for (u32 expected = 0; expected <= clip_count; ++expected)
     {
-        if (table.elapsed() < 2 * sizeof(u32))
+        if (table.elapsed() < static_cast<intptr_t>(2 * sizeof(u32)))
             return false;
         const u32 id = table.r_u32();
         const u32 size = table.r_u32();
-        if (id != expected || !size || size > table.elapsed() || (!id && size != sizeof(u32)))
+        if (id != expected || !size || size > static_cast<size_t>(table.elapsed()) || (!id && size != sizeof(u32)))
             return false;
         table.advance(size);
     }
@@ -121,12 +121,12 @@ bool normalize_chunks(IReader& reader, bool table, xr_vector<u8>& output, xr_str
         }
         const u32 encoded = reader.r_u32(), size = reader.r_u32();
         const u32 id = encoded & ~CFS_CompressMark;
-        const size_t end = reader.tell() + size;
-        if (size > reader.elapsed() || !seen.insert(id).second || ((encoded & CFS_CompressMark) && size < 4))
+        if (size > static_cast<size_t>(reader.elapsed()) || !seen.insert(id).second || ((encoded & CFS_CompressMark) && size < 4))
         {
             error = "invalid OGF chunk id=" + xr_to_string(id);
             return false;
         }
+        const size_t end = reader.tell() + size;
         if (!size)
         {
             append_chunk(output, id, nullptr, 0);

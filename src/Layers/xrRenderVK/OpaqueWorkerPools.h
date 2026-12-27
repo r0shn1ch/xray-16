@@ -50,14 +50,16 @@ class OpaqueWorker
     {
         m_device = device;
         m_vk = vk;
-        VkCommandPoolCreateInfo info{ VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO };
+        VkCommandPoolCreateInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
         info.queueFamilyIndex = family;
         info.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
         VkCommandPool pool{};
         if (vk.create(device, &info, nullptr, &pool) != VK_SUCCESS)
             return false;
         m_pool = pool;
-        VkCommandBufferAllocateInfo alloc{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
+        VkCommandBufferAllocateInfo alloc{};
+        alloc.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
         alloc.commandPool = pool;
         alloc.level = VK_COMMAND_BUFFER_LEVEL_SECONDARY;
         alloc.commandBufferCount = 1;
@@ -123,7 +125,8 @@ public:
         }
         if (!m_descriptors)
         {
-            VkDescriptorPoolCreateInfo info{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
+            VkDescriptorPoolCreateInfo info{};
+            info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
             info.maxSets = count;
             info.poolSizeCount = size_count;
             info.pPoolSizes = sizes;
@@ -134,7 +137,8 @@ public:
             m_capacity = count;
             m_sizes.assign(sizes, sizes + size_count);
         }
-        VkDescriptorSetAllocateInfo alloc{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+        VkDescriptorSetAllocateInfo alloc{};
+        alloc.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         alloc.descriptorPool = m_descriptors;
         alloc.descriptorSetCount = count;
         alloc.pSetLayouts = layouts;

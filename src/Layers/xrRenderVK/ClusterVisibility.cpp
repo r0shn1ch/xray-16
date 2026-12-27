@@ -80,13 +80,12 @@ bool ClusterVisibility::initialize(VkDevice device, PFN_vkGetDeviceProcAddr get,
         clusters.empty() ||
         spans.empty() ||
         !command_count ||
-        clusters.size() > std::numeric_limits<uint32_t>::max() ||
-        clusters.size() > std::numeric_limits<VkDeviceSize>::max() / sizeof(ClusterCullRecord))
+        clusters.size() > std::numeric_limits<uint32_t>::max())
     {
         error = "Draw visibility compute culling needs valid metadata and Vulkan procedures";
         return false;
     }
-    const VkDeviceSize cluster_bytes = clusters.size() * sizeof(ClusterCullRecord);
+    const VkDeviceSize cluster_bytes = VkDeviceSize(clusters.size()) * sizeof(ClusterCullRecord);
     const VkDeviceSize command_bytes = VkDeviceSize(command_count) * 2u * sizeof(VkDrawIndexedIndirectCommand);
     if (!max_storage_buffer_range || cluster_bytes > max_storage_buffer_range || command_bytes > max_storage_buffer_range)
     {

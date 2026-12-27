@@ -168,7 +168,7 @@ static GLuint GLDepthOnlyFragmentShader()
 }
 #endif
 
-static GLuint GLLinkMonolithicProgram(pcstr name, GLuint ps, GLuint vs, GLuint gs, bool allow_null_fragment = false)
+[[maybe_unused]] static GLuint GLLinkMonolithicProgram(pcstr name, GLuint ps, GLuint vs, GLuint gs, bool allow_null_fragment = false)
 {
 #ifdef XR_PLATFORM_WEB
     if (vs && !ps)
@@ -213,7 +213,7 @@ static GLuint GLLinkMonolithicProgram(pcstr name, GLuint ps, GLuint vs, GLuint g
     return program;
 }
 
-static GLuint GLGeneratePipeline(pcstr name, GLuint ps, GLuint vs, GLuint gs, bool allow_null_fragment = false)
+[[maybe_unused]] static GLuint GLGeneratePipeline(pcstr name, GLuint ps, GLuint vs, GLuint gs, bool allow_null_fragment = false)
 {
     if (!vs || (!ps && !allow_null_fragment))
     {

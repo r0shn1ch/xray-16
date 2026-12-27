@@ -183,6 +183,7 @@ T proc(VkDevice device, PFN_vkGetDeviceProcAddr get, pcstr name)
     return reinterpret_cast<T>(get(device, name));
 }
 
+#if defined(XR_PLATFORM_WINDOWS) || defined(XR_PLATFORM_ANDROID)
 VkExtent2D scaled_scene_extent(VkExtent2D display_extent, uint32_t upscaler, uint32_t percent)
 {
     if (!display_extent.width || !display_extent.height || percent == 100 || (!percent && upscaler == 0))
@@ -198,6 +199,7 @@ VkExtent2D scaled_scene_extent(VkExtent2D display_extent, uint32_t upscaler, uin
     };
     return { scaled(display_extent.width), scaled(display_extent.height) };
 }
+#endif
 
 #if defined(XR_PLATFORM_WINDOWS)
 VkExtent2D windows_scene_extent(VkExtent2D display_extent)
@@ -1308,7 +1310,8 @@ bool VulkanGameDevice::create_forward_targets(xr_string& error)
         m_forward_extra_buffers.resize(frame.image_count());
     for (uint32_t i = 0; i < frame.image_count(); ++i)
         if (!m_forward_buffers[i]
-                .initialize(m_window.device(), bytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | (m_targets.depth_only() ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0u),
+                .initialize(m_window.device(), bytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
+                    (m_targets.depth_only() ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : VkBufferUsageFlagBits{}),
                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, m_window.physical().memory, m_buffer_upload.buffer, error) ||
             !m_deferred.forward_set(i, m_forward_buffers[i].handle(), error))
         {

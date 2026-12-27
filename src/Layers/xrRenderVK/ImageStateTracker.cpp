@@ -285,8 +285,8 @@ bool ImageStateTracker::transition_ownership(VkCommandBuffer command, VkImage im
     barrier.dstQueueFamilyIndex = destination_family;
     barrier.image = image;
     barrier.subresourceRange = range;
-    rhi_commands::barriers(vk.cmd_pipeline_barrier, command, acquire ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT : before.stage,
-        acquire ? after.stage : VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+    rhi_commands::barriers(vk.cmd_pipeline_barrier, command, acquire ? VkPipelineStageFlags{ VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT } : before.stage,
+        acquire ? after.stage : VkPipelineStageFlags{ VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT }, 0, 0, nullptr, 0, nullptr, 1, &barrier);
 
     for (size_t aspect_index = 0; aspect_index < found->aspects.size(); ++aspect_index)
     {
@@ -457,7 +457,7 @@ bool ImageStateTracker::transition_range(VkCommandBuffer command, VkImage image,
                     const uint32_t run_layer_count = layer - first_layer;
                     has_transition = true;
                     const bool source_supported = image_use_supported_on_queue(previous_use, queue_flags);
-                    source_stages |= semaphore_handoff && !source_supported ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT : describe(previous_use).stage;
+                    source_stages |= semaphore_handoff && !source_supported ? VkPipelineStageFlags{ VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT } : describe(previous_use).stage;
 
                     size_t barrier_index = barriers.size();
                     for (size_t previous_index : previous_row)

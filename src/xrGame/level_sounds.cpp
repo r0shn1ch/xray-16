@@ -48,7 +48,7 @@ void SStaticSound::Update(u32 game_time, u32 global_time)
     Fvector occ[3]{};
     const float volume = m_Volume * g_pGameLevel->Sound->get_occlusion(m_Position, .2f, occ);
     const bool fullPlay = !continuous && m_PlayTime.x == 0 && m_PlayTime.y == 0;
-    m_Source.play_at_pos(nullptr, m_Position, fullPlay ? 0 : sm_Looped);
+    m_Source.play_at_pos(nullptr, m_Position, fullPlay ? 0u : u32{ sm_Looped });
     m_Source.set_volume(volume);
     m_Source.set_frequency(m_Freq);
 

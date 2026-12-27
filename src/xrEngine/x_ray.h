@@ -37,7 +37,9 @@ class ENGINE_API CApplication final
     bool m_renderer_smoke{};
     bool m_renderer_vulkan_smoke{};
     std::filesystem::path m_headless_root;
+#if defined(XR_PLATFORM_ANDROID)
     void* m_renderer_smoke_state{};
+#endif
 
 private:
     std::mutex m_discord_lock;

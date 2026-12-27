@@ -20,7 +20,8 @@ struct GBufferCounters
 
     VkQueryPoolPerformanceCreateInfoKHR pool_info(uint32_t family) const
     {
-        VkQueryPoolPerformanceCreateInfoKHR info{ VK_STRUCTURE_TYPE_QUERY_POOL_PERFORMANCE_CREATE_INFO_KHR };
+        VkQueryPoolPerformanceCreateInfoKHR info{};
+        info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_PERFORMANCE_CREATE_INFO_KHR;
         info.queueFamilyIndex = family;
         info.counterIndexCount = 2;
         info.pCounterIndices = indices;
@@ -32,8 +33,10 @@ struct GBufferCounters
     {
         if (!physical || !bits || bits > 64 || !features || !enumerate || !passes)
             return {};
-        VkPhysicalDevicePerformanceQueryFeaturesKHR perf{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PERFORMANCE_QUERY_FEATURES_KHR };
-        VkPhysicalDeviceFeatures2 supported{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+        VkPhysicalDevicePerformanceQueryFeaturesKHR perf{};
+        perf.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PERFORMANCE_QUERY_FEATURES_KHR;
+        VkPhysicalDeviceFeatures2 supported{};
+        supported.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
         supported.pNext = &perf;
         features(physical, &supported);
         if (!perf.performanceCounterQueryPools)
@@ -41,8 +44,12 @@ struct GBufferCounters
         uint32_t count{};
         if (enumerate(physical, family, &count, nullptr, nullptr) != VK_SUCCESS || count < 2)
             return {};
-        xr_vector<VkPerformanceCounterKHR> counters(count, { VK_STRUCTURE_TYPE_PERFORMANCE_COUNTER_KHR });
-        xr_vector<VkPerformanceCounterDescriptionKHR> names(count, { VK_STRUCTURE_TYPE_PERFORMANCE_COUNTER_DESCRIPTION_KHR });
+        VkPerformanceCounterKHR counter{};
+        counter.sType = VK_STRUCTURE_TYPE_PERFORMANCE_COUNTER_KHR;
+        VkPerformanceCounterDescriptionKHR description{};
+        description.sType = VK_STRUCTURE_TYPE_PERFORMANCE_COUNTER_DESCRIPTION_KHR;
+        xr_vector<VkPerformanceCounterKHR> counters(count, counter);
+        xr_vector<VkPerformanceCounterDescriptionKHR> names(count, description);
         if (enumerate(physical, family, &count, counters.data(), names.data()) != VK_SUCCESS)
             return {};
         GBufferCounters result{};

@@ -114,7 +114,8 @@ void record_pixel_readback(VkCommandBuffer command, VkImage image, VkExtent2D ex
     regions[1].bufferOffset = 4;
     regions[1].imageOffset = { 60, 40, 0 };
     readback.copy(command, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.buffer, 2, regions);
-    VkBufferMemoryBarrier host_read{ VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER };
+    VkBufferMemoryBarrier host_read{};
+    host_read.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
     host_read.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     host_read.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
     host_read.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -435,7 +436,8 @@ bool Run(xr_string& reason)
         destroy_sampler = load_device_proc<PFN_vkDestroySampler>(device, get_device_proc, "vkDestroySampler");
         if (!create_sampler || !destroy_sampler)
             return fail("Vulkan UI sampler procedures are unavailable");
-        VkSamplerCreateInfo ui_sampler_info{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
+        VkSamplerCreateInfo ui_sampler_info{};
+        ui_sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
         ui_sampler_info.magFilter = VK_FILTER_NEAREST;
         ui_sampler_info.minFilter = VK_FILTER_NEAREST;
         ui_sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
@@ -523,7 +525,8 @@ bool Run(xr_string& reason)
             if (!load_shader_from_vfs("r3\\screen_copy_vk.vs", device, shader_dispatch, copy_vertex, copy_error) ||
                 !load_shader_from_vfs("r3\\screen_copy_vk.ps", device, shader_dispatch, copy_fragment, copy_error))
                 return fail(copy_error);
-            VkSamplerCreateInfo sampler_info{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
+            VkSamplerCreateInfo sampler_info{};
+            sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
             sampler_info.magFilter = VK_FILTER_NEAREST;
             sampler_info.minFilter = VK_FILTER_NEAREST;
             sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;

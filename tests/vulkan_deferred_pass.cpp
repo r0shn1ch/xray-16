@@ -1577,7 +1577,7 @@ int main()
     assert(compute && compute->stage == GameShaderStage::Compute && source_reads > reads_before_compute);
     assert(!resources.shader("legacy/light_grid.cs", GameShaderStage::Pixel, "main", 0, compute, error));
     assert(!compute && error.find("stage mismatch") != xr_string::npos);
-    for (const auto item : {
+    for (const auto& item : {
              std::pair{     GameShaderStage::Hull, "legacy\\stage.hs" },
              std::pair{   GameShaderStage::Domain, "legacy\\stage.ds" },
              std::pair{ GameShaderStage::Geometry, "legacy\\stage.gs" }
@@ -1994,7 +1994,7 @@ int main()
     assert(!shadows.is_rain_shadow_pass(spot_pass));
     assert(!shadows.is_rain_shadow_pass(rain_pass));
     assert(!shadows.is_rain_shadow_pass(VK_NULL_HANDLE));
-    for (const auto [frame_pass, pipeline_pass] : {
+    for (const auto& [frame_pass, pipeline_pass] : {
              std::pair{  recreated_sun,  sun_pass },
              std::pair{ recreated_rain, rain_pass },
              std::pair{      spot_pass, rain_pass }

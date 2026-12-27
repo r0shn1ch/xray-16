@@ -29,7 +29,9 @@ void CALifeSurgeManager::spawn_new_spawns()
 {
     xr_vector<ALife::_SPAWN_ID>::const_iterator I = m_temp_spawns.begin();
     xr_vector<ALife::_SPAWN_ID>::const_iterator E = m_temp_spawns.end();
+#if defined(XR_PLATFORM_ANDROID)
     u32 created = 0;
+#endif
     for (; I != E; ++I)
     {
         auto* const vertex_ptr = spawns().spawns().vertex(*I);
@@ -45,8 +47,8 @@ void CALifeSurgeManager::spawn_new_spawns()
         timer.Start();
 #endif
         create(object, spawn, *I);
-        ++created;
 #if defined(XR_PLATFORM_ANDROID)
+        ++created;
         // ALife creation can take minutes on ARMv7. Redraw the active loading
         // surface periodically so Android does not present a frozen frame
         // while the synchronous object registration pass is still running.

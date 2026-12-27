@@ -134,7 +134,7 @@ public:
             m_planes.clear();
             return;
         }
-        constexpr float span = WaterWaveField::SIDE * WaterWaveField::SPACING;
+        static constexpr float span = WaterWaveField::SIDE * WaterWaveField::SPACING;
         for (auto& plane : m_planes)
         {
             plane.field.center(0, plane.elevation, x, z, surface);
@@ -163,7 +163,7 @@ public:
                 plane->age = 0;
         }
         m_planes.erase(std::remove_if(m_planes.begin(), m_planes.end(),
-                          [span](const Plane& p)
+                          [](const Plane& p)
                           {
                               return p.age > span / WaterWaveField::SPEED;
                           }),

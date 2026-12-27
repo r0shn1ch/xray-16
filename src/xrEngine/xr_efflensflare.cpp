@@ -53,7 +53,7 @@ void CLensFlareDescriptor::SetGradient(float fMaxRadius, float fOpacity, pcstr t
 
 void CLensFlareDescriptor::AddFlare(float fRadius, float fOpacity, float fPosition, pcstr tex_name, pcstr sh_name)
 {
-    m_Flares.emplace_back(SFlare{fOpacity, fRadius, fPosition, tex_name, sh_name});
+    m_Flares.emplace_back(SFlare{fOpacity, fRadius, fPosition, tex_name, sh_name, {}});
 }
 
 bool CLensFlareDescriptor::SFlare::ed_show_params()

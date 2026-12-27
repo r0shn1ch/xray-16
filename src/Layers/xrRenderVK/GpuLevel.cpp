@@ -698,7 +698,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
         mesh.glass = false;
         prepared.m_has_water |= mesh.water;
         const uint16_t roles = (metadata.bump_mode >= 2 ? BumpRole | BumpAuxRole | GlossRole : 0u) |
-            (!metadata.external_normal_texture.empty() || metadata.normal ? NormalRole : 0u);
+            (!metadata.external_normal_texture.empty() || metadata.normal ? NormalRole : LevelTextureRole{});
         if (mesh.secondary_opaque)
             mesh.material_data->pass_graph = secondary_opaque_level_graph(roles, mesh.lightmapped, mesh.single_detail);
         else if (!build_render_pass_graph(LevelPassSelection{ mode, mesh.lightmapped, mesh.terrain, mesh.single_detail, mesh.environment, mesh.laemb,
@@ -1596,7 +1596,7 @@ bool GpuLevel::load(IReader& level, VkDevice device, VkQueue queue, VkCommandPoo
             detail_definition.emissive;
         mesh.surface = surface_roles;
         const uint16_t roles = (metadata.bump_mode >= 2 ? BumpRole | BumpAuxRole | GlossRole : 0u) |
-            (metadata.normal || !metadata.external_normal_texture.empty() ? NormalRole : 0u);
+            (metadata.normal || !metadata.external_normal_texture.empty() ? NormalRole : LevelTextureRole{});
         if (!build_vegetation_pass_graph(mesh.mode, mesh.single_detail, roles, mesh.material_data->pass_graph, error))
         {
             error = "level.details / " + prototype.shader + ": " + error;
@@ -2288,9 +2288,9 @@ bool GpuLevel::prepare_detail_shadows(const FrameRecordingContext& frame, float 
                     }
                     return best;
                 },
-                [&](uint8_t model, uint8_t hemi, float x, float y, float z, float yaw, float scale)
+                [&placements = it->second](uint8_t model, uint8_t hemi, float x, float y, float z, float yaw, float scale)
                 {
-                    it->second.push_back({ model, hemi, x, y, z, yaw, scale });
+                    placements.push_back({ model, hemi, x, y, z, yaw, scale });
                 });
         }
         for (const auto& p : it->second)

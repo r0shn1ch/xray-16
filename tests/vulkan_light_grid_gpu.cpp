@@ -127,14 +127,15 @@ int main(int argc, char** argv)
         ci.extent = { 32, 1, 1 };
         ci.mipLevels = ci.arrayLayers = 1;
         ci.samples = VK_SAMPLE_COUNT_1_BIT;
-        ci.tiling = i == 4 ? VK_IMAGE_TILING_OPTIMAL : VK_IMAGE_TILING_LINEAR;
-        ci.usage = i == 4 ? (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) : VK_IMAGE_USAGE_SAMPLED_BIT;
-        ci.initialLayout = i == 4 ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_PREINITIALIZED;
+        ci.tiling = VK_IMAGE_TILING_OPTIMAL;
+        ci.usage = i == 4 ? (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) :
+                            (VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+        ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         Image image{};
         check(vkCreateImage(device, &ci, nullptr, &image.image));
         VkMemoryRequirements r{};
         vkGetImageMemoryRequirements(device, image.image, &r);
-        image.memory = allocate(r, i == 4 ? VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT : VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        image.memory = allocate(r, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
         check(vkBindImageMemory(device, image.image, image.memory, 0));
         VkImageViewCreateInfo vi{ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
         vi.image = image.image;
@@ -142,23 +143,6 @@ int main(int argc, char** argv)
         vi.format = ci.format;
         vi.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
         check(vkCreateImageView(device, &vi, nullptr, &image.view));
-        if (i < 4)
-        {
-            const float pixels[4][4]{
-                { .25f, .4f, .6f,   1 },
-                {  .5f, .5f,   1,   1 },
-                {  .5f, .5f, .5f, .5f },
-                {    0,   0,   0,   0 }
-            };
-            VkImageSubresource sub{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 0 };
-            VkSubresourceLayout layout{};
-            vkGetImageSubresourceLayout(device, image.image, &sub, &layout);
-            void* p{};
-            check(vkMapMemory(device, image.memory, 0, VK_WHOLE_SIZE, 0, &p));
-            for (unsigned x = 0; x < 32; ++x)
-                std::memcpy(static_cast<char*>(p) + layout.offset + x * 16, pixels[i], 16);
-            vkUnmapMemory(device, image.memory);
-        }
         images.push_back(image);
     }
     VkSamplerCreateInfo sci{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
@@ -357,15 +341,29 @@ int main(int argc, char** argv)
             for (unsigned i = 0; i < 4; ++i)
             {
                 b[i].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-                b[i].srcAccessMask = VK_ACCESS_HOST_WRITE_BIT;
-                b[i].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-                b[i].oldLayout = VK_IMAGE_LAYOUT_PREINITIALIZED;
-                b[i].newLayout = VK_IMAGE_LAYOUT_GENERAL;
+                b[i].dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+                b[i].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+                b[i].newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
                 b[i].srcQueueFamilyIndex = b[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
                 b[i].image = images[i].image;
                 b[i].subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
             }
-            vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 4, b);
+            vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 4, b);
+            const VkClearColorValue pixels[4]{
+                { { .25f, .4f, .6f,   1 } },
+                { {  .5f, .5f,   1,   1 } },
+                { {  .5f, .5f, .5f, .5f } },
+                { {    0,   0,   0,   0 } }
+            };
+            for (unsigned i = 0; i < 4; ++i)
+            {
+                vkCmdClearColorImage(command, images[i].image, b[i].newLayout, &pixels[i], 1, &b[i].subresourceRange);
+                b[i].oldLayout = b[i].newLayout;
+                b[i].newLayout = VK_IMAGE_LAYOUT_GENERAL;
+                b[i].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+                b[i].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+            }
+            vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 4, b);
         }
         if (frame == 1)
             lights[0].color_type[0] = .5f;

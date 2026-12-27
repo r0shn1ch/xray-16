@@ -72,12 +72,24 @@ struct Fixture
     VkDeviceMemory upload_memory{}, readback_memory{}, vertex_memory{}, previous_vertex_memory{}, index_memory{}, cutout_upload_memory{},
         indirect_commands_memory{};
     VkPhysicalDeviceMemoryProperties memory{};
+    DrawUniformBinding draw_uniforms{};
+    VkDescriptorPool draw_pool{};
+    VkBuffer draw_buffer{};
+    VkDeviceMemory draw_memory{};
 
     ~Fixture()
     {
         if (device)
         {
             vkDeviceWaitIdle(device);
+            if (draw_pool)
+                vkDestroyDescriptorPool(device, draw_pool, nullptr);
+            if (draw_uniforms.layout)
+                vkDestroyDescriptorSetLayout(device, draw_uniforms.layout, nullptr);
+            if (draw_buffer)
+                vkDestroyBuffer(device, draw_buffer, nullptr);
+            if (draw_memory)
+                vkFreeMemory(device, draw_memory, nullptr);
             if (surface_pool)
                 vkDestroyDescriptorPool(device, surface_pool, nullptr);
             if (surface_layout)
@@ -166,31 +178,63 @@ struct Fixture
         throw std::runtime_error("motion GPU test memory type unavailable");
     }
 
+    template <size_t N>
+    VkDescriptorSet make_set(const VkDescriptorSetLayoutBinding (&bindings)[N], VkDescriptorSetLayout& set_layout, VkDescriptorPool& pool)
+    {
+        VkDescriptorSetLayoutCreateInfo layout{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
+        layout.bindingCount = N;
+        layout.pBindings = bindings;
+        check(vkCreateDescriptorSetLayout(device, &layout, nullptr, &set_layout));
+        VkDescriptorPoolSize sizes[N]{};
+        for (size_t i = 0; i < N; ++i)
+            sizes[i] = { bindings[i].descriptorType, bindings[i].descriptorCount };
+        VkDescriptorPoolCreateInfo pool_info{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
+        pool_info.maxSets = 1;
+        pool_info.poolSizeCount = N;
+        pool_info.pPoolSizes = sizes;
+        check(vkCreateDescriptorPool(device, &pool_info, nullptr, &pool));
+        VkDescriptorSetAllocateInfo alloc{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+        alloc.descriptorPool = pool;
+        alloc.descriptorSetCount = 1;
+        alloc.pSetLayouts = &set_layout;
+        VkDescriptorSet set{};
+        check(vkAllocateDescriptorSets(device, &alloc, &set));
+        return set;
+    }
+    void prepare_draw_uniforms()
+    {
+        static constexpr uint32_t stride = sizeof(GameDrawConstants);
+        static constexpr uint32_t capacity = 16;
+        buffer(stride * capacity, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, draw_buffer, draw_memory);
+        const VkDescriptorSetLayoutBinding bindings[]{
+            { 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr }
+        };
+        const auto set = make_set(bindings, draw_uniforms.layout, draw_pool);
+        const VkDescriptorBufferInfo range{ draw_buffer, 0, stride };
+        const VkWriteDescriptorSet write{
+            VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 1, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, nullptr, &range, nullptr
+        };
+        vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+        draw_uniforms.bind = [this, set, used = 0u](const FrameRecordingContext& frame, VkPipelineLayout layout, uint32_t index, const void* data) mutable
+        {
+            if (used == capacity)
+                return false;
+            const uint32_t offset = used++ * stride;
+            void* mapped{};
+            check(vkMapMemory(device, draw_memory, offset, stride, 0, &mapped));
+            std::memcpy(mapped, data, stride);
+            vkUnmapMemory(device, draw_memory);
+            vkCmdBindDescriptorSets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, index, 1, &set, 1, &offset);
+            return true;
+        };
+    }
     VkDescriptorSet make_surface_set()
     {
         const VkDescriptorSetLayoutBinding bindings[]{
             { 2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
             { 3,         VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr }
         };
-        VkDescriptorSetLayoutCreateInfo layout{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
-        layout.bindingCount = 2;
-        layout.pBindings = bindings;
-        check(vkCreateDescriptorSetLayout(device, &layout, nullptr, &surface_layout));
-        const VkDescriptorPoolSize sizes[]{
-            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1 },
-            {         VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1 }
-        };
-        VkDescriptorPoolCreateInfo pool_info{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
-        pool_info.maxSets = 1;
-        pool_info.poolSizeCount = 2;
-        pool_info.pPoolSizes = sizes;
-        check(vkCreateDescriptorPool(device, &pool_info, nullptr, &surface_pool));
-        VkDescriptorSetAllocateInfo alloc{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
-        alloc.descriptorPool = surface_pool;
-        alloc.descriptorSetCount = 1;
-        alloc.pSetLayouts = &surface_layout;
-        VkDescriptorSet set{};
-        check(vkAllocateDescriptorSets(device, &alloc, &set));
+        const auto set = make_set(bindings, surface_layout, surface_pool);
         WaterSceneUniform scene{};
         scene.inverse_view_projection[11] = -.5f;
         scene.inverse_view_projection[15] = 1.f;
@@ -481,7 +525,9 @@ int run_test(int argc, char** argv)
 #endif
     if (motion.format() != (rgba ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R16G16_SFLOAT))
         throw std::runtime_error("motion GPU format selection mismatch");
-    if (cutout_velocity || skinned_velocity || particle_velocity)
+    const bool buffered_velocity = object_velocity && physical_properties.limits.maxPushConstantsSize < sizeof(GameDrawConstants);
+    const bool needs_cutout = cutout_velocity || skinned_velocity || particle_velocity;
+    if (needs_cutout || buffered_velocity)
     {
         VkDescriptorSetLayoutBinding binding{};
         binding.binding = 0;
@@ -492,6 +538,9 @@ int run_test(int argc, char** argv)
         layout_info.bindingCount = 1;
         layout_info.pBindings = &binding;
         check(vkCreateDescriptorSetLayout(vk.device, &layout_info, nullptr, &vk.cutout_layout));
+    }
+    if (needs_cutout)
+    {
         VkDescriptorPoolSize pool_size{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1 };
         VkDescriptorPoolCreateInfo pool_info{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
         pool_info.maxSets = 1;
@@ -556,7 +605,7 @@ int run_test(int argc, char** argv)
         check(vkQueueWaitIdle(vk.queue));
         check(vkResetCommandBuffer(vk.command, 0));
     }
-    if (skinned_velocity)
+    if (skinned_velocity || buffered_velocity)
     {
         VkDescriptorSetLayoutBinding binding{};
         binding.binding = 0;
@@ -567,6 +616,9 @@ int run_test(int argc, char** argv)
         layout_info.bindingCount = 1;
         layout_info.pBindings = &binding;
         check(vkCreateDescriptorSetLayout(vk.device, &layout_info, nullptr, &vk.pose_layout));
+    }
+    if (skinned_velocity)
+    {
         VkDescriptorPoolSize pool_size{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 };
         VkDescriptorPoolCreateInfo pool_info{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
         pool_info.maxSets = 2;
@@ -600,12 +652,15 @@ int run_test(int argc, char** argv)
             vkUpdateDescriptorSets(vk.device, 1, &write, 0, nullptr);
         }
     }
+    if (buffered_velocity)
+        vk.prepare_draw_uniforms();
     ObjectVelocityPass object_pass;
     if (object_velocity)
     {
         if (!motion.color_attachment_ready() ||
             !object_pass.initialize(vk.device, vkGetDeviceProcAddr, { 2, 2 }, VK_FORMAT_D32_SFLOAT, { motion.view(0) }, { vk.depth_view }, VK_NULL_HANDLE,
-                error, vk.cutout_layout, vk.pose_layout, enabled_features.multiDrawIndirect ? physical_properties.limits.maxDrawIndirectCount : 1u, nullptr,
+                error, vk.cutout_layout, vk.pose_layout, enabled_features.multiDrawIndirect ? physical_properties.limits.maxDrawIndirectCount : 1u,
+                buffered_velocity ? &vk.draw_uniforms : nullptr,
                 false, dispatch.compute_device ? rhi_commands::makeDeferredPipelines(*dispatch.compute_device) : nullptr, physical_properties.vendorID))
             throw std::runtime_error(("object velocity initialization failed: " + error).c_str());
         std::array<LevelVertex, 6> triangle{};
@@ -886,11 +941,19 @@ int run_test(int argc, char** argv)
             {
                 // Transparent particles also cover the background pixel at depth 1.
                 const bool newborn = mode == "particle_new";
-                if (values[pixel * stride] != (newborn ? 0 : 0x3400) ||
-                    values[pixel * stride + 1] ||
+                // The two clip positions are interpolated separately. Allow one binary16 step around 0.25.
+                const uint16_t x = values[pixel * stride];
+                const bool valid_x = newborn ? x == 0 : std::abs(int(x) - 0x3400) <= 1;
+                if (!valid_x || values[pixel * stride + 1] ||
                     values[pixel * stride + 2] != (newborn ? 0xbc00 : 0x3800) ||
                     values[pixel * stride + 3] != 0x4100)
-                    throw std::runtime_error("wrong particle velocity, history depth or transparency marker");
+                {
+                    char message[160];
+                    std::snprintf(message, sizeof(message), "particle motion at pixel %u: velocity=(%04x, %04x) depth=%04x marker=%04x",
+                        unsigned(pixel), unsigned(x), unsigned(values[pixel * stride + 1]),
+                        unsigned(values[pixel * stride + 2]), unsigned(values[pixel * stride + 3]));
+                    throw std::runtime_error(message);
+                }
                 continue;
             }
             const bool stationary = skinned_velocity && !blended_skinning && pixel == 0;

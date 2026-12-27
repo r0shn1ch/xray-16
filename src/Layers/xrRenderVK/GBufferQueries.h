@@ -44,13 +44,15 @@ public:
         m_results = reinterpret_cast<PFN_vkGetQueryPoolResults>(get(device, "vkGetQueryPoolResults"));
         if (!acquire || !m_release || !create || !m_destroy || !m_reset || !m_begin || !m_end || !m_timestamp || !m_results)
             return false;
-        VkAcquireProfilingLockInfoKHR lock{ VK_STRUCTURE_TYPE_ACQUIRE_PROFILING_LOCK_INFO_KHR };
+        VkAcquireProfilingLockInfoKHR lock{};
+        lock.sType = VK_STRUCTURE_TYPE_ACQUIRE_PROFILING_LOCK_INFO_KHR;
         if (acquire(device, &lock) != VK_SUCCESS)
             return false;
         m_device = device;
         m_slots = slots;
         m_mask = UINT64_MAX >> (64 - counters.timestamp_bits);
-        VkQueryPoolCreateInfo info{ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
+        VkQueryPoolCreateInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
         info.queryType = VK_QUERY_TYPE_TIMESTAMP;
         info.queryCount = slots * 2;
         VkQueryPool pool{};

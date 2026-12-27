@@ -316,7 +316,7 @@ bool SmokeTrailNoise::record(VkCommandBuffer command, uint32_t slot, float time,
                 break;
             }
             const VkQueueFlags group_flags = group.queue == FrameSubmissionGraph::Queue::Compute ? queue_flags :
-                group.queue == FrameSubmissionGraph::Queue::Copy                                 ? VK_QUEUE_TRANSFER_BIT :
+                group.queue == FrameSubmissionGraph::Queue::Copy                                 ? VkQueueFlags{ VK_QUEUE_TRANSFER_BIT } :
                                                                                                    graphics_queue_flags;
             if (!graph.execute_group(group, group_command, image_states, execution, state_dispatch, error, group_flags, semaphore_handoff))
             {

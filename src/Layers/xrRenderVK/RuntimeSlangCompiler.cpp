@@ -18,6 +18,7 @@ namespace xray::render::vulkan
 {
 namespace
 {
+#if defined(XRAY_HAS_SLANG)
 bool normalize_shader_path(const xr_string& path, xr_string& normalized)
 {
     normalized.clear();
@@ -70,7 +71,6 @@ bool normalize_shader_path(const xr_string& path, xr_string& normalized)
     return !normalized.empty();
 }
 
-#if defined(XRAY_HAS_SLANG)
 class GameShaderFileSystem final : public ISlangFileSystem
 {
 public:

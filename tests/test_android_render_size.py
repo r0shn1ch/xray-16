@@ -69,7 +69,7 @@ int main() {
 
 def vulkan_fixture(source):
     start = source.index("VkExtent2D scaled_scene_extent(")
-    end = source.index("uint32_t rain_shadow_target_size", start)
+    end = source.index("\n}", start) + 2
     android_start = source.index("VkExtent2D android_scene_extent(")
     android_end = source.index("ANativeWindow*", android_start)
     return r'''
