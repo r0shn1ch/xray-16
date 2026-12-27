@@ -12,7 +12,9 @@ endif()
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${XRAY_COMPILE_OUTPUT_FOLDER}")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${XRAY_COMPILE_OUTPUT_FOLDER}")
 set(CMAKE_PDB_OUTPUT_DIRECTORY "${XRAY_COMPILE_OUTPUT_FOLDER}")
-set(CMAKE_COMPILE_PDB_OUTPUT_DIRECTORY "${XRAY_COMPILE_OUTPUT_FOLDER}")
+if(NOT CMAKE_GENERATOR MATCHES "Ninja")
+    set(CMAKE_COMPILE_PDB_OUTPUT_DIRECTORY "${XRAY_COMPILE_OUTPUT_FOLDER}")
+endif()
 
 add_compile_definitions(
     # _DEBUG, DEBUG, MIXED, NDEBUG defines
@@ -29,18 +31,60 @@ add_compile_definitions(
 )
 
 # Link-time optimization
-include(CheckIPOSupported)
-check_ipo_supported(RESULT LTO_IS_SUPPORTED)
+option(XRAY_ENABLE_LTO "Enable link-time optimization" ON)
+set(LTO_IS_SUPPORTED NO)
+string(TOUPPER "${CMAKE_BUILD_TYPE}" ipo_config)
+if (XRAY_ENABLE_LTO AND (CMAKE_CONFIGURATION_TYPES OR ipo_config MATCHES "^RELEASE(MASTERGOLD)?$"))
+    string(CONCAT ipo_toolchain "${CMAKE_VERSION};${CMAKE_SYSTEM_PROCESSOR};${CMAKE_EXE_LINKER_FLAGS};"
+        "${CMAKE_C_COMPILER};${CMAKE_C_COMPILER_VERSION};${CMAKE_C_FLAGS};"
+        "${CMAKE_CXX_COMPILER};${CMAKE_CXX_COMPILER_VERSION};${CMAKE_CXX_FLAGS}")
+    string(SHA256 ipo_toolchain "${ipo_toolchain}")
+    if (XRAY_IPO_SUPPORTED_FOR STREQUAL ipo_toolchain)
+        set(LTO_IS_SUPPORTED YES)
+    else()
+        include(CheckIPOSupported)
+        check_ipo_supported(RESULT LTO_IS_SUPPORTED)
+        if (LTO_IS_SUPPORTED)
+            set(XRAY_IPO_SUPPORTED_FOR "${ipo_toolchain}" CACHE INTERNAL "Toolchain with working link-time optimization")
+        endif()
+    endif()
+endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     # Legacy engine math aliases vector and matrix storage. Keep LTO without
     # assuming that differently typed accesses cannot refer to the same data.
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fno-strict-aliasing>)
 endif()
-option(XRAY_ENABLE_LTO "Enable link-time optimization" ON)
-if (XRAY_ENABLE_LTO AND LTO_IS_SUPPORTED)
+set(XRAY_LTO_JOBS "" CACHE STRING "Maximum parallel jobs for GCC link-time optimization on Linux")
+if (LTO_IS_SUPPORTED)
     set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
     set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASEMASTERGOLD ON)
+    if(MSVC_VERSION GREATER_EQUAL 1930 AND CMAKE_GENERATOR MATCHES "^Visual Studio")
+        # Incremental LTCG can crash c2.dll on relink with /pathmap.
+        add_link_options($<$<CONFIG:Release,ReleaseMasterGold>:/INCREMENTAL:NO>
+                         $<$<CONFIG:Release,ReleaseMasterGold>:/LTCG>)
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND XRAY_LTO_JOBS)
+        # GCC's -flto=auto can start one worker per CPU even under ninja -jN.
+        add_link_options($<$<CONFIG:Release,ReleaseMasterGold>:-flto=${XRAY_LTO_JOBS}>)
+        if(CMAKE_GENERATOR MATCHES "Ninja")
+            set_property(GLOBAL APPEND PROPERTY JOB_POOLS xray_lto=1)
+            set(CMAKE_JOB_POOL_LINK xray_lto)
+        endif()
+    endif()
 endif()
+
+set(xray_source_roots "${XRAY_SOURCE_DIR}")
+get_cmake_property(xray_overrides CACHE_VARIABLES)
+list(FILTER xray_overrides INCLUDE REGEX "^FETCHCONTENT_SOURCE_DIR_XRAY_")
+foreach(key IN ITEMS CMAKE_BINARY_DIR ${xray_overrides})
+    if (IS_ABSOLUTE "${${key}}")
+        cmake_path(IS_PREFIX XRAY_SOURCE_DIR "${${key}}" NORMALIZE inside_checkout)
+        if (NOT inside_checkout)
+            list(APPEND xray_source_roots "${${key}}")
+        endif()
+    endif()
+endforeach()
+list(REMOVE_DUPLICATES xray_source_roots)
 
 # Main compiler settings
 if (CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")

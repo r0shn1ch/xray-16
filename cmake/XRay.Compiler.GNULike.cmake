@@ -12,11 +12,6 @@ if (APPLE)
     message(STATUS "CMAKE_OSX_DEPLOYMENT_TARGET: ${CMAKE_OSX_DEPLOYMENT_TARGET}")
 endif()
 
-# Redirecting the default installation path /usr/local to /usr no need to use -DCMAKE_INSTALL_PREFIX =/usr
-if (CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
-    set(CMAKE_INSTALL_PREFIX "/usr")
-endif()
-
 include(GNUInstallDirs)
 
 if (DISABLE_PORTABLE_MODE)
@@ -138,6 +133,15 @@ endif()
 
 if (CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_compile_options(-Og)
+endif()
+
+if ((CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 8)
+    OR (CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 10))
+    foreach(root IN LISTS xray_source_roots)
+        add_compile_options(
+            "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<CONFIG:Release,ReleaseMasterGold>>:-ffile-prefix-map=${root}=.>"
+            "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<CONFIG:Debug,Mixed>>:-fmacro-prefix-map=${root}=.>")
+    endforeach()
 endif()
 
 # CMake does not provide optimization flags for OpenXRay's custom

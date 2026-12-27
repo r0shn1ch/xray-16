@@ -12,7 +12,10 @@ project(OpenXRay
     LANGUAGES CXX C
 )
 
-# Installation directory defaults are needed by all toolchains, including MSVC.
+# Keep the GNU toolchain's default on the second configure, including Android cross-builds.
+if (NOT MSVC AND CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+    set(CMAKE_INSTALL_PREFIX "/usr" CACHE PATH "Install path prefix" FORCE)
+endif()
 include(GNUInstallDirs)
 
 # Unix toolchains discover SDL2 in XRay.Compiler.GNULike.cmake. The MSVC path
@@ -72,6 +75,16 @@ function(xray_add_externals)
         if (NOT LUAJIT_HOST_C_COMPILER)
             find_program(xray_luajit_host_cc NAMES gcc clang REQUIRED NO_CACHE)
             set(LUAJIT_HOST_C_COMPILER "${xray_luajit_host_cc}")
+        endif()
+        execute_process(COMMAND "${LUAJIT_HOST_C_COMPILER}" -dumpmachine
+            OUTPUT_VARIABLE host_triple OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        if (host_triple MATCHES "windows-msvc")
+            get_filename_component(lua_llvm_bin "${LUAJIT_HOST_C_COMPILER}" DIRECTORY)
+            set(lua_host_args
+                "-DCMAKE_RC_COMPILER=${lua_llvm_bin}/llvm-rc.exe"
+                "-DCMAKE_MT=${lua_llvm_bin}/llvm-mt.exe")
+            set(lua_minilua_args "-DLUA_USE_POSIX=OFF")
+            string(REGEX REPLACE "(^| )-lm( |$)" " " LUAJIT_HOST_EXTRA_LDFLAGS "${LUAJIT_HOST_EXTRA_LDFLAGS}")
         endif()
         # Changing a nested project's compiler resets its cache during
         # configuration, dropping the target flags passed on the command line.

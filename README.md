@@ -27,6 +27,9 @@ Legends of the Zone/Enhanced Edition is not supported and won't ever be likely. 
 
 ## Experimental Android port in this fork
 
+See [Release builds from a fresh machine](doc/build-release.md) for Windows x64,
+Linux x64 and Android ARM64, including installation without WinGet.
+
 This fork maintains an experimental Android launcher and engine port. The
 `dev` nightly workflow packages ARM64 and ARMv7 separately. For local builds,
 see the [Android build guide](android/README.md).
@@ -102,8 +105,9 @@ Make sure to visit our [wiki](https://github.com/OpenXRay/xray-16/wiki):
 * [Build instructions for Linux and other platforms](https://github.com/OpenXRay/xray-16/wiki/%5BEN%5D-How-to-build-and-setup-on-Linux-and-MacOS).
 
 For the Vulkan release build, use `python tools/build-release.py windows` on
-Windows with Visual Studio's MSVC v143 x64 and Clang tools, CMake, Git and
-Python. The script restores the native dependencies and writes the executable,
+Windows with the MSVC x64 and Clang tools, CMake, Git and Python. See
+[Windows prerequisites](doc/build-release.md#windows-10-or-11-x64) for
+Build Tools and the Ninja option. The script restores dependencies and writes the executable,
 DLLs and engine assets to `build/windows/`. Launch `xr_3da.exe` with the game
 installation as its working directory. Use `-cop -renderer-vulkan` for Call of
 Pripyat.
@@ -111,7 +115,9 @@ Pripyat.
 The Windows Vulkan nightly is `OpenXRay.Release.Master.Gold.64-bit.zip`.
 Extract it to the game directory and run `bin/xr_3da.exe`. The CMake build
 keeps engine assets in `bin/gamedata` so they do not overwrite loose mods.
-Other Windows configurations use the Visual Studio solution.
+The other Windows nightly configurations use the Visual Studio solution.
+For local CMake builds, use `--config Debug`, `Mixed`, `Release` or
+`ReleaseMasterGold` (default).
 
 Vulkan uses Deferred shading by default. On Android, choose **Deferred** or
 **Forward+** under **Vulkan optimizations → Rendering mode** in the launcher.
@@ -136,14 +142,14 @@ CMake target without staging assets, installing dependencies or packaging
 an APK. Run a full build after changing dependencies or build options and
 before distributing a release.
 
-Use `--dependencies installed` to use only prepared dependencies. Clone with
-`--recurse-submodules` first. Use `--renderer-sources <directory>` for each parent
-directory containing the prepared `xray_*-src` trees, such as a prior CMake
-`_deps` directory. For Windows, set `VCPKG_ROOT` and use
-`--windows-deps-root <directory>` to select the installed vcpkg packages. For
-Android, set `ANDROID_SDK_ROOT`, `ANDROID_DEPS_PREFIX_ARM64`, `SDL2_ANDROID_HOME`,
-`XRAY_SLANG_ROOT_ARM64` and `GRADLE_BIN`. The Android build uses Gradle's local
-cache in this mode.
+To [rebuild offline](doc/build-release.md#rebuilding-without-internet-access),
+repeat the same command with `--offline` or `--dependencies installed`.
+Keep the checkout, build directory and tool caches. For dependencies stored
+elsewhere, use `--renderer-sources <directory>` for each parent containing
+prepared `xray_*-src` trees. On Windows, `VCPKG_ROOT` and
+`--windows-deps-root <directory>` can select an external vcpkg installation.
+For Android, keep the same ABI and packager. See the [Android guide](android/README.md)
+for custom SDK, Slang and library locations.
 
 The `dev` branch is the default and base branch for the project. It is used for development, and all pull requests should go there. But be aware that this branch sometimes may be broken, and we can only rarely do force pushes to this branch.
 

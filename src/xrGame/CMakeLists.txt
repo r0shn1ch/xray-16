@@ -2534,6 +2534,10 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "LCC")
     message("Debug information generation is disabled for xrGame, because MCST lcc compiler does not support object files greater than 4 GB (EDG frontend bug).")
 endif()
 
+if (MSVC AND CMAKE_UNITY_BUILD)
+    target_compile_options(xrGame PRIVATE /bigobj)
+endif()
+
 set_target_properties(xrGame PROPERTIES
     PREFIX ""
     UNITY_BUILD_BATCH_SIZE 50

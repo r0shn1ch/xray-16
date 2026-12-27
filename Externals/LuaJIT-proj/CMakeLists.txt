@@ -410,6 +410,7 @@ if (LUAJIT_HOST_C_COMPILER)
         string(APPEND LUAJIT_HOST_LD_FLAGS_STRING " ${LUAJIT_HOST_EXTRA_LDFLAGS}")
     endif()
     list(APPEND LUAJIT_HOST_CMAKE_ARGS
+        ${lua_host_args}
         "-DCMAKE_C_COMPILER=${LUAJIT_HOST_C_COMPILER}"
         "-DCMAKE_C_FLAGS=-static ${LUAJIT_HOST_C_FLAGS_STRING}"
         "-DCMAKE_EXE_LINKER_FLAGS=-static ${LUAJIT_HOST_LD_FLAGS_STRING}")
@@ -428,7 +429,7 @@ add_custom_command(
         -DLUA_USE_POSIX=${LUA_USE_POSIX}
         -DHOST_ACFLAGS="${HOST_ACFLAGS}"
         -DHOST_ALDFLAGS="${HOST_ALDFLAGS}"
-        ${LUAJIT_HOST_CMAKE_ARGS}
+        ${LUAJIT_HOST_CMAKE_ARGS} ${lua_minilua_args}
     COMMAND ${CMAKE_COMMAND} --build ${MINILUA_BINARY_DIR} --config Release --verbose
 )
 

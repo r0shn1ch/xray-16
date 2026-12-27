@@ -1,5 +1,20 @@
 set(VCPKG_TARGET_ARCHITECTURE x64)
 set(VCPKG_CRT_LINKAGE dynamic)
 set(VCPKG_LIBRARY_LINKAGE dynamic)
-set(VCPKG_PLATFORM_TOOLSET v143)
+if(DEFINED ENV{XRAY_MSVC_TOOLSET})
+    set(VCPKG_PLATFORM_TOOLSET "$ENV{XRAY_MSVC_TOOLSET}")
+endif()
 set(VCPKG_BUILD_TYPE release)
+
+get_filename_component(source "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+string(REPLACE "/" "\\" native_source "${source}")
+set(VCPKG_C_FLAGS_RELEASE "/experimental:deterministic \"/pathmap:${native_source}=.\" \"/pathmap:${source}=.\"")
+set(VCPKG_CXX_FLAGS_RELEASE "${VCPKG_C_FLAGS_RELEASE}")
+set(VCPKG_LINKER_FLAGS_RELEASE "/PDBALTPATH:%_PDB%")
+
+# Let vcpkg_copy_pdbs find symbols without embedding absolute paths in DLLs.
+if(CURRENT_BUILDTREES_DIR)
+    set(symbols "${CURRENT_BUILDTREES_DIR}/${TARGET_TRIPLET}-rel")
+    cmake_path(NATIVE_PATH symbols symbols)
+    set(ENV{_NT_ALT_SYMBOL_PATH} "${symbols};${symbols}\\bin;${symbols}\\lib;${symbols}\\loader")
+endif()

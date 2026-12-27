@@ -870,6 +870,23 @@ void CLocatorAPI::setup_fs_path(pcstr fs_name, string_path& fs_path)
     *(slash + 1) = 0;
 }
 
+#if defined(XR_PLATFORM_LINUX) && !defined(XR_PLATFORM_ANDROID)
+static xr_string linux_package_root()
+{
+    const xr_string share = xr_string(Core.ApplicationPath) + "../share/openxray";
+    char* path = realpath(share.c_str(), nullptr);
+    if (!path)
+        return {};
+
+    xr_string root(path);
+    free(path);
+    root += '/';
+    if (access((root + FSLTX).c_str(), R_OK) != 0)
+        return {};
+    return root;
+}
+#endif
+
 void CLocatorAPI::setup_fs_path(pcstr fs_name)
 {
     string_path fs_path;
@@ -907,6 +924,15 @@ void CLocatorAPI::setup_fs_path(pcstr fs_name)
              * I propose adding shaders from <CMAKE_INSTALL_FULL_DATAROOTDIR>/openxray/gamedata/shaders so that we remove unnecessary questions from users who want to start
              * the game using resources not from the proposed ~/.local/share/GSC Game World/Game in this case, this section of code can be safely removed */
             chdir(pref_path);
+#if defined(XR_PLATFORM_LINUX) && !defined(XR_PLATFORM_ANDROID)
+            // AppImage mount points change on each launch. Never link the user profile to them.
+            if (!linux_package_root().empty())
+            {
+                m_paths.emplace(xr_strdup("$fs_root$"), xr_new<FS_Path>(pref_path, "", "", "", 0));
+                SDL_free(pref_path);
+                return;
+            }
+#endif
             static constexpr pcstr install_dir = CMAKE_INSTALL_FULL_DATAROOTDIR;
             string_path tmp, tmp_link;
             xr_sprintf(tmp, "%sfsgame.ltx", pref_path);
@@ -971,6 +997,14 @@ IReader* CLocatorAPI::setup_fs_ltx(pcstr fs_name)
     pcstr fs_file_name = FSLTX;
     if (fs_name && *fs_name)
         fs_file_name = fs_name;
+#if defined(XR_PLATFORM_LINUX) && !defined(XR_PLATFORM_ANDROID)
+    xr_string packaged_ltx;
+    if (xr_strcmp(fs_file_name, FSLTX) == 0 && access(fs_file_name, F_OK) != 0)
+    {
+        packaged_ltx = linux_package_root() + FSLTX;
+        fs_file_name = packaged_ltx.c_str();
+    }
+#endif
 
     Log("using fs-ltx", fs_file_name);
 
@@ -1082,35 +1116,21 @@ void CLocatorAPI::_initialize(u32 flags, pcstr target_folder, pcstr fs_name)
             lp_def = cnt >= 5 ? def : 0;
             lp_capt = cnt >= 6 ? capt : 0;
 
-#if defined(XR_PLATFORM_ANDROID) || defined(XR_PLATFORM_WINDOWS)
+#if defined(XR_PLATFORM_LINUX) || defined(XR_PLATFORM_WINDOWS)
             const bool is_game_data = 0 == xr_strcmp(id, "$game_data$");
-#endif
-#if defined(XR_PLATFORM_ANDROID)
-            const bool is_app_data = 0 == xr_strcmp(id, "$app_data_root$");
 #endif
 
             auto p_it = m_paths.find(root);
 
             FS_Path* P = xr_new<FS_Path>(p_it != m_paths.end() ? p_it->second->m_Path : root, lp_add, lp_def, lp_capt, fl);
 #if defined(XR_PLATFORM_ANDROID)
-            if (is_app_data)
-            {
-                // Preserve the desktop filesystem contract: user.ltx, saves,
-                // screenshots and normal engine logs live under the selected
-                // installation's _appdata_ directory.  LauncherActivity
-                // verifies this exact path with a real write before startup.
-                Msg("* Android game app-data root: %s", P->m_Path);
-            }
-            else if (is_game_data)
+            if (is_game_data)
             {
                 const xr_string overlay_root = android_engine_data_root();
                 struct stat overlay_info;
                 if (!overlay_root.empty() && ::stat(overlay_root.c_str(), &overlay_info) == 0
                     && S_ISDIR(overlay_info.st_mode))
-                {
                     P->_set_overlay(overlay_root.c_str());
-                    Msg("* Android engine data overlay: %s", overlay_root.c_str());
-                }
             }
 #elif defined(XR_PLATFORM_WINDOWS)
             if (is_game_data)
@@ -1122,25 +1142,28 @@ void CLocatorAPI::_initialize(u32 flags, pcstr target_folder, pcstr fs_name)
                     xr_stricmp(packaged_data, P->m_Path) != 0)
                     P->_set_overlay(packaged_data);
             }
+#elif defined(XR_PLATFORM_LINUX)
+            if (is_game_data)
+            {
+                const xr_string package_root = linux_package_root();
+                if (!package_root.empty())
+                    P->_set_overlay(package_root.c_str(), "gamedata/");
+            }
 #endif
-#if defined(XR_PLATFORM_ANDROID) || defined(XR_PLATFORM_WINDOWS)
+#if defined(XR_PLATFORM_LINUX) || defined(XR_PLATFORM_WINDOWS)
             else if (p_it != m_paths.end() && p_it->second->m_Overlay)
             {
                 P->_set_overlay(p_it->second->m_Overlay, lp_add);
             }
 #endif
             bNoRecurse = !(fl & FS_Path::flRecurse);
-#if defined(XR_PLATFORM_ANDROID) || defined(XR_PLATFORM_WINDOWS)
+#if defined(XR_PLATFORM_LINUX) || defined(XR_PLATFORM_WINDOWS)
             if (P->m_Overlay)
             {
                 // Register the engine fallback first.  Register() replaces an
                 // existing entry, so scanning the game/mod directory second
                 // gives user resources the same precedence they have on PC.
                 Recurse(P->m_Overlay);
-#if defined(XR_PLATFORM_ANDROID)
-                if (0 == xr_strcmp(id, "$game_shaders$"))
-                    Msg("* Android shader fallback indexed: %s", P->m_Overlay);
-#endif
             }
 #endif
             Recurse(P->m_Path);

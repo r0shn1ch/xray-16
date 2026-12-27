@@ -58,7 +58,7 @@ else()
 endif()
 target_link_libraries(xrRenderPC_R4 PRIVATE
     "${XRAY_SOURCE_DIR}/sdk/libraries/${XRAY_DX_ARCH}/${XRAY_NVAPI_NAME}.lib"
-    "${XRAY_SOURCE_DIR}/Externals/AGS_SDK/ags_lib/lib/amd_ags_${XRAY_DX_ARCH}_2019_MD.lib")
+    "${XRAY_SOURCE_DIR}/Externals/AGS_SDK/ags_lib/lib/amd_ags_${XRAY_DX_ARCH}_2019_MD$<$<CONFIG:Debug>:d>.lib")
 
 target_compile_definitions(xrRenderPC_R4
     PRIVATE

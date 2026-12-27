@@ -24,6 +24,18 @@ add_compile_definitions($<$<CONFIG:ReleaseMasterGold>:_HAS_EXCEPTIONS=0>)
 # Enable debug information for all configurations
 add_compile_options(/Zi /FS)
 
+if (MSVC_VERSION GREATER_EQUAL 1930)
+    add_compile_options(
+        "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<CONFIG:Release,ReleaseMasterGold>>:/experimental:deterministic>"
+        "$<$<AND:$<STREQUAL:$<TARGET_PROPERTY:NAME>,xrCore>,$<CONFIG:Release,ReleaseMasterGold>>:/wd5048>")
+    foreach(root IN LISTS xray_source_roots)
+        string(REPLACE "/" "\\" source_native "${root}")
+        add_compile_options(
+            "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<CONFIG:Release,ReleaseMasterGold>>:/pathmap:${source_native}=.>"
+            "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<CONFIG:Release,ReleaseMasterGold>>:/pathmap:${root}=.>")
+    endforeach()
+endif()
+
 # Enable SSE2 for 32-bit build
 # (on x64 it's always enabled and produces error if try to to enable it)
 add_compile_options($<$<EQUAL:${CMAKE_SIZEOF_VOID_P},4>:/arch:SSE2>)
@@ -37,5 +49,6 @@ add_compile_options(
 
 # The MSVC linker settings:
 add_link_options("/LARGEADDRESSAWARE")
+add_link_options("/PDBALTPATH:%_PDB%")
 
 set(XRAY_DISABLE_WARNINGS "/w")
