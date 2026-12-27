@@ -26,7 +26,9 @@ import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -164,6 +166,26 @@ public final class LauncherActivity extends Activity {
 
     }
 
+    @SuppressWarnings("deprecation")
+    static void hideSystemBars(Window window, boolean layoutBehindBars) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (layoutBehindBars && Build.VERSION.SDK_INT < 35)
+                window.setDecorFitsSystemWindows(false);
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsets.Type.systemBars());
+            }
+        } else {
+            int flags = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+            if (layoutBehindBars)
+                flags |= View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+            window.getDecorView().setSystemUiVisibility(flags);
+        }
+    }
+
     static Context localizedContext(Context context) {
         String language = context.getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getString(PREF_LAUNCHER_LANGUAGE, "ru");
@@ -295,9 +317,7 @@ public final class LauncherActivity extends Activity {
         root.addView(title, matchWrap());
 
         TextView version = new TextView(this);
-        version.setText(getString(R.string.version) + BuildConfig.VERSION_NAME + " · "
-                + (android.os.Process.is64Bit() ? android.os.Build.SUPPORTED_64_BIT_ABIS
-                        : android.os.Build.SUPPORTED_32_BIT_ABIS)[0]);
+        version.setText(getString(R.string.version) + BuildConfig.VERSION_NAME + " · " + installedAbi());
         version.setTextSize(13);
         version.setPadding(0, 0, 0, dp(10));
         root.addView(version, matchWrap());
@@ -700,9 +720,18 @@ public final class LauncherActivity extends Activity {
         return position >= 0 && position < gameLanguages.length ? gameLanguages[position] : "";
     }
 
+    private String installedAbi() {
+        String abi = new File(getApplicationInfo().nativeLibraryDir).getName();
+        if ("arm64".equals(abi))
+            return "arm64-v8a";
+        if ("arm".equals(abi))
+            return "armeabi-v7a";
+        return abi;
+    }
+
     private void checkForUpdates() {
-        String nativeDir = new File(getApplicationInfo().nativeLibraryDir).getName();
-        if ("x86".equals(nativeDir) || "x86_64".equals(nativeDir)) {
+        String abi = installedAbi();
+        if ("x86".equals(abi) || "x86_64".equals(abi)) {
             setUpdateStatus(getString(R.string.nightly_unavailable));
             return;
         }
@@ -927,7 +956,7 @@ public final class LauncherActivity extends Activity {
         if (VulkanQualityOption.FRAME_GENERATION.value(generation.getSelectedItemPosition()) == 1)
             vulkanQuality[VulkanQualityOption.UPSCALER.ordinal()].setSelection(VulkanQualityOption.UPSCALER.selection(VulkanQualityOption.FSR));
         selectStoredResolution(preferences.getString(PREF_RENDER_RESOLUTION, "auto"));
-        showFps.setChecked(preferences.getBoolean(PREF_SHOW_FPS, true));
+        showFps.setChecked(preferences.getBoolean(PREF_SHOW_FPS, false));
         rotateLandscape.setChecked(preferences.getBoolean(PREF_ROTATE_LANDSCAPE, false));
         refreshGameLanguages();
         showPage(preferences.getInt(PREF_ACTIVE_PAGE, PAGE_GAME));
@@ -967,6 +996,13 @@ public final class LauncherActivity extends Activity {
         return value >= 0 && value < getResources().getStringArray(R.array.renderer_labels).length ? value : RENDERER_AUTO;
     }
 
+    @SuppressWarnings("deprecation")
+    private DisplayMetrics legacyDisplayMetrics() {
+        DisplayMetrics metrics = new DisplayMetrics();
+        getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
+        return metrics;
+    }
+
     private void buildRenderResolutionList() {
         renderResolutions.clear();
         final int nativeWidth;
@@ -976,8 +1012,7 @@ public final class LauncherActivity extends Activity {
             nativeWidth = Math.max(bounds.width(), bounds.height());
             nativeHeight = Math.min(bounds.width(), bounds.height());
         } else {
-            DisplayMetrics metrics = new DisplayMetrics();
-            getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
+            DisplayMetrics metrics = legacyDisplayMetrics();
             nativeWidth = Math.max(metrics.widthPixels, metrics.heightPixels);
             nativeHeight = Math.min(metrics.widthPixels, metrics.heightPixels);
         }
@@ -1211,7 +1246,6 @@ public final class LauncherActivity extends Activity {
         setStatus(getString(R.string.starting_openxray)
                 + OptionCatalog.value(getResources().getStringArray(R.array.renderer_labels),
                         clampRendererMode(rendererMode.getSelectedItemPosition()), 0));
-        Toast.makeText(this, getString(R.string.starting_engine), Toast.LENGTH_SHORT).show();
         try {
             startActivity(intent);
         } catch (RuntimeException error) {

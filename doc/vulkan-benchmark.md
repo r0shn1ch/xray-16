@@ -13,6 +13,11 @@ directory when the capture completes. On Android this is normally
 Builds with `XRAY_VK_CAPTURE_DIAGNOSTICS` also write `frame-metrics.json`.
 This whole-session report includes loading, menus and background gaps.
 
+Launch with `-vk-benchmark-local` to write both reports to the game's `$logs$`
+directory (normally `_appdata_/logs/`) and leave earlier measurements in the
+SDL preferences directory untouched. Copy each report before starting another
+capture in the same directory.
+
 Opening the console/menu, pausing, losing application focus, resetting the
 surface, unloading the level or failing to present interrupts an active run.
 Partial results are saved with `complete=false` and an interruption reason;

@@ -423,9 +423,6 @@ void CRenderDevice::ProcessEvent(const SDL_Event& event)
 
             if (window == m_sdlWnd)
             {
-#if defined(XR_PLATFORM_ANDROID)
-                Msg("[android-lifecycle] gameplay window close requested frame=%u", dwFrame);
-#endif
                 Engine.Event.Defer("KERNEL:disconnect");
                 Engine.Event.Defer("KERNEL:quit");
             }
@@ -466,13 +463,7 @@ void CRenderDevice::Run()
 void CRenderDevice::Shutdown()
 {
     ZoneScoped;
-#if defined(XR_PLATFORM_ANDROID)
-    Msg("[android-lifecycle] device shutdown begin frame=%u", dwFrame);
-#endif
     seqAppEnd.Process();
-#if defined(XR_PLATFORM_ANDROID)
-    Msg("[android-lifecycle] device shutdown end frame=%u", dwFrame);
-#endif
 }
 
 u32 app_inactive_time = 0;

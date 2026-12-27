@@ -572,7 +572,6 @@ void android_set_vulkan_stage(pcstr stage)
 struct android_engine_log_state
 {
     std::ofstream stream;
-    std::filesystem::path path;
     LogCallback previous_callback{};
     bool callback_installed{};
 };
@@ -594,15 +593,11 @@ void android_engine_log_callback(void*, const char* line)
     }
 }
 
-bool initialize_android_engine_log()
+bool initialize_android_engine_log(const std::filesystem::path& candidate)
 {
-    const char* session = std::getenv("OPENXRAY_ENGINE_LOG");
-    if (!session || !*session)
-        return false;
-    const std::filesystem::path candidate(session);
-
     std::error_code error;
-    std::filesystem::create_directories(candidate.parent_path(), error);
+    if (candidate.has_parent_path())
+        std::filesystem::create_directories(candidate.parent_path(), error);
     if (error)
         return false;
 
@@ -610,14 +605,11 @@ bool initialize_android_engine_log()
     if (!g_android_engine_log.stream)
         return false;
 
-    g_android_engine_log.path = candidate;
     android_add_crash_log_fd(candidate.string().c_str());
     g_android_engine_log.previous_callback = SetLogCB({ android_engine_log_callback, nullptr });
     g_android_engine_log.callback_installed = true;
-    Msg("[android] engine log: %s", g_android_engine_log.path.string().c_str());
     android_write_early_to_logs("[android] engine log opened");
     return true;
-
 }
 
 void shutdown_android_engine_log()
@@ -627,7 +619,6 @@ void shutdown_android_engine_log()
 
     g_android_engine_log.stream.flush();
     g_android_engine_log.stream.close();
-    g_android_engine_log.path.clear();
     g_android_engine_log.callback_installed = false;
 
     for (size_t i = 0; i < g_android_crash_log.count; ++i)
@@ -914,8 +905,8 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const std::array
 
 #if defined(XR_PLATFORM_ANDROID)
     android_engine_log_early("[android] SDL initialized");
-    if (!initialize_android_engine_log())
-        Log("! [android] unable to open engine log in shared storage or app-specific storage");
+    if (const char* session = std::getenv("OPENXRAY_ENGINE_LOG"); session && *session && !initialize_android_engine_log(session))
+        Log("! [android] unable to open the requested engine log");
 #endif
 
     if (m_headless_smoke)
@@ -1064,7 +1055,6 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const std::array
         {
             string128 command{};
             xr_sprintf(command, "_preset %s", preset);
-            Msg("[android] applying rendering quality: %s", preset);
             Console->Execute(command);
 
             if (!Console->GetCommand("r_vk_aa"))
@@ -1078,7 +1068,6 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const std::array
                             (std::string("quality_") + preset + ".ltx");
                         if (std::filesystem::is_regular_file(config))
                         {
-                            Msg("[android] loading rendering settings: %s", config.string().c_str());
                             Console->ExecuteScript(config.string().c_str());
                         }
                         else
@@ -1094,16 +1083,9 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const std::array
         if (android_render_size_is_auto(Core.Params) && android_render_scale_percent(Core.Params))
             Console->Execute("r_vk_render_scale Auto");
         g_mobile_vulkan_quality = parse_mobile_vulkan_quality(Core.Params);
-        Msg("[android] Vulkan quality sun-shadows=%d point-shadows=%d spot-shadows=%d grass-radius=%d "
-            "particle-draw-percent=%d ao-strength=%.2f volumetric=%d local-lights=%d",
-            int(sun_shadow_draws_enabled(Core.Params)), effective_local_shadow_budget(g_point_shadow_budget),
-            effective_local_shadow_budget(g_spot_shadow_budget), effective_detail_radius(),
-            g_mobile_vulkan_quality.particle_draw_percent, effective_ao_strength(), effective_volumetric_lights(),
-            int(effective_local_lights()));
     }
     if (strstr(Core.Params, "-android-show-fps"))
     {
-        Msg("[android] enabling engine FPS overlay from launcher setting");
         Console->Execute("rs_fps on");
     }
     else if (strstr(Core.Params, "-android-hide-fps"))
@@ -1141,11 +1123,6 @@ CApplication::CApplication(pcstr commandLine, GameModule* game, const std::array
         g_pGamePersistent->OnAppStart();
     else
         Console->Show();
-
-#if defined(XR_PLATFORM_ANDROID)
-    Log("[android] engine loaded");
-    SDL_AndroidShowToast("OpenXRay: engine loaded", 1, -1, 0, 0);
-#endif
 
     FrameMarkEnd(FRAME_MARK_APPLICATION_STARTUP);
 }
@@ -1330,9 +1307,6 @@ int CApplication::Run()
                 appIsActive = true;
                 break;
             case SDL_APP_TERMINATING:
-#if defined(XR_PLATFORM_ANDROID)
-                Msg("[android-lifecycle] SDL_APP_TERMINATING frame=%u", Device.dwFrame);
-#endif
                 Engine.Event.Defer("KERNEL:disconnect");
                 Engine.Event.Defer("KERNEL:quit");
                 break;
@@ -1411,7 +1385,8 @@ int CApplication::Run()
     } // while (!SDL_QuitRequested())
 
 #if defined(XR_PLATFORM_ANDROID)
-    Msg("[android-lifecycle] main loop ended frame=%u; SDL quit requested", Device.dwFrame);
+    if (!Device.dwFrame)
+        Msg("! [android] SDL quit requested before the first frame");
 #endif
 
     Device.Shutdown();

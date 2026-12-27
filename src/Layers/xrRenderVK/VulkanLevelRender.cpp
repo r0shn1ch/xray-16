@@ -814,9 +814,6 @@ void VulkanLevelRender::Create(SDL_Window* window, u32& width, u32& height, floa
         xrDebug::Fatal(DEBUG_INFO, "Vulkan device creation failed: %s", error.c_str());
         return;
     }
-    const auto& gpu = resources->window().physical().properties;
-    Msg("[renderer-vulkan] gpu.ready name='%s' vendor=0x%04x device=0x%04x driver=0x%x api=%u.%u", gpu.deviceName, gpu.vendorID, gpu.deviceID,
-        gpu.driverVersion, VK_VERSION_MAJOR(gpu.apiVersion), VK_VERSION_MINOR(gpu.apiVersion));
 
     // Engine UI coordinates and font selection follow the display. Scene
     // resources use FrameContext::extent() independently of this logical size.
@@ -891,23 +888,38 @@ void VulkanLevelRender::interrupt_benchmark(pcstr reason)
         save_benchmark();
 }
 
+static xr_string vulkan_metrics_path(pcstr filename)
+{
+    if (Core.Params && std::strstr(Core.Params, "-vk-benchmark-local"))
+    {
+        string_path path{};
+        FS.update_path(path, "$logs$", filename);
+        return path;
+    }
+    char* directory = SDL_GetPrefPath("OpenXRay", "vulkan-metrics");
+    if (!directory)
+        return {};
+    const xr_string path = xr_string(directory) + filename;
+    SDL_free(directory);
+    return path;
+}
+
 void VulkanLevelRender::save_benchmark()
 {
     Device.seqAppDeactivate.Remove(this);
-    char* directory = SDL_GetPrefPath("OpenXRay", "vulkan-metrics");
+    const auto path = vulkan_metrics_path("frame-benchmark.json");
     bool saved = false;
-    if (directory)
+    if (!path.empty())
     {
-        const xr_string path = xr_string(directory) + "frame-benchmark.json";
         std::ofstream output(path.c_str(), std::ios::trunc);
         output << "{\n  \"context\": " << m_benchmark_context << ",\n  \"capture\": ";
         saved = m_benchmark.write_json(output);
         output << "}\n";
         output.flush();
         saved = saved && output.good();
-        Msg("%s [renderer-vulkan] benchmark.report path=%s", saved ? "*" : "!", path.c_str());
-        SDL_free(directory);
     }
+    if (!saved)
+        Msg("! [renderer-vulkan] Could not write frame-benchmark.json");
     const auto summary = m_benchmark.metrics().summary();
     char gpu_p95[32] = "unavailable";
     if (summary.gpu_p95_ms)
@@ -924,16 +936,9 @@ void VulkanLevelRender::Destroy()
     interrupt_benchmark("device destroyed");
     if (m_metrics.frame_count())
     {
-        char* directory = SDL_GetPrefPath("OpenXRay", "vulkan-metrics");
-        if (directory)
-        {
-            const xr_string path = xr_string(directory) + "frame-metrics.json";
-            if (!m_metrics.write_json(path))
-                Msg("! [renderer-vulkan] could not save frame metrics: %s", path.c_str());
-            else
-                Msg("* [renderer-vulkan] frame metrics: %s", path.c_str());
-            SDL_free(directory);
-        }
+        const auto path = vulkan_metrics_path("frame-metrics.json");
+        if (path.empty() || !m_metrics.write_json(path))
+            Msg("! [renderer-vulkan] Could not write frame-metrics.json");
     }
     m_metrics = {};
     m_last_metric_frame = {};
@@ -2737,12 +2742,14 @@ xr_unique_ptr<VulkanModelVisual> VulkanLevelRender::create_model_tree(const Visu
         VisualRecord lod_record;
         if (!load_engine_model_visual(record.skeleton_lod.c_str(), lod_record, error))
         {
-            Msg("! [renderer-vulkan] ignoring optional skeleton LOD '%s': %s", record.skeleton_lod.c_str(), error.c_str());
+            if (vulkan_detailed_diagnostics())
+                Msg("! [renderer-vulkan] ignoring optional skeleton LOD '%s': %s", record.skeleton_lod.c_str(), error.c_str());
             error.clear();
         }
         else if (!is_static_skeleton_lod_type(lod_record.type))
         {
-            Msg("! [renderer-vulkan] ignoring optional skeleton LOD '%s' with non-static OGF type=%u", record.skeleton_lod.c_str(), unsigned(lod_record.type));
+            if (vulkan_detailed_diagnostics())
+                Msg("! [renderer-vulkan] ignoring optional skeleton LOD '%s' with non-static OGF type=%u", record.skeleton_lod.c_str(), unsigned(lod_record.type));
         }
         else
         {

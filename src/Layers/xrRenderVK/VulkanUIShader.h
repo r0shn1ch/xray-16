@@ -76,6 +76,7 @@ private:
     GameTextureFactory* m_textures{};
     ScenePass* m_pass{};
     xr_string m_shader, m_texture;
+    xr_string m_fallback_error;
     std::optional<u64> m_static_asset_generation;
     VkDescriptorSet m_descriptor{};
     VkExtent2D m_extent{};

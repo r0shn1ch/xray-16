@@ -196,9 +196,6 @@ void xrCore::Initialize(pcstr _ApplicationName, pcstr commandLine, bool init_fs,
 
     if (0 == init_counter)
     {
-#if defined(XR_PLATFORM_ANDROID)
-        Msg("[android] Core.Initialize: entering first initialization");
-#endif
 #if defined(XR_ARCHITECTURE_X86) || defined(XR_ARCHITECTURE_X64)
         R_ASSERT2(CPU::HasSSE2, "Your CPU must support SSE2.");
 #endif
@@ -220,13 +217,7 @@ void xrCore::Initialize(pcstr _ApplicationName, pcstr commandLine, bool init_fs,
         _splitpath(fn, dr, di, nullptr, nullptr);
         strconcat(sizeof(ApplicationPath), ApplicationPath, dr, di);
 #elif defined(XR_PLATFORM_POSIX)
-#if defined(XR_PLATFORM_ANDROID)
-        Msg("[android] Core.Initialize: resolving SDL application path");
-#endif
         char* base_path = SDL_GetBasePath();
-#if defined(XR_PLATFORM_ANDROID)
-        Msg("[android] Core.Initialize: SDL application path resolved");
-#endif
         if (!base_path)
         {
             if (strstr(Core.Params, "-shoc") || strstr(Core.Params, "-soc"))
@@ -287,14 +278,8 @@ void xrCore::Initialize(pcstr _ApplicationName, pcstr commandLine, bool init_fs,
         DWORD sz_comp = sizeof(CompName);
         GetComputerName(CompName, &sz_comp);
 #elif defined(XR_PLATFORM_POSIX)
-#if defined(XR_PLATFORM_ANDROID)
-        Msg("[android] Core.Initialize: resolving platform identity");
-#endif
         uid_t uid = geteuid();
         struct passwd *pw = getpwuid(uid);
-#if defined(XR_PLATFORM_ANDROID)
-        Msg("[android] Core.Initialize: platform passwd resolved");
-#endif
         if (pw)
         {
             // Android's passwd record may have a null/empty GECOS field.
@@ -320,9 +305,6 @@ void xrCore::Initialize(pcstr _ApplicationName, pcstr commandLine, bool init_fs,
 #   error Select or add implementation for your platform
 #endif
 
-#if defined(XR_PLATFORM_ANDROID)
-        Msg("[android] Core.Initialize: platform identity resolved");
-#endif
         SanitizeString(UserName);
         SanitizeString(CompName);
 
@@ -349,21 +331,12 @@ void xrCore::Initialize(pcstr _ApplicationName, pcstr commandLine, bool init_fs,
 #endif
 
         Memory._initialize();
-#if defined(XR_PLATFORM_ANDROID)
-        Msg("[android] Core.Initialize: memory initialized");
-#endif
 
         SDL_LogSetOutputFunction(SDLLogOutput, nullptr);
         Msg("\ncommand line %s\n", Params);
         _initialize_cpu();
-#if defined(XR_PLATFORM_ANDROID)
-        Msg("[android] Core.Initialize: CPU initialized");
-#endif
         TaskScheduler = xr_make_unique<TaskManager>();
         TaskScheduler->SpawnThreads();
-#if defined(XR_PLATFORM_ANDROID)
-        Msg("[android] Core.Initialize: task scheduler initialized");
-#endif
         // xrDebug::Initialize ();
 
         rtc_initialize();
@@ -371,9 +344,6 @@ void xrCore::Initialize(pcstr _ApplicationName, pcstr commandLine, bool init_fs,
         xr_FS = xr_make_unique<CLocatorAPI>();
 
         xr_EFS = xr_make_unique<EFS_Utils>();
-#if defined(XR_PLATFORM_ANDROID)
-        Msg("[android] Core.Initialize: complete");
-#endif
         //. R_ASSERT (co_res==S_OK);
     }
     if (init_fs)

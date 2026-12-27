@@ -589,10 +589,8 @@ bool load_engine_level_models(IReader& level, LevelModelData& result, xr_string&
             else if (missing_fast_chunks && error.empty())
                 Msg("! [renderer-vulkan] profile=%s resource=$level$/level.geomX fallback=level.geom reason='missing vertex and/or index chunk'",
                     level_profile_name(profile));
-            Msg("[renderer-vulkan] level.decode complete models=%zu visuals=%zu error='%s'", result.models.size(), result.visuals.size(), error.c_str());
         }
     }
-    Msg("[renderer-vulkan] level.decode closing geometry streams");
     if (vb)
         vb->close();
     if (ib)
@@ -602,7 +600,6 @@ bool load_engine_level_models(IReader& level, LevelModelData& result, xr_string&
     FS.r_close(geometry);
     shaders->close();
     visuals->close();
-    Msg("[renderer-vulkan] level.decode streams closed");
     if (!error.empty())
         error = xr_string(level_profile_name(profile)) + " $level$/level[.geom/.geomX] / resource decode: " + error;
     return error.empty();

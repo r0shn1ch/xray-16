@@ -120,9 +120,6 @@ void CEngine::OnEvent(EVENT E, u64 P1, u64 P2)
 {
     if (E == eQuit)
     {
-#if defined(XR_PLATFORM_ANDROID)
-        Msg("[android-lifecycle] KERNEL:quit handled frame=%u", Device.dwFrame);
-#endif
         if (pInput != nullptr)
             pInput->GrabInput(false);
 

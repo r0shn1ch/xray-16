@@ -17,7 +17,7 @@ void VulkanUIShader::Copy(IUIShader& source)
     R_ASSERT2(other && other->m_textures == m_textures && other->m_pass == m_pass, "Vulkan UI shaders can only be copied within their owning device");
     if (other == this)
         return;
-    if (!other->m_sequence.empty() || (other->m_descriptor && other->m_texture.empty()))
+    if (other->m_descriptor && !other->m_static_asset_generation && !other->m_video)
     {
         create(other->m_shader.c_str(), other->m_texture.c_str());
         return;
@@ -46,12 +46,10 @@ void VulkanUIShader::Copy(IUIShader& source)
             m_static_asset_generation = generation;
             return;
         }
-        xr_string error;
-        if (!m_textures->ui(m_texture, *m_pass, m_descriptor, error, &m_extent, m_clamp))
-        {
-            Msg("! [renderer-vulkan] UI shader copy '%s': %s", m_texture.c_str(), error.c_str());
+        if (!m_textures->ui(m_texture, *m_pass, m_descriptor, m_fallback_error, &m_extent, m_clamp))
             use_transparent_fallback();
-        }
+        else
+            m_static_asset_generation = generation;
     }
 }
 
@@ -90,7 +88,7 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
             {
                 if (error.empty())
                     error = "world UI needs unlit, unfogged Z-test=1/Z-write=0 S_SET";
-                Msg("! [renderer-vulkan] UI material shader='%s' texture='%s': %s", m_shader.c_str(), m_texture.c_str(), error.c_str());
+                m_fallback_error = error;
                 use_transparent_fallback();
                 return;
             }
@@ -190,16 +188,10 @@ void VulkanUIShader::create(LPCSTR shader, LPCSTR texture)
         Msg("[renderer-vulkan] UI sequence '%s' frames=%zu fps=%d cycled=%d", m_texture.c_str(), m_sequence.size(), fps, m_sequence_cycled ? 1 : 0);
         return;
     }
-    xr_string error;
-    if (!m_textures->ui(m_texture, *m_pass, m_descriptor, error, &m_extent, m_clamp))
-    {
-        Msg("! [renderer-vulkan] UI texture '%s': %s", m_texture.c_str(), error.c_str());
+    if (!m_textures->ui(m_texture, *m_pass, m_descriptor, m_fallback_error, &m_extent, m_clamp))
         use_transparent_fallback();
-    }
     else
-    {
         m_static_asset_generation = generation;
-    }
 }
 
 void VulkanUIShader::use_transparent_fallback()
@@ -226,6 +218,7 @@ void VulkanUIShader::destroy()
     m_video.reset();
     m_shader.clear();
     m_texture.clear();
+    m_fallback_error.clear();
     m_descriptor = VK_NULL_HANDLE;
     m_extent = {};
     m_blend_mode = 1;
@@ -248,6 +241,12 @@ bool VulkanUIShader::GetBaseTextureResolution(Fvector2& size)
 
 VkDescriptorSet VulkanUIShader::current_descriptor(u32 time)
 {
+    // The engine probes optional UI and debug assets that may never be drawn.
+    if (!m_fallback_error.empty())
+    {
+        Msg("! [renderer-vulkan] UI shader='%s' texture='%s': %s", m_shader.c_str(), m_texture.c_str(), m_fallback_error.c_str());
+        m_fallback_error.clear();
+    }
     if (!m_sequence.empty())
     {
         const size_t count = m_sequence.size();

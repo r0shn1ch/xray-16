@@ -12,7 +12,6 @@ import android.util.Log;
 import android.view.Display;
 import android.view.Surface;
 import android.view.SurfaceHolder;
-import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.ImageView;
@@ -56,7 +55,8 @@ public final class XRayActivity extends SDLActivity {
             return;
         // Native UI provides focus feedback. Android's default decoration
         // would tint the entire SDL surface after the keyboard closes.
-        mSurface.setDefaultFocusHighlightEnabled(false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            mSurface.setDefaultFocusHighlightEnabled(false);
         configureGameSurfaceFrameRate();
         if (getIntent().getBooleanExtra(LauncherActivity.EXTRA_TOUCH_CONTROLS, true)) {
             touchControls = new TouchControlsView(this);
@@ -223,7 +223,7 @@ public final class XRayActivity extends SDLActivity {
         String[] additionalArgs = getIntent().getStringArrayExtra(LauncherActivity.EXTRA_ADDITIONAL_ARGS);
         int rendererMode = getIntent().getIntExtra(
                 LauncherActivity.EXTRA_RENDERER_MODE, LauncherActivity.RENDERER_VULKAN);
-        boolean showFps = getIntent().getBooleanExtra(LauncherActivity.EXTRA_SHOW_FPS, true);
+        boolean showFps = getIntent().getBooleanExtra(LauncherActivity.EXTRA_SHOW_FPS, false);
         ArrayList<String> args = new ArrayList<>();
         if (selectedPath != null && !selectedPath.isEmpty()) {
             // The Android data path is slow and fragmented on many devices.
@@ -366,15 +366,8 @@ public final class XRayActivity extends SDLActivity {
     private static native void nativeClickTouchMouseAt(float x, float y, int viewWidth, int viewHeight);
 
     private void applyImmersiveMode() {
-        if (!immersiveMode)
-            return;
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                        | View.SYSTEM_UI_FLAG_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        if (immersiveMode)
+            LauncherActivity.hideSystemBars(getWindow(), true);
     }
 
     private String encodeHex(String value) {

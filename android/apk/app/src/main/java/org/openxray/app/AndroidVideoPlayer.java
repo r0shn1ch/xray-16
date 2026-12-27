@@ -175,10 +175,10 @@ final class AndroidVideoPlayer {
                 }
                 continue;
             }
-            if (outputIndex == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED)
-                continue;
-            if (outputIndex < 0)
+            if (outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER)
                 break;
+            if (outputIndex < 0)
+                continue;
 
             boolean futureFrame = false;
             try {

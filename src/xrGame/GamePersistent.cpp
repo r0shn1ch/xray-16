@@ -76,7 +76,6 @@ CGamePersistent::CGamePersistent()
     {
         // The Vulkan renderer does not register the legacy R2 depth-of-field
         // console command. Keep the game's default DOF value available.
-        Msg("[renderer-vulkan] r2_dof console command absent; using default depth of field");
         SetBaseDof(Fvector3().set(-1.25f, 1.4f, 600.f));
     }
 }

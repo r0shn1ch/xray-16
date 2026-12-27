@@ -80,6 +80,8 @@ class AndroidMenuContractTest(unittest.TestCase):
         activity = (JAVA / "XRayActivity.java").read_text()
         engine = (ROOT / "src/xrEngine/x_ray.cpp").read_text()
         self.assertIn("getBooleanExtra(LauncherActivity.EXTRA_KEEP_SCREEN_ON, true)", activity)
+        self.assertIn("getBooleanExtra(LauncherActivity.EXTRA_SHOW_FPS, false)", activity)
+        self.assertIn("getBoolean(PREF_SHOW_FPS, false)", (JAVA / "LauncherActivity.java").read_text())
         self.assertLess(engine.index('SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1")'),
                         engine.index("SDL_Init(flags)"))
         for flag, value in (("-android-show-fps", "on"), ("-android-hide-fps", "off")):

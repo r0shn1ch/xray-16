@@ -79,7 +79,6 @@
     <string name="resume_failed">"Could not return to the game: "</string>
     <string name="invalid_args">"Invalid additional arguments: "</string>
     <string name="starting_openxray">"Starting OpenXRay: "</string>
-    <string name="starting_engine">"OpenXRay: starting engine…"</string>
     <string name="engine_start_failed">"Could not start the engine process: "</string>
     <string name="openxray_start_failed">"OpenXRay: engine failed to start"</string>
     <string name="dangling_escape">"a trailing backslash does not escape an argument"</string>

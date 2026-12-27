@@ -79,7 +79,6 @@
     <string name="resume_failed">"Не удалось вернуть игру: "</string>
     <string name="invalid_args">"Ошибка в дополнительных аргументах: "</string>
     <string name="starting_openxray">"Запускаю OpenXRay: "</string>
-    <string name="starting_engine">"OpenXRay: запуск движка…"</string>
     <string name="engine_start_failed">"Не удалось запустить процесс движка: "</string>
     <string name="openxray_start_failed">"OpenXRay: не удалось запустить движок"</string>
     <string name="dangling_escape">"последний символ \'\\\' не экранирует аргумент"</string>

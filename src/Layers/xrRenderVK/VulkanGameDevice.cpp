@@ -655,8 +655,6 @@ bool VulkanGameDevice::initialize(SDL_Window* window, VkExtent2D extent, xr_stri
     Msg("[renderer-vulkan] resolution scene=%ux%u presentation=%ux%u", frame.extent().width, frame.extent().height, frame.presentation_extent().width,
         frame.presentation_extent().height);
 #endif
-    Msg("[renderer-vulkan] device.gpu name='%s' driver=0x%x api=%u.%u push-constant-limit=%u", physical.properties.deviceName, physical.properties.driverVersion,
-        VK_VERSION_MAJOR(physical.properties.apiVersion), VK_VERSION_MINOR(physical.properties.apiVersion), physical.properties.limits.maxPushConstantsSize);
     if (!load_frame_dispatch(m_window.instance(), m_window.instance_proc(), device, get, m_frame_dispatch, error))
         goto failed;
 

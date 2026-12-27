@@ -29,8 +29,6 @@ public final class TouchLayoutActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN |
-            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(0xff30393b);
         controls = new TouchControlsView(this);
@@ -54,6 +52,7 @@ public final class TouchLayoutActivity extends Activity {
             bar.setLayoutParams(params);
         });
         setContentView(root);
+        LauncherActivity.hideSystemBars(getWindow(), false);
     }
 
     private Button button(LinearLayout bar, int label, View.OnClickListener action) {
