@@ -435,7 +435,7 @@ bool select_physical_device(VkInstance instance, VkSurfaceKHR surface, const Har
                 continue;
             }
             vk.get_physical_features(device, &candidate.features);
-#if defined(XRAY_HAS_FSR3)
+#if defined(XRAY_HAS_FSR3) || defined(XRAY_HAS_BETTER_FSR3)
             if (vk.get_physical_features2)
             {
                 candidate.fsr_shader_float16_extension = supports_extension(extensions, VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME);

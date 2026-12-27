@@ -2,8 +2,10 @@ include(FetchContent)
 
 # The renderer uses the header directly. The dependency's CMake project builds its demo.
 FetchContent_Declare(xray_bcdec
-    URL https://codeload.github.com/iOrange/bcdec/tar.gz/80859ed3b7afb1c527a2a99d70c61457bea72d0c
-    URL_HASH SHA256=c54b589fd1db768994c8bb4bbe9dbd658fb9401ce56cb7a1c544cb1ca2c0a033
+    URL https://raw.githubusercontent.com/iOrange/bcdec/80859ed3b7afb1c527a2a99d70c61457bea72d0c/bcdec.h
+    URL_HASH SHA256=134520764d96f70a27db814173616c89ad85db95fbd3328417c7a8c77e7ca189
+    DOWNLOAD_NO_EXTRACT TRUE
+    INACTIVITY_TIMEOUT 120
     SOURCE_SUBDIR include
 )
 FetchContent_MakeAvailable(xray_bcdec)
@@ -13,6 +15,7 @@ set(MESHOPT_BUILD_GLTFPACK OFF CACHE BOOL "Build meshoptimizer gltfpack" FORCE)
 set(MESHOPT_BUILD_SHARED_LIBS OFF CACHE BOOL "Build meshoptimizer as a static library" FORCE)
 set(MESHOPT_INSTALL OFF CACHE BOOL "Install meshoptimizer" FORCE)
 FetchContent_Declare(xray_meshoptimizer
+    INACTIVITY_TIMEOUT 120
     URL https://codeload.github.com/zeux/meshoptimizer/tar.gz/f105bb570c4fa16a687e869f1bcf9d4b84158e23
     URL_HASH SHA256=c0bcf8adb5dc84727510d63e1e14e69a0b15aa056357c82664f152f647c86ac2
 )
@@ -33,17 +36,40 @@ include("${CMAKE_CURRENT_LIST_DIR}/FixFsrSwapchain.cmake")
 set(xray_fsr3_fetch
     "${CMAKE_COMMAND}"
     "-Ddestination=<SOURCE_DIR>"
-    "-Drepository=https://github.com/Snowapril/fsr3-android.git"
-    "-Drevision=3a369b3d2d3734de0f6e7aa84084879fe7f70535"
+    "-Drepository=https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK.git"
+    "-Drevision=c6efa6bf7f2027b3ec94f28578bb5965eabb9e55"
     "${xray_fsr3_selection}"
     -P "${CMAKE_CURRENT_LIST_DIR}/FetchGitTree.cmake"
 )
 
 include(StageSdk)
+include(ffx/FidelityFX)
+
+function(xray_fsr_archives platform build_dir)
+    foreach(component backend_vk fsr3 fsr3upscaler opticalflow frameinterpolation)
+        set(target ffx_${component}_${platform})
+        if (ANDROID AND xray_fsr_android_port)
+            target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/ffx")
+            target_compile_options(${target} PRIVATE -include "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/ffx/FfxCompat.h")
+        endif()
+        set_target_properties(${target} PROPERTIES ARCHIVE_OUTPUT_DIRECTORY "${build_dir}/lib/$<CONFIG>")
+        foreach(config DEBUG MIXED RELEASE RELEASEMASTERGOLD RELWITHDEBINFO)
+            set_property(TARGET ${target} PROPERTY ARCHIVE_OUTPUT_DIRECTORY_${config})
+        endforeach()
+    endforeach()
+endfunction()
 
 function(xray_prepare_fsr name)
     xray_stage_sdk(${name})
     set(sdk "${${name}_SOURCE_DIR}/sdk")
+    xray_fsr_shaders("${sdk}")
+    if (ANDROID)
+        file(STRINGS "${sdk}/CMakeLists.txt" android_backend REGEX "VK_ANDROID_ARM64")
+        if (NOT android_backend)
+            xray_prepare_android_fsr("${sdk}")
+            set(xray_fsr_android_port TRUE PARENT_SCOPE)
+        endif()
+    endif()
     include(FixFsrLumaHistory)
     if (ANDROID AND ANDROID_ABI STREQUAL "armeabi-v7a")
         xray_patch_fsr32("${sdk}")
@@ -78,11 +104,71 @@ if (WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND
     FetchContent_MakeAvailable(xray_fsr3_windows)
     xray_prepare_fsr(xray_fsr3_windows)
     add_subdirectory("${xray_fsr3_windows_SOURCE_DIR}/sdk" "${xray_fsr3_windows_BINARY_DIR}")
+    xray_fsr_archives(x64 "${xray_fsr3_windows_BINARY_DIR}")
+    if (CMAKE_GENERATOR MATCHES "^Ninja")
+        # The SDK forces VS platform variables into the parent cache, breaking try_compile.
+        unset(CMAKE_GENERATOR_PLATFORM CACHE)
+        unset(CMAKE_VS_PLATFORM_NAME CACHE)
+    endif()
     set(CMAKE_UNITY_BUILD "${xray_fsr3_unity_build}")
     unset(xray_fsr3_unity_build)
     if (xray_fsr3_multi_config)
         unset(CMAKE_PROJECT_FidelityFX-SDK_VK_x64_INCLUDE)
     endif()
+endif()
+
+function(xray_fsr3_android_source target path original replacement)
+    set(source "${xray_better_fsr3_SOURCE_DIR}/${path}")
+    get_target_property(sources ${target} SOURCES)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
+    file(READ "${source}" content)
+    string(REPLACE "${original}" "${replacement}" patched "${content}")
+    if(NOT source IN_LIST sources OR patched STREQUAL content)
+        message(FATAL_ERROR "Unexpected Better FSR3 source: ${path}")
+    endif()
+    get_filename_component(directory "${source}" DIRECTORY)
+    get_filename_component(name "${source}" NAME)
+    set(output "${xray_better_fsr3_BINARY_DIR}/${name}")
+    file(CONFIGURE OUTPUT "${output}" CONTENT "${patched}" @ONLY)
+    list(REMOVE_ITEM sources "${source}")
+    set_property(TARGET ${target} PROPERTY SOURCES "${sources};${output}")
+    target_include_directories(${target} PRIVATE "${directory}")
+endfunction()
+
+function(xray_add_better_fsr3)
+    set(BUILD_TESTING OFF)
+    set(BUILD_SHARED_LIBS OFF)
+    set(CMAKE_UNITY_BUILD OFF)
+    set(FFXM_INSTALL OFF)
+    set(FFXM_USE_PREBUILT_SHADERS ON)
+    FetchContent_Declare(xray_better_fsr3
+        DOWNLOAD_COMMAND "${CMAKE_COMMAND}" "-Ddestination=<SOURCE_DIR>"
+            "-Drepository=https://github.com/octavia-23/better-fsr3-android.git"
+            "-Drevision=b272bcbeedfd97508a6c965901c20729f66a9b8c"
+            "-Dtree=LICENSES,cmake,include,res,src"
+            -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/FetchGitTree.cmake"
+    )
+    FetchContent_MakeAvailable(xray_better_fsr3)
+    # Each prebuilt RCAS workgroup covers a 16x16 tile using 64 lanes.
+    xray_fsr3_android_source(Arm_ASR_api src/components/fsr3upscaler/ffxm_fsr3upscaler.cpp
+        [[(pendingConstants.upscaleSize[0] + 63) / 64;
+            const uint32_t dispatchRcasY = pendingConstants.upscaleSize[1];]]
+        [[(pendingConstants.upscaleSize[0] + 15) / 16;
+            const uint32_t dispatchRcasY = (pendingConstants.upscaleSize[1] + 15) / 16;]])
+    # The engine samples a transfer copy of the depth buffer without attachment usage.
+    xray_fsr3_android_source(Arm_ASR_backend src/backends/vk/ffxm_vk.cpp
+        [[return usage & FFXM_RESOURCE_USAGE_DEPTHTARGET
+            ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;]]
+        [[return VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;]])
+    target_compile_definitions(Arm_ASR_backend PRIVATE
+        vkGetPhysicalDeviceProperties2=xrayFsrGetPhysicalDeviceProperties2
+        vkGetPhysicalDeviceFeatures2=xrayFsrGetPhysicalDeviceFeatures2
+    )
+    configure_file("${xray_better_fsr3_SOURCE_DIR}/LICENSES/MIT.txt" "${CMAKE_BINARY_DIR}/BetterFSR3-MIT.txt" COPYONLY)
+endfunction()
+
+if (ANDROID AND ANDROID_ABI MATCHES "^(arm64-v8a|x86_64)$")
+    xray_add_better_fsr3()
 endif()
 
 if (ANDROID AND ANDROID_ABI MATCHES "^(arm64-v8a|armeabi-v7a)$")
@@ -112,12 +198,20 @@ if (ANDROID AND ANDROID_ABI MATCHES "^(arm64-v8a|armeabi-v7a)$")
         if (NOT FFX_SC_EXECUTABLE)
             set(ffx_host_source "${xray_fsr3_android_SOURCE_DIR}/sdk/tools/ffx_shader_compiler")
             set(ffx_host_build "${xray_fsr3_android_BINARY_DIR}/host-shader-compiler")
-            set(ffx_host_compiler "${ffx_host_source}/bin/FidelityFX_SC")
-            if (NOT EXISTS "${ffx_host_compiler}")
+            if (xray_fsr_android_port)
+                set(ffx_host_project "${CMAKE_CURRENT_LIST_DIR}/ffx")
+                set(ffx_host_compiler "${ffx_host_build}/FidelityFX_SC")
+                set(ffx_host_args "-DFFX_SOURCE=${ffx_host_source}")
+            else()
+                set(ffx_host_project "${ffx_host_source}")
+                set(ffx_host_compiler "${ffx_host_source}/bin/FidelityFX_SC")
+                set(ffx_host_args -DFFX_SC_GLSL_ONLY=ON)
+            endif()
+            if (xray_fsr_android_port OR NOT EXISTS "${ffx_host_compiler}")
                 execute_process(
                     COMMAND "${CMAKE_COMMAND}" -E env --unset=CC --unset=CXX --unset=CMAKE_TOOLCHAIN_FILE
-                        "${CMAKE_COMMAND}" -S "${ffx_host_source}" -B "${ffx_host_build}"
-                        -DFFX_SC_GLSL_ONLY=ON -DCMAKE_BUILD_TYPE=Release
+                        "${CMAKE_COMMAND}" -S "${ffx_host_project}" -B "${ffx_host_build}"
+                        ${ffx_host_args} -DCMAKE_BUILD_TYPE=Release
                     COMMAND_ERROR_IS_FATAL ANY
                 )
                 execute_process(
@@ -129,6 +223,7 @@ if (ANDROID AND ANDROID_ABI MATCHES "^(arm64-v8a|armeabi-v7a)$")
         endif()
     endif()
     add_subdirectory("${xray_fsr3_android_SOURCE_DIR}/sdk" "${xray_fsr3_android_BINARY_DIR}")
+    xray_fsr_archives(android_arm64 "${xray_fsr3_android_BINARY_DIR}")
 
     set(CMAKE_UNITY_BUILD "${xray_fsr3_unity_build}")
     unset(xray_fsr3_unity_build)

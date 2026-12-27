@@ -32,6 +32,9 @@ function(xray_patch_fsr32 sdk)
     xray_replace_in("${sdk}/CMakeLists.txt" "if (NOT ANDROID_ABI STREQUAL \"arm64-v8a\")" "if (NOT ANDROID_ABI MATCHES \"^(arm64-v8a|armeabi-v7a)$\")")
     xray_replace_in("${host}/ffx_types.h" "void*                           resource;" "uint64_t                        resource;")
     xray_replace_in("${host}/ffx_types.h" "typedef void* FfxSwapchain;" "typedef uint64_t FfxSwapchain;")
+    xray_replace_in("${sdk}/src/shared/ffx_breadcrumbs_list.h"
+        [=[FFX_BREADCRUMBS_APPEND_NUMBER(buff, count, number, 21, "%zu")]=]
+        [=[FFX_BREADCRUMBS_APPEND_NUMBER(buff, count, static_cast<unsigned long long>(number), 21, "%llu")]=])
     xray_replace_in("${host}/backends/vk/ffx_vk.h" "void*  vkResource," "uint64_t vkResource,")
     set(backend "${vk}/ffx_vk.cpp")
     xray_replace_in("${backend}" "void* vkResource," "uint64_t vkResource,")

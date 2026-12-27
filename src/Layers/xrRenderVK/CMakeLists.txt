@@ -453,6 +453,16 @@ if (MSVC)
     # ReleaseMasterGold disables exceptions project-wide, but the Vulkan
     # renderer uses catch handlers to recover from NVRHI/resource failures.
     target_compile_options(xrRenderVK PRIVATE /EHsc)
+elseif (CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
+    # Vulkan structs use { VK_STRUCTURE_TYPE_* } to zero all remaining fields.
+    target_compile_options(xrRenderVK PRIVATE -Wno-missing-field-initializers)
+endif()
+
+if (TARGET Arm_ASR_backend)
+    target_sources(xrRenderVK PRIVATE BetterFsr3.cpp)
+    set_source_files_properties(BetterFsr3.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+    target_link_libraries(xrRenderVK PRIVATE Arm_ASR_api Arm_ASR_backend)
+    target_compile_definitions(xrRenderVK PUBLIC XRAY_HAS_BETTER_FSR3=1)
 endif()
 
 if (ANDROID AND ANDROID_ABI MATCHES "^(arm64-v8a|armeabi-v7a)$")

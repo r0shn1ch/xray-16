@@ -145,16 +145,24 @@ private:
     bool record(const FrameRecordingContext& frame, xr_string& error);
     bool register_frame_generation_ui(VkImage image, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, xr_string& error);
     void release_output_resources();
+    VkFormat upscale_output_format() const
+    {
+        return m_scene_format == VK_FORMAT_R16G16B16A16_SFLOAT ? m_scene_format : VK_FORMAT_R8G8B8A8_UNORM;
+    }
+
+#if defined(XRAY_HAS_BETTER_FSR3)
+    struct BetterContext;
+    xr_shared_ptr<BetterContext> m_better;
+    bool initialize_better(PFN_vkGetPhysicalDeviceFeatures2 get_features, xr_string& error);
+    bool record_better(const FrameRecordingContext& frame, xr_string& error);
+    bool jitter_better(uint32_t sample, float& x, float& y) const;
+#endif
 #if defined(XRAY_HAS_FSR3)
     bool create_backend_interface(FfxInterface& iface, xr_vector<uint8_t>& scratch, size_t max_contexts, xr_string& error);
     bool initialize_backend_interfaces(xr_string& error);
     bool create_context(VkExtent2D render_extent, VkExtent2D display_extent, VkFormat back_buffer_format, bool frame_generation, bool hdr_input,
         xr_string& error);
 
-    VkFormat upscale_output_format() const
-    {
-        return m_scene_format == VK_FORMAT_R16G16B16A16_SFLOAT ? m_scene_format : VK_FORMAT_R8G8B8A8_UNORM;
-    }
 
     bool create_frame_generation_swapchain(VkSwapchainCreateInfoKHR& create_info, const FrameSwapchainCreateContext& context, FrameDispatch& dispatch,
         VkSwapchainKHR& swapchain, xr_string& error);
@@ -209,7 +217,7 @@ private:
     bool m_frame_generation_requested{};
     bool m_frame_generation_context{};
     bool m_frame_generation_frame_enabled{};
-    bool m_frame_generation_config_valid{};
+    [[maybe_unused]] bool m_frame_generation_config_valid{};
     bool m_interpolation_prepared{};
     bool m_interpolation_history_valid{};
     VkSwapchainKHR m_frame_interpolation_swapchain = VK_NULL_HANDLE;

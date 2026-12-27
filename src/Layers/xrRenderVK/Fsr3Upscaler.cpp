@@ -16,12 +16,19 @@
 #include <tuple>
 #include <utility>
 
-#if defined(XRAY_HAS_FSR3) && defined(XR_PLATFORM_ANDROID)
+#if defined(XR_PLATFORM_ANDROID) && (defined(XRAY_HAS_FSR3) || defined(XRAY_HAS_BETTER_FSR3))
 namespace
 {
 // The FidelityFX Vulkan backend uses one device context for all its effects.
 PFN_vkGetPhysicalDeviceProperties2 fsr_get_properties2 = nullptr;
 PFN_vkGetPhysicalDeviceFeatures2 fsr_get_features2 = nullptr;
+
+bool fsr_load_queries(VkInstance instance, PFN_vkGetInstanceProcAddr get)
+{
+    fsr_get_properties2 = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(get(instance, "vkGetPhysicalDeviceProperties2"));
+    fsr_get_features2 = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2>(get(instance, "vkGetPhysicalDeviceFeatures2"));
+    return fsr_get_properties2 && fsr_get_features2;
+}
 }
 
 extern "C" VKAPI_ATTR void VKAPI_CALL xrayFsrGetPhysicalDeviceProperties2(VkPhysicalDevice physical, VkPhysicalDeviceProperties2* properties)
@@ -228,7 +235,7 @@ bool Fsr3Upscaler::initialize(VkInstance instance, PFN_vkGetInstanceProcAddr get
         release_output_resources();
     else
         destroy();
-#if !defined(XRAY_HAS_FSR3)
+#if !defined(XRAY_HAS_FSR3) && !defined(XRAY_HAS_BETTER_FSR3)
     (void)instance;
     (void)get_instance;
     (void)physical;
@@ -380,13 +387,18 @@ bool Fsr3Upscaler::initialize(VkInstance instance, PFN_vkGetInstanceProcAddr get
         m_output_views.push_back(view);
     }
 
-    if (!initialize_backend_interfaces(error))
+#    if defined(XRAY_HAS_BETTER_FSR3)
+    if (!m_frame_generation_context && api_version >= VK_API_VERSION_1_2 && fsr_load_queries(m_instance, m_get_instance))
+        m_context_initialized = initialize_better(fsr_get_features2, error);
+#    endif
+#    if defined(XRAY_HAS_FSR3)
+    if (!m_context_initialized && initialize_backend_interfaces(error))
+        create_context(m_render_extent, m_display_extent, m_display_format, false, m_scene_format == VK_FORMAT_R16G16B16A16_SFLOAT, error);
+#    endif
+    if (!m_context_initialized)
     {
-        destroy();
-        return false;
-    }
-    if (!m_context_initialized && !create_context(m_render_extent, m_display_extent, m_display_format, false, m_scene_format == VK_FORMAT_R16G16B16A16_SFLOAT, error))
-    {
+        if (error.empty())
+            error = "FSR3 requires Vulkan 1.2 with compatible images and 16-bit shaders";
         destroy();
         return false;
     }
@@ -523,6 +535,13 @@ void Fsr3Upscaler::reset_for_reinitialize()
 
 void Fsr3Upscaler::destroy()
 {
+#if defined(XRAY_HAS_BETTER_FSR3)
+    if (m_better)
+    {
+        m_better.reset();
+        m_context_initialized = false;
+    }
+#endif
 #if defined(XRAY_HAS_FSR3)
     if (m_frame_interpolation_swapchain)
         (void)ffxWaitForPresents(ffxGetSwapchainVK(m_frame_interpolation_swapchain));
@@ -616,6 +635,10 @@ void Fsr3Upscaler::configure_frame_generation(bool enabled)
 
 bool Fsr3Upscaler::jitter_offset(uint32_t sample, float& x, float& y) const
 {
+#if defined(XRAY_HAS_BETTER_FSR3)
+    if (m_better)
+        return jitter_better(sample, x, y);
+#endif
 #if defined(XRAY_HAS_FSR3)
     if (!ready())
         return false;
@@ -731,7 +754,7 @@ bool Fsr3Upscaler::register_frame_generation_ui(VkImage image, VkFormat format, 
 bool Fsr3Upscaler::record(const FrameRecordingContext& frame, xr_string& error)
 {
     m_mask_sources.seal();
-#if !defined(XRAY_HAS_FSR3)
+#if !defined(XRAY_HAS_FSR3) && !defined(XRAY_HAS_BETTER_FSR3)
     (void)frame;
     error = "FSR3 is not compiled for this platform";
     return false;
@@ -751,10 +774,22 @@ bool Fsr3Upscaler::record(const FrameRecordingContext& frame, xr_string& error)
     {
         error = "FSR3 dispatch extent or viewport does not match the configured inputs";
         reset_history();
+#    if defined(XRAY_HAS_FSR3)
         if (m_frame_generation_frame_enabled)
             configure_frame_generation(false);
+#    endif
         return false;
     }
+#    if defined(XRAY_HAS_BETTER_FSR3)
+    if (m_better)
+    {
+        m_upscale_recorded = record_better(frame, error);
+        if (!m_upscale_recorded)
+            reset_history();
+        return m_upscale_recorded;
+    }
+#    endif
+#    if defined(XRAY_HAS_FSR3)
     if (m_frame_generation_context && !m_frame_generation_config_valid)
     {
         error = "FSR could not configure or disable interpolation for this frame";
@@ -880,6 +915,10 @@ bool Fsr3Upscaler::record(const FrameRecordingContext& frame, xr_string& error)
     m_upscale_recorded = true;
     error.clear();
     return true;
+#    else
+    error = "FSR3 context is unavailable";
+    return false;
+#    endif
 #endif
 }
 
@@ -909,9 +948,7 @@ bool Fsr3Upscaler::initialize_backend_interfaces(xr_string& error)
         return true;
     fsr_device_proc = m_get;
 #    if defined(XR_PLATFORM_ANDROID)
-    fsr_get_properties2 = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(m_get_instance(m_instance, "vkGetPhysicalDeviceProperties2"));
-    fsr_get_features2 = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2>(m_get_instance(m_instance, "vkGetPhysicalDeviceFeatures2"));
-    if (!fsr_get_properties2 || !fsr_get_features2)
+    if (!fsr_load_queries(m_instance, m_get_instance))
     {
         error = "FSR3 Vulkan physical-device queries are unavailable";
         return false;

@@ -1373,7 +1373,7 @@ bool VulkanGameDevice::create_postprocess(xr_string& error)
                      error))
             return false;
     }
-#if defined(XRAY_HAS_FSR3)
+#if defined(XRAY_HAS_FSR3) || defined(XRAY_HAS_BETTER_FSR3)
     if (m_fsr3_upscaler.frame_generation_active() && (effective_spatial_upscaler() != 3 || !m_motion.ready()))
     {
         error = "FSR frame generation requires the FSR 3.1 upscaler and motion vectors";
