@@ -19,15 +19,16 @@ jobs:
       id: bootstrap
       shell: bash
       env:
-        APK_TOOLS_SHA256: 34bb1a96f0258982377a289392d4ea9f3f4b767a4bb5806b1b87179b79ad8a1c
+        APK_PACKAGE_SHA256: 1e3f3ef9b817b148990ebd266c3560b200741773b91cc6bfdb484bd929dce854
+        APK_TOOLS_SHA256: 27c1e53c1d2ba807c779920a1375d99b68aef8e0a2aafb4020af14f55fc99a8e
       run: |
           set -euo pipefail
           package="$RUNNER_TEMP/apk-tools-static.apk"
           apk="$RUNNER_TEMP/apk"
           mirrors=(
-            "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/apk-tools-static-2.14.12-r0.apk"
-            "https://mirror.yandex.ru/mirrors/alpine/v3.22/main/x86_64/apk-tools-static-2.14.12-r0.apk"
-            "https://mirrors.gigenet.com/alpinelinux/v3.22/main/x86_64/apk-tools-static-2.14.12-r0.apk"
+            "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/apk-tools-static-2.14.15-r0.apk"
+            "https://mirror.yandex.ru/mirrors/alpine/v3.22/main/x86_64/apk-tools-static-2.14.15-r0.apk"
+            "https://dl-2.alpinelinux.org/alpine/v3.22/main/x86_64/apk-tools-static-2.14.15-r0.apk"
           )
           apk_sha256=""
           for mirror in "${mirrors[@]}"; do
@@ -36,6 +37,7 @@ jobs:
                 --connect-timeout 10 --max-time 30 \
                 --retry 2 --retry-all-errors --retry-delay 2 --retry-max-time 75 \
                 "$mirror" --output "$package" \
+                && echo "$APK_PACKAGE_SHA256  $package" | sha256sum --check --status \
                 && tar -xzOf "$package" sbin/apk.static > "$apk" \
                 && test -s "$apk"; then
               apk_sha256="$(sha256sum "$apk" | cut -d ' ' -f 1)"
@@ -46,7 +48,7 @@ jobs:
           done
           if [[ -z "$apk_sha256" ]]; then
             rm -f "$package" "$apk"
-            gitlab_url="https://gitlab.alpinelinux.org/api/v4/projects/5/packages/generic/v2.14.10/x86_64/apk.static"
+            gitlab_url="https://gitlab.alpinelinux.org/api/v4/projects/5/packages/generic/v2.14.15/x86_64/apk.static"
             if curl --fail --location --silent --show-error \
                 --connect-timeout 10 --max-time 30 \
                 --retry 5 --retry-all-errors --retry-delay 2 --retry-max-time 180 \
@@ -63,7 +65,7 @@ jobs:
           chmod 755 "$apk"
           echo "apk_sha256=$apk_sha256" >> "$GITHUB_OUTPUT"
           echo "Prepared Alpine bootstrap SHA-256: $apk_sha256"
-    - uses: actions/upload-artifact@main
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: alpine-apk-static
         path: ${{ runner.temp }}/apk
@@ -123,10 +125,12 @@ jobs:
     name: Windows CMake xrRenderVK (MSVC)
     runs-on: windows-2022
     timeout-minutes: 60
+    permissions:
+      contents: read
     steps:
-    - uses: actions/checkout@main
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
-        submodules: recursive
+        persist-credentials: false
 
     - name: Build Windows Vulkan release
       run: python tools/build-release.py windows --jobs 4 --windows-tests
@@ -134,7 +138,7 @@ jobs:
     - name: Package Windows x64 ReleaseMasterGold
       run: python .github/scripts/nightly.py --windows build/windows build/OpenXRay.Release.Master.Gold.64-bit.zip
 
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: nightly-windows-x64
         path: build/OpenXRay.Release.Master.Gold.64-bit.zip
@@ -168,12 +172,11 @@ jobs:
     permissions:
       contents: read
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
-        submodules: recursive
         persist-credentials: false
-    - uses: actions/setup-java@v4
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         distribution: temurin
         java-version: '17'
@@ -182,12 +185,12 @@ jobs:
         sudo apt-get update
         sudo apt-get install -y ninja-build gcc-multilib g++-multilib autoconf automake libtool pkg-config nasm glslang-tools qemu-user-static
         echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$(sed -n 's/^NDK = "\(.*\)"/\1/p' android/sdk-environment.py)" >> "$GITHUB_ENV"
-    - uses: actions/cache@v4
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           ~/.cache/vcpkg/archives
           build/slang/install
-        key: android-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('android/sdk-environment.py', 'android/native-dependencies.py', 'android/build-slang.sh', 'cmake/Slang*') }}
+        key: android-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('android/sdk-environment.py', 'android/native-dependencies.py', 'android/triplets/*.cmake', 'android/build-slang.sh', 'android/SlangAndroid.cmake', 'cmake/Slang*') }}
     - name: Build and verify signed APK
       env:
         XRAY_SLANG_BUILD_JOBS: '2'
@@ -199,13 +202,14 @@ jobs:
         export XRAY_ANDROID_VERSION_CODE=$((1000000 + GITHUB_RUN_NUMBER))
         if [[ -n "$NIGHTLY_KEYSTORE" ]]; then
           export ANDROID_DEBUG_KEYSTORE="$RUNNER_TEMP/nightly.jks"
-          printf '%s' "$NIGHTLY_KEYSTORE" | base64 -d > "$ANDROID_DEBUG_KEYSTORE"
+          trap 'rm -f -- "$ANDROID_DEBUG_KEYSTORE"' EXIT
+          (umask 077 && printf '%s' "$NIGHTLY_KEYSTORE" | base64 -d > "$ANDROID_DEBUG_KEYSTORE")
         fi
         unset NIGHTLY_KEYSTORE
         python3 tools/build-release.py android --android-abi "${{ matrix.arch }}" --jobs 3
         mkdir -p "$RUNNER_TEMP/nightly"
         cp build/openxray-${{ matrix.arch }}-launcher-v*-release.apk build/android-apk-dual/android-update.json "$RUNNER_TEMP/nightly/"
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: nightly-${{ matrix.arch }}
         path: ${{ runner.temp }}/nightly/
@@ -226,10 +230,10 @@ jobs:
     permissions:
       contents: write
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - uses: actions/download-artifact@v4
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         pattern: '{OpenXRay.*.zip,AppImage ReleaseMasterGold *,macOS* ReleaseMasterGold *,nightly-*}'
         path: packages
@@ -246,20 +250,21 @@ jobs:
         fi
         tag=latest-nightly
         title="OpenXRay nightly"
-        notes="Automated dev build $GITHUB_SHA. Android ARM64 and ARMv7, Windows, Linux and macOS. APKs use test signing keys."
+        notes="Automated dev build $GITHUB_SHA. Android ARM64 and ARMv7, Windows, Linux and macOS. Windows Debug requires the matching MSVC debug runtime. APKs use test signing keys that may change between builds."
+        : > "$RUNNER_TEMP/replaced"
         if gh release view "$tag" >/dev/null 2>&1; then
-          gh release upload "$tag" --clobber release-assets/*
-          gh release edit "$tag" --title "$title" --notes "$notes" --prerelease --latest=false
+          python3 .github/scripts/nightly.py --stage release-assets "$RUNNER_TEMP/replaced"
         else
           gh release create "$tag" --target "$GITHUB_SHA" --title "$title" --notes "$notes" --prerelease --latest=false release-assets/*
         fi
         gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > "$RUNNER_TEMP/nightly.json"
-        python3 .github/scripts/nightly.py --replaced release-assets "$RUNNER_TEMP/nightly.json" > "$RUNNER_TEMP/replaced"
+        python3 .github/scripts/nightly.py --replaced release-assets "$RUNNER_TEMP/nightly.json" >> "$RUNNER_TEMP/replaced"
         if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
           echo "Superseded during upload"
           exit 0
         fi
         gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true
+        gh release edit "$tag" --title "$title" --notes "$notes" --prerelease --latest=false
         while read -r asset_id; do
           gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id"
         done < "$RUNNER_TEMP/replaced"
@@ -268,6 +273,7 @@ jobs:
   cmake:
     name: ${{ matrix.platform.name }} ${{ matrix.configuration }} ${{ matrix.platform.arch }} (${{ matrix.platform.cc || 'unknown compiler' }})
     needs: alpine-bootstrap
+    if: ${{ !cancelled() }}
     runs-on: ${{ matrix.platform.os }}
 
     container: ${{ matrix.platform.container || '' }}
@@ -311,7 +317,7 @@ jobs:
     steps:
     - name: Download Alpine bootstrap artifact
       if: ${{ matrix.platform.name == 'Alpine' }}
-      uses: actions/download-artifact@main
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: alpine-apk-static
         path: ${{ runner.temp }}
@@ -321,7 +327,7 @@ jobs:
       with:
         arch: ${{ matrix.platform.arch }}
         branch: 'latest-stable'
-        apk-tools-url: https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/apk-tools-static-2.14.12-r0.apk#!sha256!${{ needs.alpine-bootstrap.outputs.apk_sha256 }}
+        apk-tools-url: https://gitlab.alpinelinux.org/api/v4/projects/5/packages/generic/v2.14.15/x86_64/apk.static#!sha256!${{ needs.alpine-bootstrap.outputs.apk_sha256 }}
         packages: build-base cmake git mold sdl2-dev lzo-dev libjpeg-turbo-dev openal-soft-dev libogg-dev libtheora-dev libvorbis-dev
 
     - name: Install Ubuntu packages
@@ -405,11 +411,22 @@ jobs:
           cpack -B artifacts -C ${{ matrix.configuration }} -DCPACK_THREADS=${{ matrix.platform.threads || 4 }}
           file artifacts/openxray*.*
 
+    - name: Exclude build files from macOS archives
+      if: ${{ startsWith(matrix.platform.name, 'macOS') }}
+      run: |
+          for archive in build/artifacts/openxray-*.zip; do
+            zip -d "$archive" '*/.gitattributes' '*/shaders/compile.py' '*/xrLuaJIT.a' || test "$?" -eq 12
+            unzip -tq "$archive"
+          done
+
     - name: Make AppImage
       if: ${{ steps.cmake-build.outcome == 'success' && matrix.platform.name == 'AppImage' }}
       id: make-appimage
       run: |
           DESTDIR=AppDir cmake --install build --prefix /usr
+          find AppDir/usr -type f \( -name xrLuaJIT.a -o -name .gitattributes -o -path '*/gamedata/shaders/compile.py' \) -delete
+          install -Dm644 License.txt AppDir/usr/share/doc/openxray/License.txt
+          install -Dm644 /usr/share/doc/liblzo2-2/copyright AppDir/usr/share/doc/liblzo2-2/copyright
           ${{ matrix.platform.linuxdeploy }} --appdir AppDir --output appimage --executable AppDir/usr/bin/xr_3da --desktop-file AppDir/usr/share/applications/openxray_cop.desktop --desktop-file AppDir/usr/share/applications/openxray_cs.desktop --desktop-file AppDir/usr/share/applications/openxray_soc.desktop --icon-file AppDir/usr/share/icons/hicolor/64x64/apps/openxray_cop.png --icon-file AppDir/usr/share/icons/hicolor/64x64/apps/openxray_cs.png --icon-file AppDir/usr/share/icons/hicolor/64x64/apps/openxray_soc.png
           mkdir -p build/artifacts
           mv *.AppImage build/artifacts/openxray-${{ matrix.configuration }}-${{ matrix.platform.arch }}.AppImage
@@ -455,7 +472,7 @@ jobs:
         submodules: recursive
 
     - name: Setup ${{ matrix.platform.name }} and packages
-      uses: cross-platform-actions/action@v1.6.0
+      uses: cross-platform-actions/action@e0b9770014ba65d5e0815f15b74031c3a635f641 # v1.6.0
       with:
         operating_system: ${{ matrix.platform.os }}
         architecture: ${{ matrix.platform.arch }}
@@ -468,7 +485,7 @@ jobs:
         run: ${{ matrix.platform.install-cmd }}
 
     - name: Run CMake
-      uses: cross-platform-actions/action@v1.6.0
+      uses: cross-platform-actions/action@e0b9770014ba65d5e0815f15b74031c3a635f641 # v1.6.0
       with:
         operating_system: ${{ matrix.platform.os }}
         architecture: ${{ matrix.platform.arch }}
@@ -481,7 +498,7 @@ jobs:
         run: cmake -B build -DCMAKE_BUILD_TYPE=${{ matrix.Configuration }} -DCMAKE_UNITY_BUILD=ON --log-level VERBOSE
 
     - name: Run CMake Build
-      uses: cross-platform-actions/action@v1.6.0
+      uses: cross-platform-actions/action@e0b9770014ba65d5e0815f15b74031c3a635f641 # v1.6.0
       with:
         operating_system: ${{ matrix.platform.os }}
         architecture: ${{ matrix.platform.arch }}
