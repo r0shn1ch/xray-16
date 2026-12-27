@@ -69,6 +69,10 @@ enum EControllerAxis
 static_assert(SDL_CONTROLLER_AXIS_MAX == 6,
     "EControllerAxis needs to be updated to match changes in SDL_GameControllerAxis.");
 
+#if defined(XR_PLATFORM_ANDROID)
+constexpr int AndroidTouchPdaKey = XR_CONTROLLER_AXIS_MAX + 1;
+#endif
+
 struct ControllerAxisState
 {
     union

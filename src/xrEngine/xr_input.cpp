@@ -877,7 +877,7 @@ void CInput::TouchUpdate()
         { kQUICK_USE_2, SDL_SCANCODE_F2 },
         { kQUICK_USE_3, SDL_SCANCODE_F3 },
         { kQUICK_USE_4, SDL_SCANCODE_F4 },
-        { kMAP, SDL_SCANCODE_M },
+        { kMAP, AndroidTouchPdaKey },
         { kNIGHT_VISION, SDL_SCANCODE_N },
         { kWPN_FUNC, SDL_SCANCODE_V },
         { kWPN_FIREMODE_NEXT, SDL_SCANCODE_0 },
@@ -936,6 +936,13 @@ void CInput::TouchUpdate()
             key = GetActionDik(bindings[index].action, 1);
         if (key == SDL_SCANCODE_UNKNOWN)
             key = bindings[index].fallback;
+
+        if (key == AndroidTouchPdaKey)
+        {
+            if (touch.pressed & bit)
+                cbStack.back()->IR_OnKeyboardPress(key);
+            continue;
+        }
 
         // A release and another tap can both arrive before the next frame.
         // Re-arm use even if the previous frame still reported the key down.

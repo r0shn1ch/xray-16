@@ -776,6 +776,11 @@ bool IsContextMatching(EKeyContext c1, EKeyContext c2)
 
 EGameActions GetBindedAction(int dik, EKeyContext context /*= EKeyContext::Undefined*/)
 {
+#if defined(XR_PLATFORM_ANDROID)
+    if (dik == AndroidTouchPdaKey && context == EKeyContext::Undefined)
+        return kMAP;
+#endif
+
     for (int idx = 0; idx < static_cast<int>(bindings_count); ++idx)
     {
         key_binding* binding = &g_key_bindings[idx];
