@@ -12,6 +12,14 @@ Both ABIs support Vulkan when the driver passes the runtime probe. Both use
 the NVRHI Vulkan backend, runtime Slang compiler and FidelityFX integration.
 Individual features still depend on driver capabilities.
 
+On ARM64 and x86_64, FSR 3.1 upscaling uses
+[Better FSR3 Android](https://github.com/octavia-23/better-fsr3-android/tree/b272bcbeedfd97508a6c965901c20729f66a9b8c)
+when Vulkan 1.2, 16-bit shader arithmetic and the required image formats are
+available. ARM builds retain the AMD FidelityFX backend for frame generation
+and as a fallback. The x86_64 build falls back to temporal upscaling.
+Use `-vk-profile-passes` to see the first Better FSR3 dispatch and its input
+and output dimensions in the log.
+
 ## Supported configuration
 
 | Component | Value |
@@ -44,6 +52,8 @@ this port.
 
 ## Build from a checkout
 
+For a fresh Windows or Ubuntu host, follow the [release setup guide](../doc/build-release.md).
+
 Install the host development tools for your platform. The scripts use Git,
 Python 3.12 or later, CMake, Ninja, a host C/C++ toolchain, and the shell
 utilities supplied by Git Bash on Windows or by a Linux distribution.
@@ -52,30 +62,36 @@ archives can create symbolic links.
 On Ubuntu, install `zip`, `unzip` and `glslang-tools`. An optimizing
 `glslangValidator` on PATH avoids building glslang through vcpkg.
 ARMv7 and x86 builds run 32-bit LuaJIT tools. On Windows the SDK setup
-checks that the host compiler can link a static 32-bit executable. If no
-suitable compiler is on PATH, it downloads a pinned LLVM-MinGW archive,
+checks that the host compiler can link a static 32-bit executable. It tries
+compilers on PATH and Clang from Visual Studio Build Tools if installed.
+If neither is available, it downloads a pinned LLVM-MinGW archive,
 verifies its SHA-256 digest and caches the toolchain under `build/`.
 Set `LUAJIT_HOST_C_COMPILER` to select a compiler explicitly. Installed-only
-builds require a working compiler on PATH, in the cache or at that path.
+builds require a working local compiler or a cached toolchain.
 Linux hosts need i386 execution or QEMU user-mode emulation.
 
 ```sh
-git clone --branch vulkan/renderer-foundation https://github.com/r0shn1ch/xray-16.git
+git clone --branch dev https://github.com/r0shn1ch/xray-16.git
 cd xray-16
 python3 tools/build-release.py android
 ```
 
-On Windows use `python tools/build-release.py android` from PowerShell.
+On Windows use `python tools/build-release.py android` from cmd or PowerShell.
 Install Git for Windows and the x86-64 MinGW GCC and G++ tools on PATH.
 The release command packages ARM64 and ARMv7 in one APK. Use
 `--android-abi arm64`, `armv7`, `x86` or `x86_64` for a single architecture.
 The default universal APK includes both ARM architectures. To build a 32-bit emulator APK, run
 `python tools/build-release.py android --android-abi x86 --config Debug`.
 The native configurations are `Debug`, `Mixed`, `Release` and `ReleaseMasterGold` (default).
-Debug and Mixed use the Gradle debug variant.
-It downloads missing dependencies by default. Use `--jobs 4` to limit
+Debug and Mixed produce a debuggable APK. Gradle is the default packager.
+For local builds, `--android-packager sdk` uses AAPT2, javac and D8 directly.
+It skips Gradle downloads and Android Lint. Use `XRAY_ANDROID_PACKAGER=sdk`
+with `build-apk-dual.sh` for the same option.
+The release command downloads missing dependencies by default. Use `--jobs 4` to limit
 parallel builds of vcpkg packages, Slang and the engine. A GitHub source
 ZIP lacks submodules. Use a Git clone for automatic setup.
+After the first successful build, repeat the same command with `--offline`
+to reuse the SDK, native dependencies, renderer sources and, when applicable, the Gradle cache.
 
 For a debug launcher use `XRAY_ANDROID_ARM64_ONLY=ON ./android/build-apk-dual.sh` in Bash.
 

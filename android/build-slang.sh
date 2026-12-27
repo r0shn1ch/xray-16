@@ -22,14 +22,8 @@ if [ -f "$install_root/lib/cmake/slang/slangConfig.cmake" ] &&
     exit 0
 fi
 
-sdk_environment=$("${XRAY_PYTHON:-python3}" "$script_dir/sdk-environment.py" --native-only)
+sdk_environment=$(XRAY_ANDROID_ABI="$android_abi" "${XRAY_PYTHON:-python3}" "$script_dir/sdk-environment.py" --native-only)
 eval "$sdk_environment"
-
-if [ ! -f "$source_dir/CMakePresets.json" ]; then
-    mkdir -p "$(dirname -- "$source_dir")"
-    git -c maintenance.auto=false clone --depth 1 --branch "$version" --recurse-submodules --shallow-submodules --jobs "$jobs" \
-        https://github.com/shader-slang/slang.git "$source_dir" >&2
-fi
 
 set --
 case "$(uname -s)" in
@@ -54,6 +48,42 @@ case "$(uname -s)" in
         ;;
     *) generator_suffix= ;;
 esac
+manage_submodules=true
+export GIT_HTTP_LOW_SPEED_LIMIT=${GIT_HTTP_LOW_SPEED_LIMIT:-1}
+export GIT_HTTP_LOW_SPEED_TIME=${GIT_HTTP_LOW_SPEED_TIME:-90}
+if [ ! -f "$source_dir/CMakePresets.json" ]; then
+    (
+        mkdir -p "$source_dir"
+        cd "$source_dir"
+        url=https://github.com/shader-slang/slang.git
+        if [ -z "$(ls -A)" ]; then
+            git init -q
+            git remote add origin "$url"
+        elif [ ! -d .git ] || [ "$(git config remote.origin.url)" != "$url" ] || git rev-parse --verify -q HEAD; then
+            echo "Incomplete Slang sources in $source_dir"
+            exit 2
+        fi
+        set --
+        if git clone -h 2>&1 | grep -Eq -- '--(\[no-\])?sparse[[:space:]]'; then
+            git sparse-checkout init --cone
+            git sparse-checkout set LICENSES cmake docs/user-guide examples external extras include prelude source tools
+            set -- --filter=blob:none
+        fi
+        git -c maintenance.auto=false fetch --depth 1 "$@" origin "refs/tags/$version:refs/tags/$version"
+        if [ "$(git rev-parse "$version^{commit}")" != "4f66408b3dee5a1d7e6200326b48eb4603b306e7" ]; then
+            echo "Unexpected Slang revision for $version"
+            exit 2
+        fi
+        git -c maintenance.auto=false checkout --detach "$version^{commit}"
+    ) >&2
+elif [ -n "${XRAY_SLANG_SOURCE_DIR:-}" ]; then
+    manage_submodules=false
+fi
+if [ "$manage_submodules" = true ] && [ -e "$source_dir/.git" ]; then
+    git -c maintenance.auto=false -C "$source_dir" submodule update --init --depth 1 --jobs "$jobs" -- \
+        external/cmark external/fast_float external/lua external/lz4 external/miniz \
+        external/spirv-headers external/unordered_dense external/vulkan >&2
+fi
 if [ -e "$source_dir/.git" ] && ! git -C "$source_dir" diff --quiet HEAD --; then
     echo "Slang source has tracked changes: $source_dir" >&2
     exit 2
@@ -63,6 +93,9 @@ if [ ! -x "$generator" ]; then
     (
         cd "$source_dir"
         cmake --preset generators -DSLANG_ENABLE_DXIL=OFF \
+            -DSLANG_ENABLE_GFX=OFF -DSLANG_ENABLE_EXAMPLES=OFF -DSLANG_ENABLE_SLANG_GLSLANG=OFF \
+            -DSLANG_ENABLE_SLANGI=OFF -DSLANG_ENABLE_SLANGD=OFF -DSLANG_ENABLE_REPLAYER=OFF \
+            "-DCMAKE_CXX_FLAGS_RELEASE=-O1 -DNDEBUG" -DSLANG_ENABLE_RELEASE_DEBUG_INFO=OFF \
             -DSLANG_WEBGPU_DAWN_BINARY_URL= -DSLANG_SLANG_TINT_BINARY_URL= \
             -DSLANG_INSTALL_USER_SKILLS=OFF \
             "-DCMAKE_PROJECT_slang_INCLUDE=$repo_dir/cmake/SlangHost.cmake" "$@" >&2
@@ -92,6 +125,9 @@ if [ ! -f "$binary_dir/Release/lib/libslang-compiler.so" ]; then
         cd "$source_dir"
         cmake --preset "$slang_preset" -B "$binary_dir" "-DANDROID_ABI=$android_abi" -DANDROID_PLATFORM=android-24 "-DCMAKE_PROJECT_INCLUDE=$script_dir/SlangAndroid.cmake" \
             "-DSLANG_GENERATORS_PATH=$source_dir/generators/bin" \
+            -DSLANG_ENABLE_RELEASE_DEBUG_INFO=OFF \
+            -DSLANG_ENABLE_SLANG_GLSLANG=OFF \
+            -DSLANG_WEBGPU_DAWN_BINARY_URL= -DSLANG_SLANG_TINT_BINARY_URL= \
             -DSLANG_ENABLE_SLANGC=OFF \
             -DSLANG_ENABLE_SLANGD=OFF \
             -DSLANG_ENABLE_SLANGI=OFF \

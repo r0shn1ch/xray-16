@@ -10,6 +10,11 @@ ndk_dir=$ANDROID_NDK_HOME
 sdk_dir=$ANDROID_SDK_ROOT
 deps_prefix=${ANDROID_DEPS_PREFIX_ARMV7:-}
 deps_prefix64=${ANDROID_DEPS_PREFIX_ARM64:-}
+packager=${XRAY_ANDROID_PACKAGER:-gradle}
+case "$packager" in
+    gradle|sdk) ;;
+    *) echo "XRAY_ANDROID_PACKAGER must be gradle or sdk" >&2; exit 2 ;;
+esac
 gradle_bin=${GRADLE_BIN:-}
 android_lto=${XRAY_ANDROID_ENABLE_LTO:-OFF}
 case "${XRAY_ANDROID_ABI_FILTER:-}:${XRAY_ANDROID_ARMV7_ONLY:-OFF}:${XRAY_ANDROID_ARM64_ONLY:-OFF}" in
@@ -154,6 +159,16 @@ for abi in $abis; do
                 "$script_dir/build-android-native.sh" "-DXRAY_ENABLE_LTO=$android_lto" "$@" "-DCMAKE_BUILD_TYPE=$native_config"
         )
     fi
+    if [ "$apk_arch" = universal ] && [ "$abi" = arm64-v8a ]; then
+        # The second ABI can reuse the downloads. CMake stages SDKs before applying 32-bit fixes.
+        for library in xray_bcdec xray_meshoptimizer xray_nvrhi xray_fsr3_android; do
+            source_dir="$native_dir/_deps/$library-src"
+            [ -d "$source_dir" ] || continue
+            key=FETCHCONTENT_SOURCE_DIR_$(printf '%s' "$library" | tr '[:lower:]' '[:upper:]')
+            case " $* " in *" -D$key="*|*" -D$key:"*) continue ;; esac
+            set -- "$@" "-D$key=$source_dir"
+        done
+    fi
     for archive in src/Layers/xrRenderVK/xrRenderVK.a src/xrScriptEngine/xrScriptEngine.a; do
         if [ ! -f "$native_dir/$archive" ] || [ "$binary" -ot "$native_dir/$archive" ]; then
             echo "native APK library is older than its dependency $native_dir/$archive: $binary" >&2
@@ -170,7 +185,10 @@ for abi in $abis; do
 done
 
 (
-    set -- --prepare-project --project "$project_dir" --sdl-source "$sdl_dir"
+    set -- --project "$project_dir" --sdl-source "$sdl_dir"
+    if [ "$packager" = gradle ]; then
+        set -- --prepare-project "$@"
+    fi
     for abi in $abis; do
         select_abi "$abi"
         set -- "$@" --version-header "$prefix/include/SDL2/SDL_version.h" --native-library "$dest/libmain.so"
@@ -193,11 +211,20 @@ remove_path "$asset_root"
 mkdir -p "$asset_root/gamedata"
 cp "$repo_dir/src/xr_3da/splash_oxr.bmp" "$asset_root/logo.bmp"
 cp "$repo_dir/res/fsgame.ltx" "$asset_root/fsgame.ltx"
+for abi in $abis; do
+    case "$abi" in
+        arm64-v8a|x86_64)
+            select_abi "$abi"
+            cp "$native_dir/BetterFSR3-MIT.txt" "$asset_root/"
+            ;;
+    esac
+done
 cp -R "$repo_dir/res/gamedata/." "$asset_root/gamedata/"
 # Compiler scratch files and an accidentally nested output directory are not
 # engine assets, including after an interrupted local shader build.
 find "$asset_root/gamedata/shaders/vk" -maxdepth 1 -type f -name 'tmp????????.spv' -delete
 remove_path "$asset_root/gamedata/shaders/vk/vk"
+remove_path "$asset_root/gamedata/shaders/compile.py"
 "${XRAY_PYTHON:-python3}" "$repo_dir/tools/check_vulkan_shader_assets.py" \
     --shader-root "$asset_root/gamedata/shaders" \
     --manifest "$repo_dir/res/gamedata/shaders/vk/opaque-variants.json" \
@@ -232,27 +259,36 @@ for abi in $abis; do
     fi
 done
 
-chmod +x "$project_dir/gradlew"
-(
-    cd "$project_dir"
-    set --
-    if [ "${XRAY_ANDROID_GRADLE_OFFLINE:-OFF}" = "ON" ]; then
-        set -- --offline
-    fi
-    if [ "$gradle_variant" = release ] && [ "$skip_vital_lint" = ON ]; then
-        set -- "$@" -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease
-    fi
-    if [ -n "$gradle_bin" ]; then
-        "$gradle_bin" "$@" --build-cache "assemble$gradle_task_variant"
-    else
-        ./gradlew "$@" --build-cache "assemble$gradle_task_variant"
-    fi
-)
-
-if [ "$gradle_variant" = release ]; then
-    apk="$project_dir/app/build/outputs/apk/release/app-release-unsigned.apk"
+if [ "$packager" = sdk ]; then
+    apk="$project_dir/app-sdk-unsigned.apk"
+    "${XRAY_PYTHON:-python3}" "$script_dir/apk/package-sdk.py" --project "$project_dir" --output "$apk" \
+        --variant "$gradle_variant" --sdk "$sdk_dir" --tools "$XRAY_ANDROID_BUILD_TOOLS" --java "$JAVA_HOME"
 else
-    apk="$project_dir/app/build/outputs/apk/debug/app-debug.apk"
+    chmod +x "$project_dir/gradlew"
+    (
+        cd "$project_dir"
+        set -- --no-daemon --warning-mode all
+        if [ -n "${CMAKE_BUILD_PARALLEL_LEVEL:-}" ]; then
+            set -- "$@" --max-workers "$CMAKE_BUILD_PARALLEL_LEVEL"
+        fi
+        if [ "${XRAY_ANDROID_GRADLE_OFFLINE:-OFF}" = "ON" ]; then
+            set -- "$@" --offline
+        fi
+        if [ "$gradle_variant" = release ] && [ "$skip_vital_lint" = ON ]; then
+            set -- "$@" -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease
+        fi
+        if [ -n "$gradle_bin" ]; then
+            "$gradle_bin" "$@" --build-cache "assemble$gradle_task_variant"
+        else
+            ./gradlew "$@" --build-cache "assemble$gradle_task_variant"
+        fi
+    )
+
+    if [ "$gradle_variant" = release ]; then
+        apk="$project_dir/app/build/outputs/apk/release/app-release-unsigned.apk"
+    else
+        apk="$project_dir/app/build/outputs/apk/debug/app-debug.apk"
+    fi
 fi
 "${XRAY_PYTHON:-python3}" "$repo_dir/tools/check_vulkan_shader_assets.py" \
     --shader-root "$asset_root/gamedata/shaders" \
@@ -277,7 +313,7 @@ fi
 output_apk="$repo_dir/build/openxray-$apk_arch-launcher-v$port_version-$suffix.apk"
 
 # Align uncompressed native libraries to 16 KiB before signing.
-build_tools_dir=$(find "$sdk_dir/build-tools" -mindepth 1 -maxdepth 1 -type d -print | sort -V | tail -1)
+build_tools_dir=$XRAY_ANDROID_BUILD_TOOLS
 zipalign_bin="$build_tools_dir/zipalign$ndk_exe_suffix"
 aapt_bin="$build_tools_dir/aapt$ndk_exe_suffix"
 apksigner_jar="$build_tools_dir/lib/apksigner.jar"
@@ -288,7 +324,7 @@ fi
 
 apk_badging=$("$aapt_bin" dump badging "$apk")
 if ! printf '%s\n' "$apk_badging" | grep -Fq "versionCode='$port_version_code' versionName='$port_version'"; then
-    echo "Gradle produced an APK with a stale launcher version (expected $port_version / $port_version_code)" >&2
+    echo "APK has a stale launcher version (expected $port_version / $port_version_code)" >&2
     exit 1
 fi
 "${XRAY_PYTHON:-python3}" - "$apk" "$asset_root" "$project_dir/app/src/main/jniLibs" $abis <<'PY'
@@ -303,27 +339,27 @@ with ZipFile(apk) as archive:
     entries = archive.namelist()
     duplicates = sorted(name for name, count in Counter(entries).items() if count > 1)
     if duplicates:
-        sys.exit("Gradle produced duplicate APK entries:\n" + "\n".join(duplicates))
+        sys.exit("Duplicate APK entries:\n" + "\n".join(duplicates))
     if any(name.startswith("assets/gamedata/gamedata/") for name in entries):
-        sys.exit("Gradle packaged a duplicate nested gamedata tree")
+        sys.exit("APK contains a duplicate nested gamedata tree")
     packaged_abis = {name.split("/")[1] for name in entries if name.startswith("lib/") and name.count("/") >= 2}
     if packaged_abis != expected_abis:
-        sys.exit("Gradle produced unexpected APK ABIs: " + ", ".join(sorted(packaged_abis)))
+        sys.exit("Unexpected APK ABIs: " + ", ".join(sorted(packaged_abis)))
 
     fingerprint = "gamedata/openxray-bundle.sha256"
     if "assets/" + fingerprint not in entries or archive.read("assets/" + fingerprint) != (assets / fingerprint).read_bytes():
-        sys.exit("Gradle packaged stale engine gamedata fingerprint")
+        sys.exit("APK contains stale engine gamedata fingerprint")
     for abi in sorted(expected_abis):
         for staged in sorted((native_libs / abi).glob("*.so")):
             name = f"lib/{abi}/{staged.name}"
             if name not in entries:
-                sys.exit(f"Gradle omitted {abi}/{staged.name}")
+                sys.exit(f"APK omits {abi}/{staged.name}")
             with archive.open(name) as packed, staged.open("rb") as source:
                 for block in iter(lambda: packed.read(1024 * 1024), b""):
                     if block != source.read(len(block)):
-                        sys.exit(f"Gradle packaged a stale {abi}/{staged.name}")
+                        sys.exit(f"APK contains a stale {abi}/{staged.name}")
                 if source.read(1):
-                    sys.exit(f"Gradle packaged a truncated {abi}/{staged.name}")
+                    sys.exit(f"APK contains a truncated {abi}/{staged.name}")
 PY
 
 if [ -n "${ANDROID_DEBUG_KEYSTORE:-}" ]; then
@@ -336,6 +372,8 @@ else
     echo "Set ANDROID_DEBUG_KEYSTORE when HOME and ANDROID_USER_HOME are unavailable" >&2
     exit 2
 fi
+export ANDROID_DEBUG_KEYSTORE_PASS="${ANDROID_DEBUG_KEYSTORE_PASS:-android}"
+export ANDROID_DEBUG_KEY_PASS="${ANDROID_DEBUG_KEY_PASS:-android}"
 if [ ! -f "$debug_keystore" ]; then
     if [ -n "${ANDROID_DEBUG_KEYSTORE:-}" ]; then
         echo "Android signing keystore does not exist: $debug_keystore" >&2
@@ -343,8 +381,8 @@ if [ ! -f "$debug_keystore" ]; then
     fi
     mkdir -p "$(dirname "$debug_keystore")"
     "$JAVA_HOME/bin/keytool$ndk_exe_suffix" -genkeypair -keystore "$debug_keystore" -storetype JKS \
-        -storepass "${ANDROID_DEBUG_KEYSTORE_PASS:-android}" \
-        -keypass "${ANDROID_DEBUG_KEY_PASS:-android}" \
+        -storepass:env ANDROID_DEBUG_KEYSTORE_PASS \
+        -keypass:env ANDROID_DEBUG_KEY_PASS \
         -alias "${ANDROID_DEBUG_KEY_ALIAS:-androiddebugkey}" \
         -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
 fi
@@ -353,12 +391,13 @@ aligned_apk="$project_dir/app-16k-aligned.apk"
 "$zipalign_bin" -f -P 16 4 "$apk" "$aligned_apk"
 "$JAVA_HOME/bin/java$ndk_exe_suffix" -jar "$apksigner_jar" sign \
     --ks "$debug_keystore" \
-    --ks-pass "pass:${ANDROID_DEBUG_KEYSTORE_PASS:-android}" \
-    --key-pass "pass:${ANDROID_DEBUG_KEY_PASS:-android}" \
+    --ks-pass env:ANDROID_DEBUG_KEYSTORE_PASS \
+    --key-pass env:ANDROID_DEBUG_KEY_PASS \
     --ks-key-alias "${ANDROID_DEBUG_KEY_ALIAS:-androiddebugkey}" \
     --v4-signing-enabled false \
     --out "$output_apk" \
     "$aligned_apk"
+unset ANDROID_DEBUG_KEYSTORE_PASS ANDROID_DEBUG_KEY_PASS
 unlink "$aligned_apk"
 "$zipalign_bin" -c -P 16 4 "$output_apk"
 "$JAVA_HOME/bin/java$ndk_exe_suffix" -jar "$apksigner_jar" verify "$output_apk"

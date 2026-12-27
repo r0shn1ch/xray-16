@@ -1,6 +1,21 @@
+include_guard(GLOBAL)
+
+function(xray_slang_core_module)
+    if(TARGET generate_core_module)
+        # Slang embeds its working directory in the built-in module's dependency list.
+        get_target_property(module_dir generate_core_module SOURCE_DIR)
+        cmake_path(GET CMAKE_BINARY_DIR ROOT_PATH root)
+        set_property(DIRECTORY "${module_dir}" PROPERTY RULE_LAUNCH_CUSTOM
+            "\"${CMAKE_COMMAND}\" -E chdir \"${root}\"")
+    endif()
+endfunction()
+
+if(ANDROID)
+    cmake_language(DEFER CALL xray_slang_core_module)
+endif()
+
 # Android before API 28 has no posix_spawn. The embedded SPIR-V compiler
 # never needs external processes. Keep other host and target builds intact.
-include_guard(GLOBAL)
 function(xray_slang_android_process)
     get_target_property(sources core SOURCES)
     get_target_property(root core SOURCE_DIR)
@@ -15,6 +30,7 @@ function(xray_slang_android_process)
             endif()
             string(SUBSTRING "${code}" 0 ${begin} prefix)
             string(SUBSTRING "${code}" ${end} -1 suffix)
+            string(APPEND prefix "    SLANG_UNUSED(commandLine);\n    SLANG_UNUSED(flags);\n    SLANG_UNUSED(outProcess);\n")
             string(REPLACE "return whatFailed || spawnResult ? SLANG_FAIL : SLANG_OK;" "return SLANG_FAIL;" suffix "${suffix}")
             set(output "${CMAKE_BINARY_DIR}/slang-android-process.cpp")
             file(CONFIGURE OUTPUT "${output}" CONTENT "@prefix@@suffix@" @ONLY)

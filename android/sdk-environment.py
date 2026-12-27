@@ -70,6 +70,26 @@ def links_win32(compiler):
         return result.returncode == 0 and (Path(work) / "probe.exe").is_file()
 
 
+def installed_windows_clang():
+    installer = os.environ.get("ProgramFiles(x86)") or os.environ.get("ProgramFiles")
+    if not installer:
+        return
+    vswhere = Path(installer) / "Microsoft Visual Studio/Installer/vswhere.exe"
+    if not vswhere.is_file():
+        return
+    try:
+        paths = subprocess.check_output(
+            [vswhere, "-products", "*", "-utf8", "-find", "VC/Tools/Llvm/x64/bin/clang.exe"],
+            encoding="utf-8-sig", timeout=10)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return
+    for name in paths.splitlines():
+        compiler = Path(name)
+        if compiler.is_file() and all(compiler.with_name(tool).is_file()
+                                      for tool in ("llvm-rc.exe", "llvm-mt.exe", "lld-link.exe")):
+            yield compiler
+
+
 def win32_host_compiler():
     # LuaJIT runs minilua and buildvm on the host with target-sized pointers.
     override = os.environ.get("LUAJIT_HOST_C_COMPILER") or os.environ.get("XRAY_WIN32_HOST_CC")
@@ -83,13 +103,17 @@ def win32_host_compiler():
         if links_win32(compiler):
             return Path(compiler).absolute()
 
+    for compiler in installed_windows_clang():
+        if links_win32(compiler):
+            return compiler
+
     version = "20261215"
     package = f"llvm-mingw-{version}-ucrt-x86_64"
     tool = Path(package) / "bin/i686-w64-mingw32-clang.exe"
     if links_win32(BUILD / tool):
         return BUILD / tool
     if INSTALLED_ONLY:
-        raise RuntimeError("Install a 32-bit MinGW compiler or set LUAJIT_HOST_C_COMPILER")
+        raise RuntimeError("Install a compiler with 32-bit Windows support or set LUAJIT_HOST_C_COMPILER")
     BUILD.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=BUILD) as work:
         archive = Path(work) / f"{package}.zip"
@@ -216,6 +240,8 @@ def android_environment(native_only):
     if missing and INSTALLED_ONLY:
         raise RuntimeError(f"Missing Android SDK packages in {root}: " + ", ".join(missing))
     environment = {"ANDROID_HOME": root, "ANDROID_SDK_ROOT": root, "ANDROID_NDK_HOME": ndk}
+    if not native_only:
+        environment["XRAY_ANDROID_BUILD_TOOLS"] = root / "build-tools" / BUILD_TOOLS
     if windows:
         if native_only:
             if os.environ.get("XRAY_ANDROID_ABI", "armeabi-v7a") in ("armeabi-v7a", "x86"):

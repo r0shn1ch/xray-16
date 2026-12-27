@@ -112,7 +112,11 @@ if [ -z "$luajit_host_compiler" ] && { [ "$android_abi" = arm64-v8a ] || [ "$and
 elif [ -z "$luajit_host_compiler" ]; then
     case "$(uname -s)" in
         Linux*)
-            luajit_host_compiler="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/bin/i686-linux-android26-clang"
+            if printf 'int main(void){return 0;}\n' | cc -m32 -static -x c - -o /dev/null 2>/dev/null; then
+                luajit_host_compiler=$(command -v cc)
+            else
+                luajit_host_compiler="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64/bin/i686-linux-android26-clang"
+            fi
             ;;
     esac
 fi
@@ -122,6 +126,10 @@ if [ -z "$luajit_host_prefix" ] && { [ "$android_abi" = armeabi-v7a ] || [ "$and
     luajit_host_prefix=${XRAY_QEMU_I386_STATIC:-}
     if [ -z "$luajit_host_prefix" ]; then
         luajit_host_prefix=$(command -v qemu-i386-static || command -v qemu-i386 || true)
+    fi
+    # 32-bit Bionic rejects PIDs above 65535. Isolate just the two host tools.
+    if [ -z "$luajit_host_prefix" ] && unshare -Urpf -- true 2>/dev/null; then
+        luajit_host_prefix="unshare;-Urpf;--"
     fi
 fi
 luajit_host_extra_ldflags=${LUAJIT_HOST_EXTRA_LDFLAGS:-}
@@ -135,7 +143,7 @@ fi
 if [ -n "$luajit_host_extra_ldflags" ]; then
     set -- "$@" "-DLUAJIT_HOST_EXTRA_LDFLAGS=$luajit_host_extra_ldflags"
 fi
-set -- "$@" "-DLUAJIT_HOST_EXECUTABLE_PREFIX=$luajit_host_prefix"
+set -- "$@" "-DLUAJIT_HOST_EXECUTABLE_PREFIX:STRING=$luajit_host_prefix"
 # Reset opt-in Vulkan diagnostics in reused build directories. Explicit CMake
 # arguments below can enable the diagnostics for an individual build.
 cmake -S "$repo_dir" -B "$build_dir" -G "${CMAKE_GENERATOR:-Ninja}" \
@@ -174,4 +182,9 @@ if [ "${CMAKE_GENERATOR:-Ninja}" = Ninja ]; then
     # Evaluate CMake's glob check for real. A Ninja dry run assumes the check
     # changed its output and can report pending work even when nothing changed.
     cmake --build "$build_dir" --target xr_3da
+    # On Windows exFAT the verification build itself can relink an archive
+    # and record its previous mtime. Keep the next invocation incremental.
+    case "$(uname -s)" in
+        MINGW*|MSYS*|CYGWIN*) "$ninja_program" -C "$build_dir" -t restat ;;
+    esac
 fi

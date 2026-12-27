@@ -9,7 +9,7 @@ if (portVersion.size() != 2 || !(portVersion[0] ==~ /\d+\.\d+\.\d+/) || !(portVe
 }
 
 android {
-    namespace 'org.openxray.app'
+    namespace = 'org.openxray.app'
     compileSdk 37
     buildToolsVersion '37.0.0'
 
@@ -27,7 +27,7 @@ android {
     }
 
     buildFeatures {
-        buildConfig true
+        buildConfig = true
     }
 
     buildTypes {
