@@ -416,7 +416,7 @@ void VulkanGameDevice::record_level_visuals(const FrameRecordingContext& frame, 
                 static_cast<size_t>(buffer.size() / sizeof(VkDrawIndexedIndirectCommand)) };
     }
     DeferredPass::LevelBindlessFrame bindless{};
-    if (indirect.handle && !owner.m_level_bindless_failed)
+    if (indirect.handle && !owner.m_level_bindless_failed && owner.supports_level_bindless())
     {
         xr_string error;
         if (!owner.prepare_level_bindless(slot, bindless, error))

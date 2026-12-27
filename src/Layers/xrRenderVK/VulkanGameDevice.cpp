@@ -1045,11 +1045,16 @@ failed:
     return false;
 }
 
-void VulkanGameDevice::prepare_level_pipelines()
+bool VulkanGameDevice::supports_level_bindless() const
 {
     const auto& physical = m_window.physical();
-    if (!m_scene_visibility || !m_window.bindless_textures_enabled() || !physical.features.multiDrawIndirect ||
-        physical.properties.limits.maxDrawIndirectCount <= 1)
+    return supports_level_batch(physical.properties.limits, physical.features, m_window.bindless_textures_enabled(),
+        sizeof(DeferredPass::LevelBindlessMaterial) * level_bindless_records);
+}
+
+void VulkanGameDevice::prepare_level_pipelines()
+{
+    if (!m_scene_visibility || !supports_level_bindless())
         return;
 
     // Level loading owns an idle device. Compile the registered materials here
@@ -1066,12 +1071,11 @@ bool VulkanGameDevice::prepare_level_bindless(uint32_t slot, DeferredPass::Level
     const auto device = m_window.device();
     const auto get = m_window.device_proc();
     const auto& physical = m_window.physical();
-    constexpr uint32_t max_records = 8192;
+    constexpr uint32_t max_records = level_bindless_records;
     constexpr VkDeviceSize record_bytes = sizeof(DeferredPass::LevelBindlessMaterial) * max_records;
-    if (slot >= m_level_bindless_storage.size() ||
-        !supports_level_batch(physical.properties.limits, physical.features, m_window.bindless_textures_enabled(), record_bytes))
+    if (slot >= m_level_bindless_storage.size())
     {
-        error = "device cannot record level bindless draws";
+        error = "level bindless frame slot out of range";
         return false;
     }
 

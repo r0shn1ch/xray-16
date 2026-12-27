@@ -599,6 +599,8 @@ private:
     uint32_t m_level_bindless_page_limit{};
     uint32_t m_level_bindless_image_capacity{}, m_level_bindless_sampler_capacity{};
     bool m_level_bindless_failed{};
+    static constexpr uint32_t level_bindless_records = 8192;
+    bool supports_level_bindless() const;
     bool prepare_level_bindless(uint32_t slot, DeferredPass::LevelBindlessFrame& frame, xr_string& error, uint32_t page = 0, bool loading = false);
     void release_level_bindless();
     ForwardLightUniform m_forward_lighting{};
