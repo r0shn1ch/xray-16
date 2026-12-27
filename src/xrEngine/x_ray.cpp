@@ -390,6 +390,9 @@ void android_native_crash_handler(int signal, siginfo_t* info, void* raw_context
         argument_registers[1] = registers[REG_RSI];
         argument_registers[2] = registers[REG_RDX];
         argument_registers[3] = registers[REG_RCX];
+#elif defined(__i386__)
+        program_counter = context->uc_mcontext.gregs[REG_EIP];
+        stack_pointer = context->uc_mcontext.gregs[REG_ESP];
 #endif
     }
 
@@ -1284,6 +1287,10 @@ int CApplication::Run()
     }
 
     HideSplash();
+#if defined(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE) && !defined(XR_PLATFORM_ANDROID)
+    // Let SDL_WINDOWEVENT_CLOSE disconnect the level before KERNEL:quit ends the loop.
+    SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
+#endif
     Device.Run();
 
     while (!SDL_QuitRequested()) // SDL_PumpEvents is here

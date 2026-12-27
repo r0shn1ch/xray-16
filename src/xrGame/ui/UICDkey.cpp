@@ -263,6 +263,8 @@ void GetPlayerName_FromRegistry(char* name, u32 const name_size)
                 *pos = 0;
         }
     }
+    if (!name[0] && name_size >= sizeof("Player"))
+        xr_strcpy(name, name_size, "Player");
 #else
 #   error Select or add implementation for your platform
 #endif

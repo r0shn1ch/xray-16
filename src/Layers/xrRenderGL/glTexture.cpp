@@ -6,6 +6,7 @@
 #include "../xrRender/TextureLod.h"
 
 #include <gli/gli.hpp>
+#include <cstring>
 #include "glTextureView.h"
 
 #if defined(XR_PLATFORM_ANDROID)
@@ -527,7 +528,19 @@ GLuint CRender::texture_load(LPCSTR fRName, u32& ret_msize, GLenum& ret_desc,
         static_cast<unsigned>(reinterpret_cast<uintptr_t>(S->pointer()) & 3u), img_size, fn);
     android_set_load_context(androidTextureContext);
 #endif
-    gli::texture texture = gli::load((char*)S->pointer(), img_size);
+    gli::texture texture;
+    // Archive entries may start at an address unsuitable for GLI's DDS header.
+    const auto* ddsBytes = static_cast<const char*>(S->pointer());
+    if (reinterpret_cast<uintptr_t>(ddsBytes) % alignof(u32) != 0)
+    {
+        xr_vector<u32> alignedDds((img_size + sizeof(u32) - 1) / sizeof(u32));
+        std::memcpy(alignedDds.data(), ddsBytes, img_size);
+        texture = gli::load(reinterpret_cast<const char*>(alignedDds.data()), img_size);
+    }
+    else
+    {
+        texture = gli::load(ddsBytes, img_size);
+    }
     R_ASSERT2(!texture.empty(), fn);
 #if defined(XR_PLATFORM_ANDROID)
     xr_sprintf(androidTextureContext, sizeof(androidTextureContext),
@@ -537,18 +550,16 @@ GLuint CRender::texture_load(LPCSTR fRName, u32& ret_msize, GLenum& ret_desc,
 
     xr_strlwr(fn);
     const u32 sourceMipCount = static_cast<u32>(texture.levels());
-    const auto sourceExtent = texture.extent();
     const bool cubeTexture = is_target_cube(texture.target());
     const int configuredLod = cubeTexture ? 0 :
         xray::render::GetTextureMipSkip(psTextureLOD, fn, pSettings->r_section("reduce_lod_texture_list").Data);
     int appliedLod = configuredLod;
+#if defined(XR_PLATFORM_ANDROID)
+    const auto sourceExtent = texture.extent();
     bool softwareDecode = false;
     u32 decodeDownscale = 0;
-#if defined(XR_PLATFORM_ANDROID)
     GLenum compressedInternal = 0;
-#endif
 
-#if defined(XR_PLATFORM_ANDROID)
     // GLES 3.0 does not require desktop S3TC/BC texture formats.  CoP ships
     // many DDS files in DXT form.  Preserve hardware-supported compressed
     // formats (Adreno normally exposes S3TC) to avoid multiplying level
@@ -615,8 +626,6 @@ GLuint CRender::texture_load(LPCSTR fRName, u32& ret_msize, GLenum& ret_desc,
         }
     }
 #endif
-
-    const u32 mip_cnt = static_cast<u32>(texture.levels());
 
 #if defined(XR_PLATFORM_ANDROID) || defined(XR_PLATFORM_WEB)
     gli::gl GL(gli::gl::PROFILE_ES30);

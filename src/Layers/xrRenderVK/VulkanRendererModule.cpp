@@ -1561,7 +1561,8 @@ RendererModule* GetRendererModule()
     // The engine explicitly calls ClearEnv during renderer shutdown; keep the
     // module alive until process exit instead of running its destructor after
     // xrCore's static teardown and logging through an invalid lock.
-    static auto* module = xr_new<VulkanRendererModule>();
+    alignas(VulkanRendererModule) static unsigned char storage[sizeof(VulkanRendererModule)];
+    static auto* module = ::new (storage) VulkanRendererModule();
     return module;
 }
 } // namespace xray::render::vulkan

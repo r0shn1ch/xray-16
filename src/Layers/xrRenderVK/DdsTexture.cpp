@@ -523,8 +523,18 @@ try
         return false;
     }
 
-    const auto* characters = reinterpret_cast<const char*>(bytes);
-    gli::texture loaded = gli::load_dds(characters, size);
+    gli::texture loaded;
+    // GLI reads the DDS header as a struct, but archive entries can start at any byte.
+    if (reinterpret_cast<std::uintptr_t>(bytes) % alignof(uint32_t) != 0)
+    {
+        xr_vector<uint32_t> aligned((size + sizeof(uint32_t) - 1) / sizeof(uint32_t));
+        std::memcpy(aligned.data(), bytes, size);
+        loaded = gli::load_dds(reinterpret_cast<const char*>(aligned.data()), size);
+    }
+    else
+    {
+        loaded = gli::load_dds(reinterpret_cast<const char*>(bytes), size);
+    }
     const gli::target expected_target = volume ? gli::TARGET_3D :
         cube                                   ? (array_size > 1 ? gli::TARGET_CUBE_ARRAY : gli::TARGET_CUBE) :
         array_size > 1                         ? gli::TARGET_2D_ARRAY :

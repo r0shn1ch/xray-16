@@ -36,6 +36,20 @@ SVS::SVS() : sh(0)
 #endif
 {}
 
+#if defined(USE_OGL)
+static void delete_gl_shader(GLuint shader)
+{
+#if defined(XR_PLATFORM_ANDROID)
+    if (!shader)
+        return;
+#endif
+    if (GLAD_GL_ARB_separate_shader_objects)
+        CHK_GL(glDeleteProgram(shader));
+    else
+        CHK_GL(glDeleteShader(shader));
+}
+#endif
+
 SVS::~SVS()
 {
     RImplementation.Resources->_DeleteVS(this);
@@ -49,10 +63,7 @@ SVS::~SVS()
 #if defined(USE_DX11)
     _RELEASE(sh);
 #elif defined(USE_OGL)
-    if (GLAD_GL_ARB_separate_shader_objects)
-        CHK_GL(glDeleteProgram(sh));
-    else
-        CHK_GL(glDeleteShader(sh));
+    delete_gl_shader(sh);
 #else
 #   error No graphics API selected or enabled!
 #endif
@@ -65,10 +76,7 @@ SPS::~SPS()
 #if defined(USE_DX11)
     _RELEASE(sh);
 #elif defined(USE_OGL)
-    if (GLAD_GL_ARB_separate_shader_objects)
-        CHK_GL(glDeleteProgram(sh));
-    else
-        CHK_GL(glDeleteShader(sh));
+    delete_gl_shader(sh);
 #else
 #   error No graphics API selected or enabled!
 #endif
@@ -83,10 +91,7 @@ SGS::~SGS()
 #   if defined(USE_DX11)
     _RELEASE(sh);
 #   elif defined(USE_OGL)
-    if (GLAD_GL_ARB_separate_shader_objects)
-        CHK_GL(glDeleteProgram(sh));
-    else
-        CHK_GL(glDeleteShader(sh));
+    delete_gl_shader(sh);
 #   else
 #       error No graphics API selected or enabled!
 #   endif
@@ -99,10 +104,7 @@ SHS::~SHS()
 #   if defined(USE_DX11)
     _RELEASE(sh);
 #   elif defined(USE_OGL)
-    if (GLAD_GL_ARB_separate_shader_objects)
-        CHK_GL(glDeleteProgram(sh));
-    else
-        CHK_GL(glDeleteShader(sh));
+    delete_gl_shader(sh);
 #   else
 #       error No graphics API selected or enabled!
 #   endif
@@ -115,10 +117,7 @@ SDS::~SDS()
 #   if defined(USE_DX11)
     _RELEASE(sh);
 #   elif defined(USE_OGL)
-    if (GLAD_GL_ARB_separate_shader_objects)
-        CHK_GL(glDeleteProgram(sh));
-    else
-        CHK_GL(glDeleteShader(sh));
+    delete_gl_shader(sh);
 #   endif
 
     RImplementation.Resources->_DeleteDS(this);
@@ -129,10 +128,7 @@ SCS::~SCS()
 #    if defined(USE_DX11)
     _RELEASE(sh);
 #    elif defined(USE_OGL)
-    if (GLAD_GL_ARB_separate_shader_objects)
-        CHK_GL(glDeleteProgram(sh));
-    else
-        CHK_GL(glDeleteShader(sh));
+    delete_gl_shader(sh);
 #   else
 #       error No graphics API selected or enabled!
 #   endif

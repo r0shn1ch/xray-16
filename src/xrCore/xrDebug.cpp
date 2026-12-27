@@ -25,7 +25,9 @@
 #   include "Debug/dxerr.h"
 #endif
 
-#if defined(XR_PLATFORM_LINUX) || defined(XR_PLATFORM_APPLE) || defined(XR_PLATFORM_BSD)
+#if defined(XR_PLATFORM_LINUX)
+#   include <cstdio>
+#elif defined(XR_PLATFORM_APPLE) || defined(XR_PLATFORM_BSD)
 #   if __has_include(<sys/ptrace.h>)
 #       include <sys/ptrace.h>
 #       define PTRACE_AVAILABLE
@@ -502,6 +504,17 @@ bool xrDebug::DebuggerIsPresent()
 {
 #ifdef XR_PLATFORM_WINDOWS
     return IsDebuggerPresent();
+#elif defined(XR_PLATFORM_LINUX)
+    int tracer = 0;
+    if (auto* status = std::fopen("/proc/self/status", "r"))
+    {
+        char line[128];
+        while (std::fgets(line, sizeof(line), status))
+            if (std::sscanf(line, "TracerPid: %d", &tracer) == 1)
+                break;
+        std::fclose(status);
+    }
+    return tracer != 0;
 #elif defined(PTRACE_AVAILABLE)
     if (ptrace(PTRACE_TRACEME, 0, 0, 0) == -1)
         return true;

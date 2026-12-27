@@ -175,6 +175,16 @@ void CHW::CreateDevice(SDL_Window* hWnd)
     Msg("* WebGL base vertex draws: %s", BaseVertexDrawSupported ? "extension" : "attribute re-pointing");
 #else
     m_context = SDL_GL_CreateContext(m_window);
+#if defined(XR_PLATFORM_ANDROID)
+    if (!m_context)
+    {
+        // EGL without KHR_create_context accepts only the major version. Verify ES 3.1 below.
+        SDL_ClearError();
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+        m_context = SDL_GL_CreateContext(m_window);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+    }
+#endif
     if (m_context == nullptr)
     {
         Log("! OpenGL: could not create drawing context:", SDL_GetError());
@@ -257,11 +267,6 @@ void CHW::CreateDevice(SDL_Window* hWnd)
     Msg("* GPU OpenGL shading language version: %s", ShadingVersion);
     Msg("* GPU OpenGL VTF units: [%d] CTI units: [%d]", iMaxVTFUnits, iMaxCTIUnits);
 #if defined(XR_PLATFORM_ANDROID)
-    Msg("* GLES runtime: ES3.1=[%d] ES3.2=[%d] io_blocks=[%d/%d] clip_cull_distance=[%d] shader5=[%d/%d] implicit_conversions=[%d] blend_func_extended=[%d]",
-        GLAD_GL_ES_VERSION_3_1, GLAD_GL_ES_VERSION_3_2, GLAD_GL_EXT_shader_io_blocks, GLAD_GL_OES_shader_io_blocks,
-        GLAD_GL_EXT_clip_cull_distance, GLAD_GL_EXT_gpu_shader5, GLAD_GL_OES_gpu_shader5,
-        GLAD_GL_EXT_shader_implicit_conversions, GLAD_GL_EXT_blend_func_extended);
-
     GLint maxDrawBuffers = 0;
     GLint maxColorAttachments = 0;
     glGetIntegerv(GL_MAX_DRAW_BUFFERS, &maxDrawBuffers);
@@ -274,15 +279,25 @@ void CHW::CreateDevice(SDL_Window* hWnd)
             "Device reports: %s; draw buffers=%d; color attachments=%d.",
             OpenGLVersionString ? OpenGLVersionString : "unknown OpenGL ES version",
             maxDrawBuffers, maxColorAttachments);
-        Msg("! Android GLES capability check failed: %s", reason);
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,
-            "OpenXRay: unsupported graphics device", reason, m_window);
+        if (ThisInstanceIsGlobal())
+        {
+            Msg("! Android GLES capability check failed: %s", reason);
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,
+                "OpenXRay: unsupported graphics device", reason, m_window);
+        }
         SDL_GL_DeleteContext(m_context);
         m_context = nullptr;
         return;
     }
-    Msg("* Android GLES capability check passed: ES 3.1+, draw buffers=[%d], color attachments=[%d]",
-        maxDrawBuffers, maxColorAttachments);
+    if (ThisInstanceIsGlobal() && Core.Params && strstr(Core.Params, "-android-gl-debug"))
+    {
+        Msg("* GLES runtime: ES3.1=[%d] ES3.2=[%d] io_blocks=[%d/%d] clip_cull_distance=[%d] shader5=[%d/%d] implicit_conversions=[%d] blend_func_extended=[%d]",
+            GLAD_GL_ES_VERSION_3_1, GLAD_GL_ES_VERSION_3_2, GLAD_GL_EXT_shader_io_blocks, GLAD_GL_OES_shader_io_blocks,
+            GLAD_GL_EXT_clip_cull_distance, GLAD_GL_EXT_gpu_shader5, GLAD_GL_OES_gpu_shader5,
+            GLAD_GL_EXT_shader_implicit_conversions, GLAD_GL_EXT_blend_func_extended);
+        Msg("* Android GLES capability check passed: ES 3.1+, draw buffers=[%d], color attachments=[%d]",
+            maxDrawBuffers, maxColorAttachments);
+    }
 #endif
 
 #ifdef XR_PLATFORM_WEB

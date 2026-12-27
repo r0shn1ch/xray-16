@@ -420,7 +420,9 @@ private:
     typedef IReaderBase<IReader> inherited;
 };
 
+#if !defined(__arm__) || !defined(__GNUC__) || defined(__clang__) || __ARM_ARCH != 7
 template class IReaderBase<IReader>;
+#endif
 
 class XRCORE_API CVirtualFileRW final : public IReader
 {

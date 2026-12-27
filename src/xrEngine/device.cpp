@@ -361,7 +361,7 @@ void CRenderDevice::ProcessEvent(const SDL_Event& event)
         if (!window)
             break;
         ImGuiViewport* viewport = ImGui::FindViewportByPlatformHandle(window);
-        if (!viewport)
+        if (!viewport && (window != m_sdlWnd || event.window.event != SDL_WINDOWEVENT_CLOSE))
             break;
 
         switch (event.window.event)
@@ -518,7 +518,7 @@ void CRenderDevice::FrameMove()
         dwTimeGlobal = TimerGlobal.GetElapsed_ms();
         dwTimeDelta = dwTimeGlobal - _old_global;
     }
-    ImGui::GetIO().DeltaTime = fTimeDeltaReal;
+    ImGui::GetIO().DeltaTime = fTimeDeltaReal > 0.f ? fTimeDeltaReal : EPS_S;
 
     m_imgui_render->Frame();
     ImGui::NewFrame();
