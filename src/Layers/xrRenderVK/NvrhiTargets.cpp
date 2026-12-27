@@ -32,7 +32,7 @@ struct Pass final : nvrhi::RefCounter<nvrhi::IResource>
 
     nvrhi::Object getNativeObject(nvrhi::ObjectType type) override
     {
-        return type == nvrhi::ObjectTypes::VK_RenderPass ? nvrhi::Object(uint64_t(handle)) : nvrhi::Object(nullptr);
+        return type == nvrhi::ObjectTypes::XRay_VK_RenderPass ? nvrhi::Object(uint64_t(handle)) : nvrhi::Object(nullptr);
     }
 
     template <class Info>
@@ -69,9 +69,9 @@ struct Target final : nv::Framebuffer
 
     nvrhi::Object getNativeObject(nvrhi::ObjectType type) override
     {
-        if (type == nvrhi::ObjectTypes::VK_Framebuffer)
+        if (type == nvrhi::ObjectTypes::XRay_VK_Framebuffer)
             return nvrhi::Object(uint64_t(VkFramebuffer(handle)));
-        if (type == nvrhi::ObjectTypes::VK_RenderPass)
+        if (type == nvrhi::ObjectTypes::XRay_VK_RenderPass)
             return nvrhi::Object(uint64_t(pass));
         return nullptr;
     }

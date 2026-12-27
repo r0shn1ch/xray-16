@@ -8,26 +8,34 @@ set(NVRHI_WITH_DX12 "${XRAY_NVRHI_D3D12}" CACHE BOOL "Build NVRHI D3D12" FORCE)
 cmake_dependent_option(XRAY_NVRHI_METAL "Build the NVRHI Metal 3 backend" OFF "APPLE" OFF)
 set(NVRHI_WITH_METAL3 "${XRAY_NVRHI_METAL}" CACHE BOOL "Build NVRHI Metal 3" FORCE)
 set(NVRHI_WITH_RTXMU OFF CACHE BOOL "Build NVRHI with RTXMU" FORCE)
-if (ANDROID AND CMAKE_SIZEOF_VOID_P EQUAL 4 OR CMAKE_SIZEOF_VOID_P EQUAL 8)
-    set(NVRHI_WITH_VULKAN ON CACHE BOOL "Build the NVRHI Vulkan backend" FORCE)
-else()
-    set(NVRHI_WITH_VULKAN OFF CACHE BOOL "Build the NVRHI Vulkan backend" FORCE)
-endif()
+set(NVRHI_WITH_VULKAN ON CACHE BOOL "Build the NVRHI Vulkan backend" FORCE)
 set(NVRHI_FETCH_VULKAN_HEADERS OFF CACHE BOOL "Use the engine's Vulkan headers" FORCE)
 set(NVRHI_INSTALL OFF CACHE BOOL "Install NVRHI" FORCE)
-if (ANDROID AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+if (CMAKE_SIZEOF_VOID_P EQUAL 4)
     include(AndroidVulkan32)
-    set(xray_nvrhi_patch
-        SOURCE_DIR "${CMAKE_CURRENT_BINARY_DIR}/_deps/nvrhi-armv7"
-        SOURCE_SUBDIR defer-armv7)
+    set(xray_nvrhi_patch SOURCE_SUBDIR defer-32)
+    if (ANDROID)
+        list(APPEND xray_nvrhi_patch SOURCE_DIR "${CMAKE_CURRENT_BINARY_DIR}/_deps/nvrhi-armv7")
+    endif()
 endif()
-FetchContent_Declare(xray_nvrhi
-    ${xray_nvrhi_patch}
-    URL https://codeload.github.com/OpenXRay/NVRHI/tar.gz/1f503c0e06465025b73e6357f7b7ea82a710555c
-    URL_HASH SHA256=6d163b73533fc3ffee961ada2a56108ba8243b142e063f18b1d1726cf9bec5bc
-)
+set(xray_nvrhi_revision 1f503c0e06465025b73e6357f7b7ea82a710555c)
+find_package(Git 2.25 QUIET)
+if(Git_FOUND AND NOT XRAY_NVRHI_METAL)
+    # The Metal shader converter accounts for almost the entire archive.
+    set(xray_nvrhi_download DOWNLOAD_COMMAND "${CMAKE_COMMAND}"
+        "-Ddestination=<SOURCE_DIR>"
+        "-Drepository=https://github.com/OpenXRay/NVRHI.git"
+        "-Drevision=${xray_nvrhi_revision}"
+        "-Dtree=cmake,include,src,tools"
+        -P "${CMAKE_CURRENT_LIST_DIR}/FetchGitTree.cmake")
+else()
+    set(xray_nvrhi_download
+        URL "https://codeload.github.com/OpenXRay/NVRHI/tar.gz/${xray_nvrhi_revision}"
+        URL_HASH SHA256=6d163b73533fc3ffee961ada2a56108ba8243b142e063f18b1d1726cf9bec5bc)
+endif()
+FetchContent_Declare(xray_nvrhi ${xray_nvrhi_patch} ${xray_nvrhi_download})
 FetchContent_MakeAvailable(xray_nvrhi)
-if (ANDROID AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+if (CMAKE_SIZEOF_VOID_P EQUAL 4)
     include(StageSdk)
     xray_stage_sdk(xray_nvrhi)
     xray_patch_nvrhi32("${xray_nvrhi_SOURCE_DIR}")

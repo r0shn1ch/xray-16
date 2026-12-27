@@ -148,6 +148,11 @@ std::optional<uint32_t> BindlessTextureTable::intern(const VkDescriptorImageInfo
         return std::nullopt;
     }
 
+    // gfxstream can read ignored handles that the Vulkan validation layer leaves wrapped.
+    const VkDescriptorImageInfo descriptors[2]{
+        { VK_NULL_HANDLE, image.imageView, image.imageLayout },
+        { image.sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED },
+    };
     VkWriteDescriptorSet writes[2];
     uint32_t count = 0;
     const auto append = [&](uint32_t binding, uint32_t index, VkDescriptorType type)
@@ -159,7 +164,7 @@ std::optional<uint32_t> BindlessTextureTable::intern(const VkDescriptorImageInfo
         write.dstArrayElement = index;
         write.descriptorCount = 1;
         write.descriptorType = type;
-        write.pImageInfo = &image;
+        write.pImageInfo = &descriptors[binding];
     };
     if (view == views.end())
     {

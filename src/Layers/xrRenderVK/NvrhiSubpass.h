@@ -2,6 +2,13 @@
 #include <nvrhi/vulkan.h>
 #include "CommandBarriers.h"
 
+namespace nvrhi::ObjectTypes
+{
+// NVRHI reserves layer 02 for user-defined backends. These objects belong to our subpass implementation.
+constexpr ObjectType XRay_VK_RenderPass = 0x00030201;
+constexpr ObjectType XRay_VK_Framebuffer = 0x00030202;
+}
+
 namespace nvrhi::vulkan
 {
 // Parameters required by Vulkan render passes that have no equivalent in

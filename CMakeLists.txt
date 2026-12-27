@@ -122,8 +122,14 @@ target_include_directories(xrLuaFix PRIVATE
     "${XRAY_SOURCE_DIR}/Externals/luabind")
 
 add_subdirectory("${XRAY_SOURCE_DIR}/Externals/Vulkan-Headers" EXCLUDE_FROM_ALL)
+cmake_policy(PUSH)
+if (POLICY CMP0135)
+    # Rebuild consumers when a renderer dependency archive changes.
+    cmake_policy(SET CMP0135 NEW)
+endif()
 include(NvrhiDependencies)
 include(VulkanDependencies)
+cmake_policy(POP)
 add_subdirectory(src)
 add_subdirectory(res)
 add_subdirectory(misc)

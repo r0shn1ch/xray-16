@@ -1,4 +1,5 @@
 #include "src/Layers/xrRenderVK/GBufferTargets.h"
+#include "src/Layers/xrRenderVK/NvrhiSubpass.h"
 #include "src/Layers/xrRenderVK/GBufferQueries.h"
 #include "tests/vulkan_gbuffer_msaa_shaders.h"
 #include "src/Layers/xrRenderVK/GBufferInput.h"
@@ -566,8 +567,8 @@ std::array<uint8_t, 16> check_input_lighting(Device& vk, const FrameDispatch& di
                 !pass ||
                 graphics.stats().ownedTargets != 1 ||
                 target->GetRefCount() < 2 ||
-                target->getNativeObject(nvrhi::ObjectTypes::VK_Framebuffer).integer != uint64_t(geometry.framebuffer) ||
-                pass->getNativeObject(nvrhi::ObjectTypes::VK_RenderPass).integer != uint64_t(geometry.render_pass))
+                target->getNativeObject(nvrhi::ObjectTypes::XRay_VK_Framebuffer).integer != uint64_t(geometry.framebuffer) ||
+                pass->getNativeObject(nvrhi::ObjectTypes::XRay_VK_RenderPass).integer != uint64_t(geometry.render_pass))
                 throw std::runtime_error("NVRHI did not retain the runtime framebuffer");
             const auto& info = target->getFramebufferInfo();
             if (info.width != extent.width ||

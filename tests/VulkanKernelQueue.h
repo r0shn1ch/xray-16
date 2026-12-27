@@ -5,11 +5,7 @@
 #include <stdexcept>
 #include <vector>
 #if defined(XRAY_HAS_NVRHI_VULKAN)
-#include <nvrhi/vulkan.h>
-namespace xray::render::vulkan
-{
-nvrhi::vulkan::DeviceHandle create_nvrhi_vulkan_device(const nvrhi::vulkan::DeviceDesc&, PFN_vkGetInstanceProcAddr);
-}
+#include "src/Layers/xrRenderVK/NvrhiVulkanDispatch.h"
 #endif
 
 namespace xray::render::vulkan
@@ -67,7 +63,7 @@ public:
         desc.device = device;
         desc.graphicsQueue = queue;
         desc.graphicsQueueIndex = int(family);
-        rhi = create_nvrhi_vulkan_device(desc, vkGetInstanceProcAddr);
+        rhi = create_nvrhi_vulkan_device(desc, vkGetInstanceProcAddr, VK_API_VERSION_1_2);
         if (!rhi) throw std::runtime_error("NVRHI test device creation failed");
         createList();
 #endif

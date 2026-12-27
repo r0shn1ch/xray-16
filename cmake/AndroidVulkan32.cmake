@@ -1,4 +1,4 @@
-# Adapt the pinned SDKs to Vulkan's 64-bit integer handles on 32-bit Android.
+# Adapt the pinned SDKs to Vulkan's 64-bit integer handles on 32-bit targets.
 function(xray_replace_in path before after)
     file(READ "${path}" original)
     string(REPLACE "${before}" "${after}" updated "${original}")
@@ -17,6 +17,7 @@ function(xray_patch_nvrhi32 nvrhi)
         xray_replace_in("${vk}-${file}" "nameVKObject(const void* handle" "nameVKObject(uint64_t handle")
     endforeach()
     xray_replace_in("${vk}-device.cpp" "reinterpret_cast<uint64_t>(handle)" "handle")
+    xray_replace_in("${vk}-backend.h" "size_t rtxmuId = ~0ull" "uint64_t rtxmuId = ~0ull")
     xray_replace_in("${vk}-backend.h" "dedicatedImage = nullptr" "dedicatedImage = VK_NULL_HANDLE")
     xray_replace_in("${vk}-backend.h" "dedicatedBuffer = nullptr" "dedicatedBuffer = VK_NULL_HANDLE")
     xray_replace_in("${vk}-allocator.cpp" "enableMemoryExport, nullptr, buffer->buffer" "enableMemoryExport, VK_NULL_HANDLE, buffer->buffer")

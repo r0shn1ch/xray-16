@@ -55,7 +55,7 @@
 #include "xrCommon/xr_vector.h"
 #include "xrCommon/xr_smart_pointers.h"
 #include <vulkan/vulkan.h>
-#include <nvrhi/vulkan.h>
+#include "src/Layers/xrRenderVK/NvrhiVulkanDispatch.h"
 #include <algorithm>
 #include <cstring>
 #include <fstream>
@@ -63,11 +63,6 @@
 #include <limits>
 #include <stdexcept>
 #include "xrCommon/xr_string.h"
-
-namespace xray::render::vulkan
-{
-nvrhi::vulkan::DeviceHandle create_nvrhi_vulkan_device(const nvrhi::vulkan::DeviceDesc&, PFN_vkGetInstanceProcAddr);
-}
 
 using namespace xray::render;
 using namespace xray::render::vulkan;
@@ -2715,7 +2710,7 @@ int main(int argc, char** argv)
             description.graphicsQueue = queue;
             description.graphicsQueueIndex = static_cast<int>(family);
             description.bufferDeviceAddressSupported = address_available;
-            auto device = create_nvrhi_vulkan_device(description, vkGetInstanceProcAddr);
+            auto device = create_nvrhi_vulkan_device(description, vkGetInstanceProcAddr, VK_API_VERSION_1_2);
             require(bool(device), "NVRHI particle test device");
             {
                 // A surviving nonzero slot owns its pool even after the
@@ -3666,7 +3661,7 @@ int main(int argc, char** argv)
                 description.graphicsQueue = queue;
                 description.graphicsQueueIndex = static_cast<int>(family);
                 description.bufferDeviceAddressSupported = address_available;
-                particleDevice = create_nvrhi_vulkan_device(description, vkGetInstanceProcAddr);
+                particleDevice = create_nvrhi_vulkan_device(description, vkGetInstanceProcAddr, VK_API_VERSION_1_2);
                 require(bool(particleDevice), "NVRHI particle graphics device");
                 particleApi.deferred_pipelines = rhi_commands::makeDeferredPipelines(*particleDevice);
             }
@@ -4033,7 +4028,7 @@ int main(int argc, char** argv)
                 description.graphicsQueue = queue;
                 description.graphicsQueueIndex = static_cast<int>(family);
                 description.bufferDeviceAddressSupported = address_available;
-                auto device = create_nvrhi_vulkan_device(description, vkGetInstanceProcAddr);
+                auto device = create_nvrhi_vulkan_device(description, vkGetInstanceProcAddr, VK_API_VERSION_1_2);
                 require(bool(device), "NVRHI UI device");
                 if (!referenceShadows.front().empty())
                 {

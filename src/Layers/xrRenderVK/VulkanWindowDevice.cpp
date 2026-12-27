@@ -2,6 +2,7 @@
 #include "xrCommon/xr_string.h"
 #include "VulkanWindowDevice.h"
 #include "NvrhiDeviceLost.h"
+#include "NvrhiVulkanDispatch.h"
 #include "VulkanSettings.h"
 #include "xrCore/log.h"
 #include "xrCommon/xr_vector.h"
@@ -43,9 +44,6 @@ bool requested_hdr10()
     return g_hdr10_enabled != 0;
 }
 } // namespace
-#if defined(XRAY_HAS_NVRHI_VULKAN)
-nvrhi::vulkan::DeviceHandle create_nvrhi_vulkan_device(const nvrhi::vulkan::DeviceDesc& description, PFN_vkGetInstanceProcAddr get_instance_proc);
-#endif
 
 namespace
 {
@@ -394,7 +392,7 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
     {
         try
         {
-            m_nvrhi_device = create_nvrhi_vulkan_device(nvrhi_desc, m_instance_proc);
+            m_nvrhi_device = create_nvrhi_vulkan_device(nvrhi_desc, m_instance_proc, m_api_version);
         }
         catch (const std::exception& exception)
         {
@@ -414,10 +412,11 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
     SDL_Log("[renderer-vulkan] gpu.selected name='%s' vendor=0x%04x device=0x%04x driver=0x%x api=%u.%u queue=%u", m_physical.properties.deviceName,
         m_physical.properties.vendorID, m_physical.properties.deviceID, m_physical.properties.driverVersion, VK_VERSION_MAJOR(m_physical.properties.apiVersion),
         VK_VERSION_MINOR(m_physical.properties.apiVersion), m_physical.graphics_present_family);
-    SDL_Log("[renderer-vulkan] gpu.limits samplers-stage=%u sampled-images-stage=%u samplers-set=%u sampled-images-set=%u resources-stage=%u",
+    SDL_Log("[renderer-vulkan] gpu.limits samplers-stage=%u sampled-images-stage=%u samplers-set=%u sampled-images-set=%u "
+            "resources-stage=%u push-constant-limit=%u",
         m_physical.properties.limits.maxPerStageDescriptorSamplers, m_physical.properties.limits.maxPerStageDescriptorSampledImages,
         m_physical.properties.limits.maxDescriptorSetSamplers, m_physical.properties.limits.maxDescriptorSetSampledImages,
-        m_physical.properties.limits.maxPerStageResources);
+        m_physical.properties.limits.maxPerStageResources, m_physical.properties.limits.maxPushConstantsSize);
     SDL_Log("[renderer-vulkan] gpu.ray_tracing advertised acceleration=%d query=%d pipeline=%d enabled=%d", int(m_physical.ray_tracing.acceleration_structure),
         int(m_physical.ray_tracing.ray_query), int(m_physical.ray_tracing.ray_tracing_pipeline), int(m_ray_tracing_enabled));
     if (frame_generation_queues)
@@ -430,10 +429,10 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
     m_destroy_device = reinterpret_cast<PFN_vkDestroyDevice>(m_device_proc(m_device, "vkDestroyDevice"));
     m_image_format_properties =
         load_instance_proc<PFN_vkGetPhysicalDeviceImageFormatProperties>(m_instance, m_instance_proc, "vkGetPhysicalDeviceImageFormatProperties");
-    pcstr render_pass2_name = m_api_version >= VK_API_VERSION_1_2 ? "vkCreateRenderPass2" : "vkCreateRenderPass2KHR";
-    m_create_render_pass2 = reinterpret_cast<PFN_vkCreateRenderPass2>(m_device_proc(m_device, render_pass2_name));
-    m_gbuffer_msaa_resolve_available = (core_msaa_resolve || extension_msaa_resolve) &&
-        m_image_format_properties &&
+    m_create_render_pass2 = (core_msaa_resolve || extension_msaa_resolve)
+        ? reinterpret_cast<PFN_vkCreateRenderPass2>(m_device_proc(m_device, core_msaa_resolve ? "vkCreateRenderPass2" : "vkCreateRenderPass2KHR"))
+        : nullptr;
+    m_gbuffer_msaa_resolve_available = m_image_format_properties &&
         m_create_render_pass2 &&
         m_depth_stencil_resolve_properties.supportedDepthResolveModes != VK_RESOLVE_MODE_NONE;
     SDL_Log("[renderer-vulkan] gbuffer.msaa_resolve api=%u.%u available=%d depth-modes=0x%x stencil-modes=0x%x", VK_VERSION_MAJOR(m_api_version),
@@ -445,6 +444,12 @@ bool VulkanWindowDevice::initialize(SDL_Window* window, VkExtent2D extent, bool 
         if (error.empty())
             error = "vkDestroyDevice is unavailable";
         return fail();
+    }
+    if (m_nvrhi_device)
+    {
+        frame_dispatch.wait_semaphores = reinterpret_cast<PFN_vkWaitSemaphores>(m_device_proc(m_device, "vkWaitSemaphoresKHR"));
+        if (!frame_dispatch.wait_semaphores)
+            frame_dispatch.wait_semaphores = reinterpret_cast<PFN_vkWaitSemaphores>(m_device_proc(m_device, "vkWaitSemaphores"));
     }
     if (trace_device_loss && m_physical.diagnostic_checkpoints)
     {

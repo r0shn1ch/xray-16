@@ -8,6 +8,8 @@
 #include "Layers/xrRenderGraph/NvrhiQueue.h"
 #include "xrCommon/xr_vector.h"
 #if defined(XR_PLATFORM_ANDROID)
+#include <android/api-level.h>
+#include <sys/system_properties.h>
 extern void android_set_load_context(pcstr context);
 extern void android_set_vulkan_stage(pcstr stage);
 #endif
@@ -15,6 +17,7 @@ extern void android_set_vulkan_stage(pcstr stage);
 #include <algorithm>
 #include <cmath>
 #include <chrono>
+#include <cstring>
 #include <exception>
 #include <limits>
 #include <stdexcept>
@@ -24,6 +27,16 @@ namespace xray::render::vulkan
 {
 namespace
 {
+#if defined(XR_PLATFORM_ANDROID)
+bool supports_secondary_commands()
+{
+    // The Android 11 emulator can submit the primary before forwarding its secondary buffers to the host GPU.
+    char driver[PROP_VALUE_MAX]{};
+    return android_get_device_api_level() > 30 || __system_property_get("ro.hardware.vulkan", driver) <= 0 ||
+        std::strcmp(driver, "ranchu") != 0;
+}
+#endif
+
 VkCommandBuffer nvrhi_command_buffer(nvrhi::ICommandList* command_list)
 {
     if (!command_list)
@@ -256,10 +269,6 @@ bool load_frame_dispatch(VkInstance instance, PFN_vkGetInstanceProcAddr get_inst
     XRAY_LOAD_DEVICE(create_fence, "vkCreateFence");
     XRAY_LOAD_DEVICE(destroy_fence, "vkDestroyFence");
     XRAY_LOAD_DEVICE(wait_for_fences, "vkWaitForFences");
-    // Android devices on Vulkan 1.1 enable the timeline semaphore extension.
-    XRAY_LOAD_DEVICE(wait_semaphores, "vkWaitSemaphoresKHR");
-    if (!dispatch.wait_semaphores)
-        XRAY_LOAD_DEVICE(wait_semaphores, "vkWaitSemaphores");
     XRAY_LOAD_DEVICE(reset_fences, "vkResetFences");
     XRAY_LOAD_DEVICE(queue_submit, "vkQueueSubmit");
     XRAY_LOAD_DEVICE(device_wait_idle, "vkDeviceWaitIdle");
@@ -2821,6 +2830,11 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
         if (m_lighting_load_pass && lighting_overwrites_color_without_depth && interpass && m_scene_depth_attached && !frame.pass_begin_probe && !frame.submission_graph)
             frame.prepass_color_view = m_scene_views[image_index];
         frame.opaque_pools = &opaque_pools;
+#if defined(XR_PLATFORM_ANDROID)
+        static const bool allow_secondary = supports_secondary_commands();
+        if (!allow_secondary)
+            frame.opaque_pools = nullptr;
+#endif
         prepass(frame, prepass_data);
         frame.opaque_pools = nullptr;
         frame.prepass_color_written &= frame.prepass_color_view != VK_NULL_HANDLE;
@@ -4067,7 +4081,7 @@ bool FrameContext::render_frame(const VkClearColorValue& clear, FrameStatus& sta
                 constexpr VkImageUsageFlags ui_usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
                 const VkImage ui_image = separate_frame_generation_ui ? m_frame_generation_ui_images[image_index] : VK_NULL_HANDLE;
                 const auto register_ui = display_graph.add_checked_command_pass("frame-generation UI registration", FrameSubmissionGraph::Queue::Graphics,
-                    [&, ui_image, ui_usage](VkCommandBuffer, xr_string& pass_error)
+                    [&, ui_image](VkCommandBuffer, xr_string& pass_error)
                     {
                         const bool registered = m_frame_generation_ui_register(ui_image, ui_image ? m_composite_format : VK_FORMAT_UNDEFINED,
                             ui_image ? m_presentation_extent : VkExtent2D{}, ui_image ? ui_usage : 0, m_frame_generation_ui_data, pass_error);

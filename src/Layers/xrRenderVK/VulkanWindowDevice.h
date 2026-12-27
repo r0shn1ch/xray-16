@@ -18,7 +18,10 @@ namespace xray::render::vulkan
 class VulkanWindowDevice
 {
 public:
-    VulkanWindowDevice() = default;
+    VulkanWindowDevice()
+    {
+        m_depth_stencil_resolve_properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_STENCIL_RESOLVE_PROPERTIES;
+    }
 
     ~VulkanWindowDevice()
     {
@@ -173,7 +176,7 @@ private:
     bool m_gbuffer_msaa_resolve_available = false;
     PhysicalDevice m_physical{};
     uint32_t m_api_version{ VK_API_VERSION_1_0 };
-    VkPhysicalDeviceDepthStencilResolveProperties m_depth_stencil_resolve_properties{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_STENCIL_RESOLVE_PROPERTIES };
+    VkPhysicalDeviceDepthStencilResolveProperties m_depth_stencil_resolve_properties{};
     PFN_vkGetPhysicalDeviceImageFormatProperties m_image_format_properties{};
     PFN_vkCreateRenderPass2 m_create_render_pass2{};
     FrameContext m_frame;

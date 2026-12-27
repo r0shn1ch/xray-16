@@ -202,7 +202,7 @@ void beginSubpasses(ICommandList& list, const VkRenderPassBeginInfo& info, VkSub
     // The creation pass and the compatible recording pass may differ (e.g. overlays).
     auto tracked = commands.getCurrentCmdBuf();
     if (target) tracked->referencedResources.push_back(target);
-    if (pass && (!target || target->getNativeObject(ObjectTypes::VK_RenderPass).integer != uint64_t(info.renderPass)))
+    if (pass && (!target || target->getNativeObject(ObjectTypes::XRay_VK_RenderPass).integer != uint64_t(info.renderPass)))
         tracked->referencedResources.push_back(pass);
     commands.beginPass(info, contents, count);
 }

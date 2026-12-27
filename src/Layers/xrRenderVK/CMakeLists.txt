@@ -431,6 +431,17 @@ target_link_libraries(xrVulkanCommands PUBLIC xrCore PRIVATE ${XRAY_NVRHI_LIBRAR
 target_compile_definitions(xrVulkanCommands PRIVATE NOMINMAX PUBLIC XRAY_VK_COMMAND_LISTS)
 if (TARGET nvrhi_vk)
     target_sources(xrVulkanCommands PRIVATE NvrhiVulkanDispatch.cpp)
+    if(ANDROID)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        set(registry "${CMAKE_SOURCE_DIR}/Externals/Vulkan-Headers/registry/vk.xml")
+        set(generator "${CMAKE_SOURCE_DIR}/android/vulkan-commands.py")
+        set(commands "${CMAKE_CURRENT_BINARY_DIR}/VulkanCommands.inl")
+        add_custom_command(OUTPUT "${commands}"
+            COMMAND Python3::Interpreter "${generator}" "${registry}" "${commands}"
+            DEPENDS "${registry}" "${generator}" VERBATIM)
+        target_sources(xrVulkanCommands PRIVATE "${commands}")
+        target_include_directories(xrVulkanCommands PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    endif()
     target_include_directories(xrVulkanCommands PRIVATE "${xray_nvrhi_SOURCE_DIR}/src/vulkan")
 endif()
 if (MSVC)
